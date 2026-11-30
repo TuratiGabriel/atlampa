@@ -1926,6 +1926,21 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (FONDO.length) setTimeout(fondoPedazo, 0); else aplicaEstilo();
   }
   setTimeout(fondoPedazo, 300);
+  /* Revit sin líneas (2026-11-30, Gabriel: «si tienes pura superficie que se une de manera cerrada no hacen falta las
+     líneas»): en Plano las caras ya tienen relleno y luz, y las líneas costaban ~5 s al abrir (1.3 millones de
+     triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
+  const REVIT_SIN_LINEAS = [], CON_LINEAS = () => estilo === ESTILOS.rayado;
+  let reparteSub = null;   // (lo pone la sección de subusos: las líneas nuevas también se tiñen por subuso)
+  function lineasRevit() {
+    if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
+    REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => FONDO.push(() => {
+      if (!c.eg) { c.eg = pareja(new THREE.EdgesGeometry(c.g, 35)); c.eg.userData.fija = true; }
+      ponGeos(g, { eg: c.eg }, papel, ap, false, true);
+      const ar = g.children[g.children.length - 1];
+      if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
+    }));
+    setTimeout(fondoPedazo, 0);
+  }
   const gBIM = {};
   if (BIM) {
     ['vivienda', 'comercio', 'industria', 'cultura'].forEach(ap => { delete PARTES[ap]; });
@@ -1964,25 +1979,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
           geo.computeVertexNormals();
-          const c = geos(geo, papel, false, null, true);
-          // las aristas: ya calculadas (atlampa-revit-aristas.bin) o, si no las hay, en el fondo (abajo)
-          const ya = BIM.aristas && BIM.aristas.grupos[clave];
-          if (ya) {
-            const e = new Float32Array(BIM.aristas.buffer, ya[0], ya[1]), q = new Float32Array(e.length);
-            for (let i = 0; i < e.length; i += 3) { q[i] = e[i] + o[0] - CEN[0]; q[i + 1] = e[i + 2] + o[2]; q[i + 2] = CEN[1] - e[i + 1] - o[1]; }
-            const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(q, 3));
-            c.eg = pareja(eg);
-          }
-          return c;
+          return geos(geo, papel, false, null, true);   // sin líneas (ver REVIT_SIN_LINEAS)
         });
         const g = pieza(clave, r.programa, 0.5 + r.nivel * 0.01);
         g.userData.capa = r.programa === 'vivienda' ? 'modulos' : null;
         g.userData.sector = sector;
         ponGeos(g, c, papel, r.programa);
-        if (!c.eg) FONDO.push(() => {   // (si ya estaban en la CACHE, ponGeos las puso)
-          c.eg = pareja(new THREE.EdgesGeometry(c.g, 35)); c.eg.userData.fija = true;
-          ponGeos(g, { eg: c.eg }, papel, r.programa, false, true);
-        });
+        if (!c.eg) REVIT_SIN_LINEAS.push({ c, g, papel, ap: r.programa });   // (si ya estaban en la CACHE, ponGeos las puso)
         (gBIM[r.programa] ||= []).push(g);
         if (r.programa === 'vivienda') {
           (gruposPorNivel[r.nivel + (sector === 'entero' ? '' : '-' + sector)] ||= []).push(g);
@@ -2003,6 +2006,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     Object.entries(gruposPorCategoria).forEach(([ap, cats]) => Object.entries(cats).forEach(([cat, grupos]) =>
       parte(ap, 'bim-' + cat, nombres[cat] || cat, grupos)));
   }
+  lineasRevit();   // por si se abre ya en Rayado
 
   // ventanas v7 + control solar (Rhino: forrevit 002 - ventanas v7 control solar.3dm → herramientas/prepara-ventanas.py)
   const VENT = window.ATLAMPA_VENTANAS ? (() => { const g = pieza('vivienda-ventanas-v7', 'vivienda', 0.62);
@@ -2134,7 +2138,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       if (!g0.userData.fija) g0.dispose();
       if (g !== g0) g.dispose();
     };
-    // en el fondo, después de las aristas de Revit (que también se reparten): se juntan los objetos y cada uno es una tarea
+    reparteSub = reparte;
+    // en el fondo: se juntan los objetos y cada uno es una tarea
     FONDO.push(() => piezas.forEach(({ g, ap }) => {
       const fn = SUBUSOS[ap]; if (!fn) return;
       g.traverse(o => { if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && (MATS[claveDe(MATS, o.material)] || ARISTAS[claveDe(ARISTAS, o.material)])) FONDO.push(() => { if (o.parent) reparte(o, fn, g.name, ap); }); });
@@ -3697,6 +3702,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (!ESTILOS[n]) return;
     estilo = ESTILOS[n];
     aplicaEstilo();
+    lineasRevit();
   }
   let persp = true;
   // en planta y en el Nolli, siempre ortográfica
