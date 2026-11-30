@@ -1,0 +1,179 @@
+/* ============================================================
+   ATLAMPA — autos (compartido por el visor y el Modo historia)
+   Tipos de auto (volumen simple + aristas, el lenguaje de siempre), rutas que
+   sólo corren sobre calle, flota con un InstancedMesh por tipo y fundido por
+   instancia en shader (al entrar y salir de la ruta, y por distancia: LOD).
+   Lo usan atlampa-3d-ctx.js y atlampa-historia.js (2026-11-30).
+   ============================================================ */
+
+/* Tipos: cajas [x0, x1, y0, y1, z0, z1] en m con +x hacia adelante (el auto real: nada de escalar).
+   SUPUESTO: medidas de autos mexicanos comunes (sedán 4.5 m, hatchback 3.9, SUV 4.6, pickup 5.3 con caja baja,
+   van 5.0, microbús 7.0, camión ligero 6.8, moto 2.0); `peso` reparte la flota y `pesoPorClase` la mueve
+   hacia calles grandes (via, mayor) o chicas (media, menor). */
+export const TIPOS = [
+  { n: 'sedan', peso: 0.24, cajas: [[-2.25, 2.25, -0.9, 0.9, 0.3, 0.95], [-1.35, 0.85, -0.78, 0.78, 0.95, 1.42]] },
+  { n: 'hatchback', peso: 0.17, cajas: [[-1.95, 1.95, -0.88, 0.88, 0.3, 1.0], [-1.7, 0.75, -0.78, 0.78, 1.0, 1.5]] },
+  { n: 'suv', peso: 0.15, cajas: [[-2.3, 2.3, -0.95, 0.95, 0.35, 1.15], [-2.0, 1.0, -0.85, 0.85, 1.15, 1.75]] },
+  { n: 'pickup', peso: 0.08, cajas: [[-2.65, 2.65, -0.95, 0.95, 0.4, 1.1], [0.0, 1.5, -0.85, 0.85, 1.1, 1.7]] },
+  { n: 'van', peso: 0.05, cajas: [[-2.5, 2.5, -0.95, 0.95, 0.35, 1.3], [-2.4, 1.2, -0.93, 0.93, 1.3, 2.05]] },
+  { n: 'taxi', peso: 0.12, cajas: [[-2.25, 2.25, -0.9, 0.9, 0.3, 0.95], [-1.35, 0.85, -0.78, 0.78, 0.95, 1.42], [-0.25, 0.25, -0.2, 0.2, 1.42, 1.56]] },
+  { n: 'microbus', peso: 0.05, grandes: 2.2, cajas: [[-3.5, 3.5, -1.0, 1.0, 0.4, 1.4], [-3.4, 2.4, -0.97, 0.97, 1.4, 2.5]] },
+  { n: 'camion', peso: 0.05, grandes: 2.2, cajas: [[-3.4, 3.4, -1.0, 1.0, 0.45, 0.9], [1.4, 3.4, -0.95, 0.95, 0.9, 2.3], [-3.4, 1.2, -1.1, 1.1, 0.9, 3.0]] },
+  { n: 'moto', peso: 0.09, chicas: 1.6, cajas: [[-1.0, 1.0, -0.2, 0.2, 0.4, 0.9], [-0.3, 0.5, -0.22, 0.22, 0.9, 1.15]] }
+];
+TIPOS.forEach(t => { t.largo = Math.max(...t.cajas.map(b => b[1])) - Math.min(...t.cajas.map(b => b[0])); });
+export const ESC_LEJOS = 2.4;   // SUPUESTO: tope del realce con la distancia (1 = escala real siempre); ver `escalaAuto`
+
+const azar = (s, k) => { const r = Math.sin(s * 12.9898 + k * 78.233) * 43758.5453; return r - Math.floor(r); };
+function elige(r, cls) {
+  const g = cls === 'via' || cls === 'mayor', ch = cls === 'menor';
+  const w = TIPOS.map(t => t.peso * (g && t.grandes ? t.grandes : 1) * (ch && t.grandes ? 0.15 : 1) * (ch && t.chicas ? t.chicas : 1));
+  let a = r * w.reduce((x, y) => x + y, 0);
+  for (let i = 0; i < w.length; i++) { a -= w[i]; if (a <= 0) return i; }
+  return 0;
+}
+
+/* ---------- rutas sólo sobre calle ---------- */
+// ¿hay un edificio (o el predio) en el punto? Rejilla de 50 m; polis: [[u, v], …] por edificio
+export function indiceOcupado(polis, predio) {
+  const C = 50, g = new Map();
+  const caja = q => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; q.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); return [x0, y0, x1, y1]; };
+  const dentroQ = (p, q) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > p[1]) !== (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c; };
+  const pone = q => {
+    const b = caja(q); q.b = b;
+    for (let i = Math.floor(b[0] / C); i <= Math.floor(b[2] / C); i++) for (let j = Math.floor(b[1] / C); j <= Math.floor(b[3] / C); j++) { const k = i + ',' + j; (g.get(k) || g.set(k, []).get(k)).push(q); }
+  };
+  polis.forEach(pone); if (predio) pone(predio);
+  return (u, v) => { const l = g.get(Math.floor(u / C) + ',' + Math.floor(v / C)); return !!l && l.some(q => u >= q.b[0] && u <= q.b[2] && v >= q.b[1] && v <= q.b[3] && dentroQ([u, v], q)); };
+}
+function acumula(pts) {
+  const acc = [0];
+  for (let j = 1; j < pts.length; j++) acc.push(acc[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+  return acc;
+}
+// [u, v, du, dv] a la distancia s a lo largo del trazo (du, dv: el sentido de marcha, con dir)
+export function enCarril(c, s) {
+  const acc = c.acc;
+  if (c.dir < 0) s = c.L - s;
+  let j = 1;
+  while (j < acc.length - 1 && acc[j] < s) j++;
+  const a = c.p[j - 1], b = c.p[j], t = Math.max(0, Math.min(1, (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1)));
+  let dx = (b[0] - a[0]) * c.dir, dy = (b[1] - a[1]) * c.dir;
+  const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  return [a[0] + (b[0] - a[0]) * t + dy * c.off, a[1] + (b[1] - a[1]) * t - dx * c.off, dx, dy];
+}
+function subPoli(pts, acc, s0, s1) {
+  const r = [], en = s => { let j = 1; while (j < acc.length - 1 && acc[j] < s) j++; const a = pts[j - 1], b = pts[j], t = (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+  r.push(en(s0));
+  for (let j = 1; j < pts.length - 1; j++) if (acc[j] > s0 && acc[j] < s1) r.push(pts[j]);
+  r.push(en(s1));
+  return r;
+}
+/* Arma los carriles de un tramo de calle: pts [[u, v], …], off (m a la derecha), dir ±1, cls de la vía.
+   Sobre la línea se muestrea cada 2.5 m el centro y los dos flancos del auto (±0.9 m): donde caiga un edificio,
+   el predio o fuera de lo dibujado (`ok(u, v)` false), el tramo se corta; lo que queda < 25 m se descarta.
+   stats: { m: muestras, malas: muestras en lo que no es calle, cortes: tramos partidos, perdidos: m descartados, tramos } */
+export function armaCarriles(pts, off, dir, cls, semilla, cada, ok, stats, ctx) {
+  const acc = acumula(pts), L = acc[acc.length - 1], res = [];
+  if (L < 12) return res;
+  stats.tramos++;
+  const paso = 2.5, safe = [];
+  const base = { p: pts, acc, L, dir, off, ctx };
+  for (let s = 0; s <= L + 1e-6; s += paso) {
+    const r = enCarril(base, dir < 0 ? L - Math.min(s, L) : Math.min(s, L)), nu = r[3], nv = -r[2];   // el flanco: perpendicular al avance
+    const b = ok(r[0], r[1]) && ok(r[0] + nu * 0.9, r[1] + nv * 0.9) && ok(r[0] - nu * 0.9, r[1] - nv * 0.9);
+    safe.push(b); stats.m++; if (!b) stats.malas++;
+  }
+  let i = 0, partido = false;
+  while (i < safe.length) {
+    if (!safe[i]) { i++; partido = true; continue; }
+    let j = i; while (j + 1 < safe.length && safe[j + 1]) j++;
+    const s0 = i * paso, s1 = Math.min(L, j * paso);
+    if (s1 - s0 >= 25) res.push(poblar(subPoli(pts, acc, s0, s1), off, dir, cls, semilla + res.length * 0.37, cada, ctx));
+    else stats.perdidos += s1 - s0;
+    if (j < safe.length - 1) partido = true;
+    i = j + 1;
+  }
+  if (partido) stats.cortes++;
+  if (!res.length) stats.perdidos += 0;
+  return res;
+}
+const VEL = { via: [9, 13], mayor: [7, 11], media: [5, 8], menor: [3.5, 6] };
+// reparte los autos del carril (tipos, huecos mínimos y velocidad propia del carril: mismos autos, misma marcha, nunca se alcanzan)
+function poblar(pts, off, dir, cls, semilla, cada, ctx) {
+  const acc = acumula(pts), L = acc[acc.length - 1], GAP = 7;
+  let n = Math.max(1, Math.round(L / cada));
+  const tipos = []; for (let i = 0; i < n; i++) tipos.push(elige(azar(semilla, i * 3 + 1), cls));
+  const suma = () => tipos.reduce((a, t) => a + TIPOS[t].largo, 0);
+  while (n > 1 && suma() + n * GAP > L) { n--; tipos.pop(); }
+  const libre = Math.max(0, L - suma() - n * GAP), w = tipos.map((_, i) => 0.3 + azar(semilla, i * 3 + 2)), W = w.reduce((a, b) => a + b, 0);
+  const autos = []; let s = azar(semilla, 99) * 0;
+  for (let i = 0; i < n; i++) {
+    const t = TIPOS[tipos[i]];
+    autos.push({ s0: s + t.largo / 2, tipo: tipos[i], tono: 0.88 + 0.24 * azar(semilla, i * 3 + 3) });
+    s += t.largo + GAP + libre * w[i] / W;
+  }
+  const v = VEL[cls] || VEL.menor;
+  return { p: pts, acc, L, dir, off, cls, ctx: !!ctx, autos, vel: v[0] + (v[1] - v[0]) * azar(semilla, 7), ciclo: s };
+}
+
+/* ---------- la flota ---------- */
+/* api: { THREE, W, Malla, prisma, CEN, material, LOD: { auto: { value: Vector2(lodK, escala) } } }.
+   op: { z (m sobre el piso), gris (arista), alfa: [sitio, contexto], uAlfa (uniform extra, p. ej. el fundido de la lámina) }.
+   Devuelve { grupo, mueve(ms, conCtx), n, nSitio, tipos: [{n, cuenta}], llamadas } */
+export function creaFlota(api, carriles, op) {
+  const { THREE, W, Malla, prisma, CEN, material, LOD } = api;
+  const autos = [];
+  carriles.forEach(c => c.autos.forEach(au => autos.push([c, au])));
+  autos.sort((a, b) => (a[0].ctx ? 1 : 0) - (b[0].ctx ? 1 : 0));   // los del sitio primero (con y sin contexto)
+  const grupo = new THREE.Group(); grupo.name = 'autos';
+  const porTipo = TIPOS.map(() => []);
+  autos.forEach(a => porTipo[a[1].tipo].push(a));
+  const L0 = (b) => [[CEN[0] + b[0], CEN[1] + b[2]], [CEN[0] + b[1], CEN[1] + b[2]], [CEN[0] + b[1], CEN[1] + b[3]], [CEN[0] + b[0], CEN[1] + b[3]]];
+  const uAlfa = op.uAlfa || { value: 1 }, uGris = { value: op.gris === undefined ? 0.5 : op.gris }, uBase = { value: new THREE.Vector2(op.alfa[0], op.alfa[1]) };
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), E = new THREE.Vector3(1, 1, 1), EJE = new THREE.Vector3(0, 1, 0);
+  const flotas = [];
+  TIPOS.forEach((tipo, k) => {
+    const lista = porTipo[k]; if (!lista.length) return;
+    const m = new Malla(); tipo.cajas.forEach(b => prisma(m, L0(b), b[4], b[5]));
+    const NA = lista.length, iA = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3);
+    iA.setUsage(THREE.DynamicDrawUsage);
+    const geo = m.geo(); geo.setAttribute('iAtr', iA);
+    const fill = new THREE.InstancedMesh(geo, material('carro'), NA);
+    fill.instanceMatrix.setUsage(THREE.DynamicDrawUsage); fill.frustumCulled = false; fill.name = 'autos-' + tipo.n; grupo.add(fill);
+    const ar = new THREE.InstancedBufferGeometry();
+    ar.setAttribute('position', new THREE.EdgesGeometry(m.geo(), 25).getAttribute('position'));
+    const aPos = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3), aGiro = new THREE.InstancedBufferAttribute(new Float32Array(NA * 2), 2);
+    aPos.setUsage(THREE.DynamicDrawUsage); aGiro.setUsage(THREE.DynamicDrawUsage);
+    ar.setAttribute('iPos', aPos); ar.setAttribute('iGiro', aGiro); ar.setAttribute('iAtr', iA);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { uAuto: LOD.auto, uAlfa, uGris, uBase },
+      vertexShader: /* glsl */`attribute vec3 iPos; attribute vec2 iGiro; attribute vec3 iAtr; uniform vec2 uAuto; uniform vec2 uBase; uniform float uAlfa; varying float vOp;
+        void main() { vOp = iAtr.x * uAuto.x * uAlfa * (iAtr.z > 0.5 ? uBase.y : uBase.x);
+          vec3 p = position * uAuto.y; p = vec3(p.x * iGiro.x + p.z * iGiro.y, p.y, -p.x * iGiro.y + p.z * iGiro.x);
+          gl_Position = vOp < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p + iPos, 1.0); }`,
+      fragmentShader: /* glsl */`uniform float uGris; varying float vOp; void main() { gl_FragColor = vec4(vec3(uGris), vOp); }`
+    });
+    const lin = new THREE.LineSegments(ar, mat); lin.frustumCulled = false; lin.name = 'autos-' + tipo.n + '-aristas'; grupo.add(lin);
+    flotas.push({ tipo, lista, fill, ar, aPos, aGiro, iA, nSitio: lista.filter(a => !a[0].ctx).length });
+  });
+  const F = Math.min(40, 0.3 * 100);   // m de fundido al entrar y salir de la ruta
+  function mueve(ms, conCtx) {
+    const t = ms / 1000;
+    flotas.forEach(f => {
+      const n = conCtx ? f.lista.length : f.nSitio;
+      for (let i = 0; i < n; i++) {
+        const c = f.lista[i][0], au = f.lista[i][1];
+        const s = (((au.s0 + c.vel * t) % c.ciclo) + c.ciclo) % c.ciclo;   // el ciclo reparte exactos a los autos del carril; si pasa de L, aún no entra
+        const sc = s > c.L ? c.L : s, r = enCarril(c, sc), p = W(r[0], r[1], op.z + (c.ctx ? 0 : 0.02)), a = Math.atan2(r[3], r[2]);
+        const fl = Math.min(F, c.L * 0.3), op1 = s > c.L ? 0 : Math.min(1, sc / fl, (c.L - sc) / fl), k = op1 * op1 * (3 - 2 * op1);
+        Q.setFromAxisAngle(EJE, a); M.compose(V.set(p[0], p[1], p[2]), Q, E);
+        f.fill.setMatrixAt(i, M);
+        f.aPos.setXYZ(i, p[0], p[1], p[2]); f.aGiro.setXY(i, Math.cos(a), Math.sin(a)); f.iA.setXYZ(i, k, au.tono, c.ctx ? 1 : 0);
+      }
+      f.fill.count = n; f.ar.instanceCount = n;
+      f.fill.instanceMatrix.needsUpdate = true; f.aPos.needsUpdate = true; f.aGiro.needsUpdate = true; f.iA.needsUpdate = true;
+    });
+  }
+  return { grupo, mueve, n: autos.length, nSitio: autos.filter(a => !a[0].ctx).length, tipos: flotas.map(f => ({ n: f.tipo.n, cuenta: f.lista.length })), llamadas: flotas.length * 2 };
+}
