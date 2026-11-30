@@ -107,6 +107,36 @@ export async function crea(api) {
   }
   const V3 = (u, v, z) => new THREE.Vector3(...W(u, v, z || 0));
 
+  /* ---------- Textos 3D «hundidos» (atlampa-texto.js) ----------
+     SIN_FICHAS: las láminas de la etapa 1 ya no llevan la ficha de texto (.hist-tarjeta); en false vuelven, y la cámara
+     deja otra vez su hueco (lado). */
+  const SIN_FICHAS = true;
+  const T = api.texto;
+  const gTex = new THREE.Group(); gTex.name = 'historia-textos'; gH.add(gTex);
+  // el tramo de la vía (H.calles por nombre, o 'tren') más cercano a un punto: punto sobre él y su dirección local
+  function viaCerca(via, u, v) {
+    const fs = via === 'tren' ? H.tren.map(p => ({ p })) : H.calles.filter(c => c.n.indexOf(via) >= 0);
+    let mej = null, dm = Infinity;
+    fs.forEach(f => { const q = pares(f.p); for (let i = 1; i < q.length; i++) {
+      const a = q[i - 1], b = q[i], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / L2));
+      const d = Math.hypot(a[0] + dx * k - u, a[1] + dy * k - v);
+      if (d < dm) { dm = d; const L = Math.sqrt(L2); mej = { p: [a[0] + dx * k, a[1] + dy * k], d: [dx / L, dy / L], dist: d }; }
+    } });
+    return mej;
+  }
+  // el punto del límite punteado más cercano y la normal hacia afuera de la colonia
+  function limiteCerca(u, v) {
+    let mej = null, dm = Infinity;
+    for (let i = 0; i < LIM.length; i++) {
+      const a = LIM[i], b = LIM[(i + 1) % LIM.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / L2));
+      const q = [a[0] + dx * k, a[1] + dy * k], d = Math.hypot(q[0] - u, q[1] - v);
+      if (d < dm) { dm = d; const L = Math.sqrt(L2); let n = [dy / L, -dx / L]; if (dentro([q[0] + n[0] * 3, q[1] + n[1] * 3], LIM)) n = [-n[0], -n[1]]; mej = { p: q, n, dist: d }; }
+    }
+    return mej;
+  }
+  // un vector en el plano (u, v) → vector unitario del mundo, en el piso
+  const dirMundo = (u, v, du, dv) => V3(u + du, v + dv, 0).sub(V3(u, v, 0)).setY(0).normalize();
+
   /* ---------- Grupos ---------- */
   const gH = new THREE.Group(); gH.name = 'historia'; gH.visible = false; raizG.add(gH);
   const gCol = new THREE.Group(); gCol.name = 'historia-colonia'; gH.add(gCol);
@@ -670,7 +700,7 @@ export async function crea(api) {
     const mCi = new THREE.LineDashedMaterial({ color: VERDE, dashSize: 34, gapSize: 20, transparent: true, opacity: 0.9 });
     const ci = new THREE.Line(new THREE.BufferGeometry().setFromPoints(circ), mCi); ci.computeLineDistances(); ci.renderOrder = 6; g.add(ci);
     piezas.push({ obj: ci, mats: [[mCi, 0.9]], retraso: 500 });
-    rotulos.push({ u: C[0], v: C[1] + d.radio, z: 1, texto: d.textoRadio || '1.5 km', tipo: 'calle', retraso: 800 });
+    rotulos.push({ u: C[0], v: C[1] + d.radio, texto: d.textoRadio || '1.5 km', tipo: 'calle', arco: { c: C, radio: d.radio }, retraso: 800 });   // el texto va sobre el perímetro, por fuera, del color de la línea
     (d.parques || []).forEach((x, i) => {
       const v = H.verdes.find(y => y.n === x.nombre); if (!v) return;
       const c = centro(pares(v.p));
@@ -2399,7 +2429,7 @@ export async function crea(api) {
     const c = new THREE.Vector3(o.c[0], o.c[1], o.c[2]);
     if (op.pos === 'centro') {
       // al centro de lo que deja libre la tarjeta, sin pasarse del ancho
-      const lado = Math.min(0.45, Math.max(0, (Math.min(360, trabajo.clientWidth - 64) + 64) / trabajo.clientWidth)), libre = o.h * ASP * 2 * (1 - lado) * 0.92;
+      const lado = o.sf ? 0 : Math.min(0.45, Math.max(0, (Math.min(360, trabajo.clientWidth - 64) + 64) / trabajo.clientWidth)), libre = o.h * ASP * 2 * (1 - lado) * 0.92;
       if (ancho > libre) { ancho = libre; alto = ancho / fondo3D.userData.asp; }
       c.addScaledVector(r, lado * o.h * ASP);
     } else c.addScaledVector(r, -o.h * ASP * 0.97 + ancho / 2).addScaledVector(up, o.h * 0.97 - alto / 2 * Math.sin(e));
@@ -2458,8 +2488,31 @@ export async function crea(api) {
   }
   // rótulos: posición en el mundo → pantalla en cada cuadro
   let ROT = [];
+  /* un texto de calle (o el del radio) como texto 3D hundido: sigue el sentido de su vía, o el arco del círculo.
+     r.via: nombre (o 'tren') de la vía en H.calles; si queda cerca del límite punteado, va por afuera de él. */
+  function ponTexto3D(r, retrasoBase) {
+    const arco = !!r.arco, hex = r.color3d || (arco ? '#' + VERDE.toString(16) : '#e4e4e4');
+    const tx = T.textura(r.texto, { color: hex, px: 56, trazo: arco ? 5 : 2, mayus: !arco, espacio: arco ? 0 : 5, peso: arco ? '500' : '' });
+    let me;
+    if (arco) {
+      const c = V3(r.arco.c[0], r.arco.c[1], 0), p = V3(r.u, r.v, 0);
+      me = T.arco(tx, { c, R: p.distanceTo(c), fi: Math.atan2(p.z - c.z, p.x - c.x), y: 0.8, px: r.px || 17, gapPx: 6, clave: r.texto }, gTex, true);
+    } else {
+      const via = viaCerca(r.via, r.u, r.v), lim = limiteCerca(r.u, r.v);
+      if (!via) return null;
+      const afuera = r.fuera != null ? r.fuera : (lim && lim.dist < 60 && via.dist < 60);   // SUPUESTO: las vías pegadas al límite van por fuera de la línea
+      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 22, sepPx: 7, clave: r.texto };
+      if (afuera) o.fuera = dirMundo(lim.p[0], lim.p[1], lim.n[0], lim.n[1]);
+      me = T.plano(tx, o, gTex, true);
+    }
+    const op = arco ? 0.95 : 0.82, o = { mesh: me, tx, op };
+    me.material.opacity = 0;
+    o.tw = anima(500, k => { me.material.opacity = op * k; }, null, (retrasoBase || 0) + (r.retraso || 0));
+    return o;
+  }
   function ponRotulos(lista, retrasoBase) {
     lista.forEach(r => {
+      if (r.arco || r.via) { const o3 = ponTexto3D(r, retrasoBase); if (o3) ROT.push(o3); return; }
       const el = document.createElement('div');
       el.className = 'hist-rotulo ' + (r.tipo || 'punto').split(' ').concat(r.lado ? [r.lado] : []).map(t => 'hist-rotulo--' + t).join(' ');
       el.style.setProperty('--tiro-fase', (-(ROT.length * 0.43) % 1.3).toFixed(2) + 's');
@@ -2468,13 +2521,23 @@ export async function crea(api) {
       el.style.transitionDelay = ((retrasoBase || 0) + (r.retraso || 0)) + 'ms';
       capaRot.appendChild(el);
       const o = { el, p: V3(r.u, r.v, r.z || 0), dueño: r.dueño };
+      if (r.texto) o.vuelta = T.htmlVuelta(el, el.querySelector('.t'), r.texto);   // clic en su esquina superior derecha: voltear
       ROT.push(o);
       requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('visible')));
     });
   }
   function quitaRotulos() {
     const viejos = ROT; ROT = [];
-    viejos.forEach(o => { o.el.style.transitionDelay = '0ms'; o.el.classList.remove('visible'); setTimeout(() => o.el.remove(), 400); });
+    viejos.forEach(o => {
+      if (o.vuelta) o.vuelta.quita();
+      if (o.mesh) {
+        tweens = tweens.filter(t => t !== o.tw);
+        const m = o.mesh, de = m.material.opacity;
+        anima(400, k => { m.material.opacity = de * (1 - k); }, () => T.quita(m));
+        return;
+      }
+      o.el.style.transitionDelay = '0ms'; o.el.classList.remove('visible'); setTimeout(() => o.el.remove(), 400);
+    });
   }
   const tmp = new THREE.Vector3();
   api.alPintar(cam => {
@@ -2484,6 +2547,7 @@ export async function crea(api) {
     const altoTiro = (pxPersona().px * 1.2 * 64 / 56).toFixed(1);
     if (altoTiro !== capaRot.dataset.tiro) { capaRot.dataset.tiro = altoTiro; capaRot.style.setProperty('--tiro-h', altoTiro + 'px'); }
     ROT.forEach(o => {
+      if (!o.el) return;
       tmp.copy(o.p).project(cam);
       const fuera = tmp.z > 1 || tmp.x < -1.2 || tmp.x > 1.2 || tmp.y < -1.2 || tmp.y > 1.2;
       o.el.style.display = fuera ? 'none' : '';
@@ -2578,7 +2642,8 @@ export async function crea(api) {
   }
 
   /* ---------- 7. Cámara de cada slide ---------- */
-  function objetivo(cs, conTarjeta) {
+  const tarjetaDe = s => SIN_FICHAS && etapaDe(GUION.indexOf(s)) === 1 ? null : s.tarjeta;   // etapa 1 sin ficha
+  function objetivo(cs, conTarjeta, sinFicha) {
     const az = cs.az === 'norte' || cs.az == null ? AZ_NORTE : cs.az, el = cs.el == null ? 60 : cs.el;
     // una vista fija (calibrada contra una captura): centro [u, v, z] y h (la mitad del alto visible, en m)
     if (cs.centro) { const p = V3(...cs.centro); return { c: [p.x, p.y, p.z], h: cs.h, az, el }; }
@@ -2597,11 +2662,11 @@ export async function crea(api) {
     const Wt = trabajo.clientWidth, gut = Math.max(16, Math.min(40, Wt * 0.03)), ancho = Math.min(360, Wt - 2 * gut);
     const ASP = Wt / Math.max(1, trabajo.clientHeight);
     // sin tarjeta, lado sólo fija el acercamiento (el mismo que con ella) y lo encuadrado queda al centro
-    const lado = conTarjeta === false ? (cs.lado || 0) : Math.min(0.45, Math.max(cs.lado || 0, (ancho + 2 * gut) / Wt));
+    const lado = sinFicha ? 0 : conTarjeta === false ? (cs.lado || 0) : Math.min(0.45, Math.max(cs.lado || 0, (ancho + 2 * gut) / Wt));
     const h = Math.max((y1 - y0) / 2, (x1 - x0) / 2 / (ASP * (1 - lado))) * (cs.aire || 1.1);
     const c = c0.add(r.clone().multiplyScalar((x0 + x1) / 2)).add(up.clone().multiplyScalar((y0 + y1) / 2));
     if (conTarjeta !== false) c.addScaledVector(r, -lado * h * ASP);   // lo encuadrado, centrado a la derecha de la tarjeta
-    return { c: [c.x, c.y, c.z], h, az, el };
+    return { c: [c.x, c.y, c.z], h, az, el, sf: !!sinFicha };
   }
 
   /* ---------- 8. Slides ---------- */
@@ -2649,7 +2714,7 @@ export async function crea(api) {
         s.fondo._diseno = disenoAro(s.fondo.texto, s.fondo.az == null || s.fondo.az === 'norte' ? AZ_NORTE : s.fondo.az);   // la palabra, a lo largo de las calles (norte arriba), aunque la cámara gire
         if (cs.encuadre === 'fondo') { const k = s.fondo._diseno.caja, m = 30; cs.encuadre = [k[0] - m, k[1] - m, k[2] + m, k[3] + m]; }
       }
-      const obj = objetivo(cs, !!s.tarjeta);
+      const obj = objetivo(cs, !!tarjetaDe(s), SIN_FICHAS && !!s.tarjeta);
       ponFondo(s.fondo, obj);
       ponAro(s.aro, 0);
       api.camaraA(obj, dur, () => {
@@ -2657,7 +2722,7 @@ export async function crea(api) {
         volando = false;
         if (avisos.fin) avisos.fin();
       });
-      if (!mismo && s.tarjeta) setTimeout(() => { if (tok === irTok && activo) muestraTarjeta(s, n); }, Math.min(900, dur * 0.45));
+      if (!mismo && tarjetaDe(s)) setTimeout(() => { if (tok === irTok && activo) muestraTarjeta(s, n); }, Math.min(900, dur * 0.45));
       // lo que entra, al llegar
       setTimeout(() => {
         if (tok !== irTok || !activo) return;

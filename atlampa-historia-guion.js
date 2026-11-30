@@ -18,6 +18,8 @@
    tarjeta: kicker, titulo, texto, cifras [[valor, etiqueta, nota]], nota, fuente
             (una slide sin tarjeta no la muestra y se encuadra en toda la pantalla)
    rotulos: { u, v, z, texto, sub, tipo: 'calle' | 'punto', lado: 'izq' (texto a la izquierda) }
+            tipo 'calle' con via: nombre de la vía en H.calles (o 'tren') → texto 3D hundido que sigue su sentido; si queda pegada al
+            límite punteado va por afuera (fuera: true/false lo fuerza)
    fondo: { texto, pos: 'esquina' | 'centro' | 'aro', blur, op, alto } · 'aro': la última letra es el aro del
           proyecto en su lugar, y camara.encuadre: 'fondo' encuadra la palabra
    ============================================================ */
@@ -188,7 +190,7 @@ export default [
   {
     id: 'atlampa',
     titulo: 'Atlampa',
-    camara: { encuadre: 'colonia', az: 'norte', el: 89, aire: 1.06, lado: 0.26, dur: 3200 },
+    camara: { encuadre: 'colonia', az: 'norte', el: 89, aire: 1.12, lado: 0.26, dur: 3200 },
     capas: { colonia: true, coches: true, limite: true },
     marcas: [],
     tarjeta: {
@@ -204,11 +206,11 @@ export default [
       fuente: 'INEGI 2020 · PPDU Atlampa 2022 · Booklet de análisis, pp. 21, 34–45, 67'
     },
     rotulos: [
-      { u: 1406, v: 327, texto: 'Insurgentes Norte', tipo: 'calle' },
-      { u: 944, v: 74, texto: 'Ricardo Flores Magón', tipo: 'calle' },
-      { u: 333, v: 971, texto: 'Circuito Interior', tipo: 'calle' },
-      { u: 1002, v: 507, texto: 'Eulalia Guzmán · Eje 2 Nte', tipo: 'calle' },
-      { u: 1197, v: 259, texto: 'Tren Suburbano', tipo: 'calle' },
+      { u: 1406, v: 327, texto: 'Insurgentes Norte', tipo: 'calle', via: 'Insurgentes Norte' },
+      { u: 944, v: 74, texto: 'Ricardo Flores Magón', tipo: 'calle', via: 'Flores Magón' },
+      { u: 333, v: 971, texto: 'Circuito Interior', tipo: 'calle', via: 'Circuito Interior' },
+      { u: 1002, v: 507, texto: 'Eulalia Guzmán · Eje 2 Nte', tipo: 'calle', via: 'Eulalia Guzmán' },
+      { u: 1197, v: 259, texto: 'Tren Suburbano', tipo: 'calle', via: 'tren' },
       { u: 503.6, v: 405, z: 12, texto: 'Predio', sub: '17,180 m² · hoy', tipo: 'punto' }
     ]
   },
