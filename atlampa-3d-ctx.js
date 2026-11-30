@@ -8,7 +8,7 @@
    Contenido: el que tenía el motor SVG (ya retirado); el método, otro.
    ============================================================ */
 export function crea(api) {
-  const { THREE, G, W, rect, Malla, Lineas, tapa, prisma, pieza, pon, ponLineas, material, raizG, trabajo, capas, pide, aplicaEstilo, ESTILOS, GENERAL, mallaAtlas, matArbol, ARBOLES_TEX } = api;
+  const { THREE, G, W, rect, Malla, Lineas, tapa, prisma, pieza, pon, ponLineas, material, raizG, trabajo, capas, pide, aplicaEstilo, ESTILOS, GENERAL, veg, matArbol, especieEn } = api;
   const D = G.D, { PB, GU, GF, S, HE, CEN, ESPUELA } = G;
   const pares = (a, desde) => { const r = []; for (let i = desde || 0; i < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; };
 
@@ -103,15 +103,7 @@ export function crea(api) {
       const { hu, hv, x, y } = aBanqueta(a), u = x - hu, v = y - hv;
       if (!ar.some(t => Math.hypot(t[0] - u, t[1] - v) < 3)) ar.push([u, v, a[2]]);
     });
-    if (ar.length && mallaAtlas) {
-      const b = mallaAtlas(ar.length, matArbol);
-      ar.forEach((t, i) => {
-        const p = W(t[0], t[1], Z);
-        b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARBOLES_TEX.ancho * t[2], ARBOLES_TEX.alto * t[2]);
-        b.aTile.setX(i, Math.floor(((t[0] * 13.7 + t[1] * 7.1) % 3 + 3) % 3)); b.aVolt.setX(i, i % 2 ? 1 : -1);
-      });
-      gArb.add(b.malla);
-    }
+    if (ar.length && veg) veg.poblar(gArb, ar.map((t, i) => ({ e: especieEn(t[0], t[1], i), p: W(t[0], t[1], Z), h: t[2] })), matArbol);
   }
 
   /* ===== 2. Flujos: carriles (los del SVG) ===== */

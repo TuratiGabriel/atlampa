@@ -434,84 +434,14 @@ function mallaAtlas(n, mat) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
   return Object.assign({ malla: m }, at);
 }
-/* Árboles de croquis, como la hoja de árboles de Gabriel: la copa hecha de
-   varios racimos de hojas encimados (cada uno una nube de borde dentado,
-   rellena de negro: no se ve a través; los de arriba primero, los de abajo
-   encima), un rayado diagonal de sombra bajo los racimos de arriba, y el
-   tronco con sus ramas que se asoman entre los racimos; pastos al pie. Cuatro
-   variantes en un cuadro de 160 × 200 (la base en y = 196). */
-const ARBOLES_TEX = (() => {
-  const T = 160, A = 200, S = 2, N = 4, c = document.createElement('canvas');
-  c.width = N * T * S; c.height = A * S;
-  const x = c.getContext('2d'), azar = window.AtlampaGeo.aleatorio(5);
-  x.lineJoin = 'round'; x.lineCap = 'round';
-  // un racimo: nube con el borde de hojitas (dientes y bucles chicos)
-  function racimo(cx, cy, rx, ry) {
-    const n = Math.max(10, Math.round(Math.PI * (rx + ry) / 3.6)), f1 = azar() * 6, f2 = azar() * 6, pts = [];
-    for (let i = 0; i < n; i++) {
-      const t = i / n * Math.PI * 2, r = 1 + 0.1 * Math.sin(3 * t + f1) + 0.06 * Math.sin(7 * t + f2), plano = Math.sin(t) > 0.55 ? 0.78 : 1;
-      pts.push([cx + Math.cos(t) * rx * r, cy + Math.sin(t) * ry * r * plano]);
-    }
-    x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 0; i < n; i++) {
-      const p = pts[i], q = pts[(i + 1) % n], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, dx = mx - cx, dy = my - cy, d = Math.hypot(dx, dy) || 1;
-      const b = 1 + azar() * 3.2;
-      if (azar() < 0.22) {   // un bucle: hojita enroscada
-        x.quadraticCurveTo(mx + dx / d * (b + 2.5) - dy / d * 2, my + dy / d * (b + 2.5) + dx / d * 2, mx + dx / d * 0.8, my + dy / d * 0.8);
-        x.quadraticCurveTo(mx + dx / d * (b + 1) + dy / d * 2, my + dy / d * (b + 1) - dx / d * 2, q[0], q[1]);
-      } else x.quadraticCurveTo(mx + dx / d * b, my + dy / d * b, q[0], q[1]);
-    }
-    x.closePath(); x.fill(); x.stroke();
-  }
-  // sombra: rayado diagonal apretado en una media luna bajo el racimo
-  function sombra(cx, cy, rx, ry) {
-    x.save();
-    x.beginPath(); x.ellipse(cx, cy + ry * 0.62, rx * 0.72, ry * 0.42, 0, 0, Math.PI * 2); x.clip();
-    x.lineWidth = 0.75;
-    for (let t = -rx - ry; t < rx + ry; t += 2.8) { const j = (azar() - 0.5) * 1.4; x.beginPath(); x.moveTo(cx + t + j, cy + ry * 1.1); x.lineTo(cx + t + ry * 0.9 + j, cy + ry * 0.1); x.stroke(); }
-    x.restore();
-  }
-  // tronco (dos trazos con rayitas) y ramas que suben entre los racimos
-  function tronco(bx, by, tx, ty, g, ramas) {
-    x.save(); x.lineWidth = 1.3;
-    x.beginPath(); x.moveTo(bx - g, by); x.quadraticCurveTo((bx + tx) / 2 - g * 0.8, (by + ty) / 2, tx - g * 0.5, ty);
-    x.lineTo(tx + g * 0.5, ty); x.quadraticCurveTo((bx + tx) / 2 + g * 0.8, (by + ty) / 2, bx + g, by); x.closePath(); x.fill(); x.stroke();
-    x.lineWidth = 0.8;
-    for (let k = 0; k < 5; k++) { const t = 0.15 + k * 0.17, px = bx + (tx - bx) * t, py = by + (ty - by) * t; x.beginPath(); x.moveTo(px - g * 0.5, py); x.lineTo(px + g * 0.3, py - 6); x.stroke(); }
-    x.lineWidth = 1.2;
-    ramas.forEach(r => { x.beginPath(); x.moveTo(tx, ty + 2); x.quadraticCurveTo(tx + r[0] * 0.3, ty - r[1] * 0.6, tx + r[0], ty - r[1]); x.stroke(); });
-    x.restore();
-  }
-  function pastos(bx, by) {
-    x.save(); x.lineWidth = 1;
-    x.beginPath(); x.moveTo(bx - 34, by); x.lineTo(bx + 34, by); x.stroke();
-    for (let i = 0; i < 9; i++) { const u = bx - 22 + i * 5 + azar() * 3; x.beginPath(); x.moveTo(u, by); x.lineTo(u + (azar() - 0.5) * 5, by - 3 - azar() * 6); x.stroke(); }
-    x.restore();
-  }
-  // racimos: [cx, cy, rx, ry] de arriba hacia abajo; con sombra los primeros
-  function arbol(racimos, sombras, troncos) {
-    troncos.forEach(t => tronco(...t));
-    // cada racimo y su sombra; los de abajo tapan parte de la sombra de los de arriba
-    racimos.forEach((r, i) => { racimo(...r); if (i < sombras) sombra(...r); });
-    // las ramas se asoman otra vez entre los racimos de abajo
-    x.save(); x.lineWidth = 1.2;
-    troncos.forEach(t => t[5].forEach(r => { x.beginPath(); x.moveTo(t[2], t[3] + 14); x.quadraticCurveTo(t[2] + r[0] * 0.2, t[3], t[2] + r[0] * 0.55, t[3] - r[1] * 0.5); x.stroke(); }));
-    x.restore();
-  }
-  const ARB = [
-    () => arbol([[80, 48, 26.9, 20.2], [56, 72, 29.1, 22.4], [104, 70, 29.1, 22.4], [80, 84, 31.4, 22.4], [42, 104, 29.1, 20.2], [118, 102, 29.1, 20.2], [80, 114, 33.6, 20.2]], 4,
-      [[80, 196, 80, 128, 4.5, [[-24, 30], [22, 34], [2, 44]]]]),                                                                                           // alto
-    () => arbol([[50, 66, 33.6, 22.4], [96, 58, 35.8, 24.6], [130, 76, 26.9, 20.2], [24, 90, 24.6, 20.2], [70, 94, 38.1, 22.4], [118, 100, 33.6, 20.2]], 4,
-      [[40, 196, 38, 138, 2.5, [[-8, 22]]], [62, 196, 66, 136, 2.6, [[8, 24]]], [86, 196, 84, 134, 2.4, [[-6, 22]]], [108, 196, 112, 138, 2.5, [[10, 20]]], [126, 196, 128, 142, 2.2, [[6, 18]]]]),   // ancho, de varios troncos
-    () => arbol([[94, 52, 29.1, 20.2], [70, 74, 31.4, 22.4], [118, 76, 29.1, 22.4], [92, 92, 33.6, 22.4], [56, 108, 26.9, 17.9], [124, 108, 26.9, 17.9]], 3,
-      [[62, 196, 84, 132, 4.5, [[-20, 30], [24, 34]]], [72, 196, 96, 144, 2.6, [[14, 24]]]]),                                                                  // inclinado, de dos troncos
-    () => arbol([[60, 58, 33.6, 20.2], [104, 56, 33.6, 20.2], [34, 80, 26.9, 17.9], [82, 78, 38.1, 22.4], [128, 80, 26.9, 17.9]], 3,
-      [[80, 196, 80, 124, 4.8, [[-34, 34], [32, 36], [-6, 46]]]])                                                                                            // sombrilla (acento)
-  ];
-  ARB.forEach((f, i) => { x.save(); x.scale(S, S); x.translate(i * T, 0); x.fillStyle = '#000'; x.strokeStyle = '#fff'; x.lineWidth = 1.3; f(); pastos(80, 196); x.restore(); });
-  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
-  return { tex, N, alto: A / 196, ancho: T / 196 };   // por metro de alto del árbol
-})();
+/* Vegetación 3D (atlampa-3d-veg.js): árboles por especie, arbustos y su LOD; estilo y variantes en PROPUESTA. */
+const VEGM = await import('./atlampa-3d-veg.js' + (VER ? '?' + VER : ''));
+const VEG = VEGM.construye({ THREE, G, DIB_GLSL, CORTE_POS, CORTE_ACT, CORTE_DIR, LUZ: new THREE.Vector3(-0.45, 0.8, 0.55).normalize() });
+// especie por lugar (reparto fijo, sin azar por carga): fresno, jacaranda, liquidámbar y trueno
+const ESCENAS_EST = new Set();   // (aplicaEstilo de cada escena viva: para cambiar de PROPUESTA en caliente)
+const ESP_URBANA = ['fresno', 'trueno', 'jacaranda', 'fresno', 'liquidambar', 'trueno', 'fresno', 'jacaranda'];
+const especieEn = (u, v, i) => ESP_URBANA[Math.floor((((u * 13.7 + v * 7.1 + (i || 0) * 0.37) % 8) + 8) % 8)];
+
 
 /* ============================================================ */
 function crea(svg, op) {
@@ -593,7 +523,7 @@ function crea(svg, op) {
       const c = o.clone(true); c.visible = true;
       c.traverse(x => {
         if (!x.material) return;
-        if (x.material.isShaderMaterial) { const m = x.material.clone(); Object.assign(m.uniforms, U); m.userData = Object.assign({}, x.material.userData); x.material = m; }
+        if (x.material.isShaderMaterial) { const m = x.material.clone(); Object.assign(m.uniforms, U); m.userData = Object.assign({}, x.material.userData); VEG.religa(m); x.material = m; }
         else if (x.material._dibUniforms) { const b = x.material, m = dibujable(b.clone(), Object.assign({}, b._dibUniforms, U)); m.userData = Object.assign({}, b.userData); x.material = m; }
       });
       g.add(c);
@@ -753,14 +683,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     });
     // árboles de croquis: con Color, verde claro; tenues como referencia o si se resalta otra cosa
     const refArb = !GENERAL && ESC !== 'paisajismo', apArb = apagadaLinea('pasto');
-    matArbol.uniforms.uTinta.value.set(espacioAct ? ESPACIO_COLOR.publico : conColor ? '#c6ec8f' : estilo === ESTILOS.clay ? '#8f9691' : '#ffffff').multiplyScalar((refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1));
-    matArbol.uniforms.uPlano.value = estilo === ESTILOS.clay ? 1 : 0;
+    VEG.aplica(MATS_VEG, { clay: estilo === ESTILOS.clay, fondo: estilo.fondo, brillo: (refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1), espacio: espacioAct ? ESPACIO_COLOR.publico : null, color: conColor, tenue: apArb, infra: !!infraAct, estr: enEstr });
     if (matPersEsq) {
       matPersEsq.uniforms.uTinta.value.set(estilo === ESTILOS.clay ? '#777d80' : '#ffffff').multiplyScalar(conEsquema ? TENUE_ESQ : 1);
       matPersEsq.uniforms.uPlano.value = estilo === ESTILOS.clay ? 1 : 0;
     }
-    matArbol.uniforms.uOpacidad.value = (apArb ? TENUE : 1) * (infraAct ? 0.09 : 1); matArbol.transparent = apArb || !!infraAct; matArbol.depthWrite = !apArb && !infraAct;
-    if (enEstr) { matArbol.uniforms.uOpacidad.value = 0.35; matArbol.transparent = true; matArbol.depthWrite = false; }
+    ajustaLod(true);
     suelos.forEach(o => { o.visible = !elevacionAct; });
     escena.traverse(o => { if (o.userData.exceso) o.visible = !elevacionAct; });
     pide();
@@ -979,7 +907,18 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return l;
   }
 
-  const matArbol = matAtlas(ARBOLES_TEX.tex, ARBOLES_TEX.N, 1, DIB.base);
+  const matArbol = VEG.matVeg(DIB.base), matArbusto = VEG.matVeg(DIB.base, { suave: 1, encoge: 1, lod: 'arbustos' }), MATS_VEG = [matArbol, matArbusto];
+  ESCENAS_EST.add(aplicaEstilo);
+  // LOD de lo que son líneas y puntos (pasto, flores, juncos): se funden con la distancia cámara–objetivo (G.LOD.pastos)
+  const LOD_LINEAS = ['pasto', 'flor', 'junco'];
+  function ajustaLod(fresco) {
+    const k = G.lodK('pastos', camP.position.distanceTo(base.c));
+    Object.keys(LINEAS).forEach(n => {
+      const m = LINEAS[n], b = m.userData.nombre.split('-')[0]; if (LOD_LINEAS.indexOf(b) < 0) return;
+      if (fresco || m.userData.op0 === undefined) m.userData.op0 = m.opacity;
+ m.opacity = m.userData.op0 * k; m.visible = k > 0.01;
+    });
+  }
   // Arte y cultura detallado: el paisaje sólo se quita donde estorba de verdad
   // (los módulos de planta baja; el foso del auditorio se quitó en la v35); los árboles, además,
   // bajo la losa del nivel 1. Lo demás del suelo sigue debajo del edificio.
@@ -1142,7 +1081,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
 
     // plantas: todo estático
     const pasto = new Lineas(), tallo = new Lineas(), junco = new Lineas(), flores = [[], [], []];
-    const domo = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), arb = [];
+    const arb = [];
     G.plantasDe(2).forEach(c => {   // completas en todas las vistas (antes, fuera de Paisajismo, un tercio)
       let a = c.pasto;
       for (let i = 0; i < a.length; i += 4) {
@@ -1181,22 +1120,11 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       LINEAS['flor-' + k] = m;
       gPlantas.add(new THREE.Points(g, m));
     });
-    // arbustos: domos instanciados
-    if (arb.length) {
-      const im = new THREE.InstancedMesh(domo, material('arbusto'), arb.length), M = new THREE.Matrix4();
-      arb.forEach((q, i) => { const p = W(q[0], q[1], Z); M.makeScale(q[2], q[3], q[2]).setPosition(p[0], p[1], p[2]); im.setMatrixAt(i, M); });
-      im.userData.ap = 'paisajismo'; gPlantas.add(im); picables.push(im);
-    }
-    // árboles: de croquis, mirando a la cámara (ver ARBOLES_TEX)
+    // arbustos: masas suaves instanciadas (atlampa-3d-veg.js)
+    if (arb.length) VEG.poblar(gPlantas, arb.map(q => ({ e: 'arbusto', p: W(q[0], q[1], Z), h: q[3], w: q[2] })), matArbusto).forEach(im => { im.userData.ap = 'paisajismo'; picables.push(im); });
+    // árboles 3D por especie (los de acento, en las manchas de tezontle, son jacarandas de copa ancha)
     const ar = G.arbolesPai().filter(t => !pisado(t[0], t[1]) && !bajoLosa(t[0], t[1]));
-    if (ar.length) {
-      const b = mallaAtlas(ar.length, matArbol);
-      ar.forEach((t, i) => {
-        const p = W(t[0], t[1], Z), H = (t[2] + t[3] * 0.25) * ARBOL_JOVEN, tile = t[4] ? 3 : Math.floor(((t[0] * 13.7 + t[1] * 7.1) % 3 + 3) % 3);
-        b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARBOLES_TEX.ancho * H, ARBOLES_TEX.alto * H); b.aTile.setX(i, tile); b.aVolt.setX(i, (i % 2) ? 1 : -1);
-      });
-      gPlantas.add(b.malla);
-    }
+    if (ar.length) VEG.poblar(gPlantas, ar.map((t, i) => ({ e: t[4] ? 'jacaranda' : especieEn(t[0], t[1], i), p: W(t[0], t[1], Z), h: (t[2] + t[3] * 0.25) * ARBOL_JOVEN * 1.25 })), matArbol);
   }
 
   /* ===== 3. Naves (cortadas por el aro) =====
@@ -1372,13 +1300,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const A = MERCADO.arboles || [];
       [[gV, A.filter(t => t[2] < 0.3)], [gA, A.filter(t => t[2] >= 0.3)]].forEach(([g, lista]) => {
         if (!lista.length) return;
-        const b = mallaAtlas(lista.length, matArbol);
-        lista.forEach((t, i) => {
-          const p = W(t[0], t[1], t[2]);
-          b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARBOLES_TEX.ancho * t[3] * 0.8, ARBOLES_TEX.alto * t[3]);
-          b.aTile.setX(i, i % 3); b.aVolt.setX(i, i % 2 ? 1 : -1);
-        });
-        g.add(b.malla);
+        VEG.poblar(g, lista.map((t, i) => ({ e: ['jacaranda', 'trueno', 'fresno'][i % 3], p: W(t[0], t[1], t[2]), h: t[3] * 0.9 })), matArbol);
       });
     }
     // aislando el mercado: sus partes (las que se desplazan, hacia dónde)
@@ -3220,6 +3142,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     camP.aspect = ASP; camP.position.copy(c).addScaledVector(d, -dist); camP.up.set(0, 1, 0); camP.lookAt(c);
     camP.near = dist < 100 ? Math.max(0.05, dist * 0.01) : Math.max(1, dist * 0.05);   // de cerca casi nada se recorta (se puede estar adentro)
     camP.far = Math.max(dist * 20, 3000); camP.updateProjectionMatrix();
+    VEG.ponLod(camP.position); ajustaLod();
     pide();
   }
 
@@ -3837,7 +3760,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return false;
   }
   function destruye() {
-    muerto = true;
+    muerto = true; ESCENAS_EST.delete(aplicaEstilo);
     if (ext.destruye) ext.destruye();
     if (texto) texto.destruye();
     // (las geometrías de la CACHE se quedan para la próxima escena; el lienzo y el renderer, también)
@@ -3876,7 +3799,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const ext = EXTRAS && EXTRAS.crea ? EXTRAS.crea({
     THREE, G, W, rect, circ, ccw, Malla, Lineas, tapa, muros, prisma, pieza, pon, ponLineas, material, arista, linea,
     escena, raizG, capaRot, trabajo, capas, pide, aplicaEstilo, ESTILOS, PROGRAMA, GENERAL, ESC,
-    matAtlas, mallaAtlas, ARBOLES_TEX, matArbol, dib: DIB.ctx,
+    matAtlas, mallaAtlas, veg: VEG, matArbol, matArbusto, especieEn, dib: DIB.ctx,
     // pinta un cuadro ya (para que la tarjeta de video suba lo recién armado antes de usarlo)
     calienta: () => { if (!muerto) renderer.render(escena, cam); },
     camara: () => cam, X: () => X, texto
@@ -3910,7 +3833,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const mod = await import('./atlampa-historia.js' + (VER ? '?' + VER : ''));
       HIST = await mod.crea({
         THREE, G, W, CEN, rect, ccw, Malla, Lineas, tapa, tapaHueco, muros, prisma, pon, ponLineas, material, linea, arista, canalPropio, copiaConCanal,
-        raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, FIG, matAtlas, mallaAtlas,
+        raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, FIG, matAtlas, mallaAtlas, veg: VEG,
         camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto
       });
     }
@@ -3930,7 +3853,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
     muroEn: ev => etapaVivienda4 === 'departamento' ? detalle4.wallAt(ev) : null,
     aislaDepartamento, aislaMuro, explotaMuro, etapaDetalle: () => etapaVivienda4,
-    depura: () => ({ escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
+    depura: () => ({ info: renderer.info.render, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
     preparaContexto(listo) { if (ext.preparaContexto) ext.preparaContexto(listo); else if (listo) listo(); },
     contextoListo: () => !ext.listo || ext.listo(), separa, separaPisos, progresoPisos, aislaPiso4Sur,
     pisosVer, verPisos, subusosLeyenda, resaltaSubuso, subusoEn, subusoResaltado: () => resaltado,
@@ -3942,4 +3865,4 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   };
 }
 
-window.Atlampa3D = { crea, ESTILOS, ARBOLES_TEX };   // (ARBOLES_TEX: para revisar el atlas desde la consola)
+window.Atlampa3D = { crea, ESTILOS, VEG, vegPropuesta: k => { VEGM.ponActiva(k); ESCENAS_EST.forEach(f => f()); return VEGM.PROPUESTA[VEGM.activa()].nombre; } };   // (VEG: para revisar la vegetación desde la consola)

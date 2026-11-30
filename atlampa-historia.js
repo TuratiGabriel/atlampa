@@ -1901,7 +1901,7 @@ export async function crea(api) {
     // 3 · la vegetación: cada especie en su franja, con su forma, y sus flores
     const g3 = marcaEn(gP, 'paisajeVegetacion'), UV = canalNuevo(), UT = canalNuevo();
     radial(UV, CP, 0, 100); radial(UT, CP, 0, 100);
-    const geoDomo = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+    const geoDomo = api.veg ? api.veg.ESPECIES.arbusto : new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);   // (la masa suave del visor)
     const hojas = (n, alto, ancho, abre) => {   // n hojas que salen del centro (alto, ancho y apertura relativos a 1)
       const p = [];
       for (let i = 0; i < n; i++) {
@@ -1968,18 +1968,16 @@ export async function crea(api) {
         lq.frustumCulled = false; g3.add(lq); V.quiote = mq;
       }
     });
-    // los árboles: de croquis (los del visor), uno por especie, que se tiñen con su flor
-    const ARB = window.Atlampa3D && window.Atlampa3D.ARBOLES_TEX, TILE = { 'E-046': 0, 'E-047': 1, 'E-052': 2 }, arboles = {};
-    if (ARB) Object.keys(TILE).forEach(id => {
+    // los árboles: 3D por especie (los del visor, atlampa-3d-veg.js), uno por especie, que se tiñen con su flor
+    const VG = api.veg, TIPO = { 'E-046': 'tepozan', 'E-047': 'capulin', 'E-052': 'tejocote' }, arboles = {};
+    if (VG) Object.keys(TIPO).forEach(id => {
       const L = P.arboles.filter(a => a.id === id); if (!L.length) return;
-      const mat = api.matAtlas(ARB.tex, ARB.N, 1, UT), b = api.mallaAtlas(L.length, mat);
-      L.forEach((t, i) => {
-        const p = W(t.c[0], t.c[1], ZQ), H = ESP[id].alto * (0.9 + 0.2 * azarV());
-        b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARB.ancho * H, ARB.alto * H); b.aTile.setX(i, TILE[id]); b.aVolt.setX(i, i % 2 ? 1 : -1);
-      });
-      ['aPos', 'aEsc', 'aTile', 'aVolt'].forEach(k => { b[k].needsUpdate = true; });
-      mat.uniforms.uTinta.value.set(ESP[id].follaje || '#a8e063');   // (como en el visor: el croquis con el trazo de su verde)
-      b.malla.renderOrder = 7; g3.add(b.malla); arboles[id] = { mat, base: mat.uniforms.uTinta.value.clone() };
+      const mat = VG.matVeg(UT, { propio: true });   // (el color lo llevan la especie y el año, no el estilo del visor)
+      VG.aplica([mat], { clay: false, fondo: '#000000', brillo: 1, color: true });
+      mat.uniforms.uTinta.value.set(ESP[id].follaje || '#a8e063'); mat.uniforms.uGris.value = 0.22;
+      const ms = VG.poblar(g3, L.map(t => ({ e: TIPO[id], p: W(t.c[0], t.c[1], ZQ), h: ESP[id].alto * (0.9 + 0.2 * azarV()) })), mat);
+      ms.forEach(m => { m.renderOrder = 7; });
+      arboles[id] = { mat, base: mat.uniforms.uTinta.value.clone() };
     });
 
     // 4 · el año: el aroma de las aromáticas en flor (puntitos de su color que suben despacio sobre su franja, muy
