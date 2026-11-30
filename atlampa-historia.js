@@ -1550,6 +1550,119 @@ export async function crea(api) {
       col = mix(col, col * 0.42, max(raya(g.x), raya(g.y)) * uRej);
       gl_FragColor = vec4(col, uOp);
     }`;
+  /* Los elevadores, de dos tipos (atlampa-historia-vivienda.js, herramientas/prepara-vivienda-historia.py, bloque PROPUESTA):
+     A, del estacionamiento a la planta baja y al piso del aro (+10.03), sin llegar a los departamentos: color del aro;
+     B, siempre al departamento (planta baja y cada nivel de vivienda): color de la vivienda. Cada caja trae un disco
+     delgado en cada nivel donde para (y sólo ahí). Los datos de A se anotan también en E.elevadores (id, tipo, paradas) y
+     los de B quedan en E.elevadoresB. */
+  function datosElevadores() {
+    const E = window.ATLAMPA_ESTACIONAMIENTO, D = window.ATLAMPA_HISTORIA_VIVIENDA, L = (D && D.elevadores) || [];
+    const A = L.filter(x => x.tipo === 'A'), B = L.filter(x => x.tipo === 'B');
+    if (E && E.elevadores) A.forEach(a => { const el = E.elevadores[a.i]; if (el) { el.id = a.id; el.tipo = 'A'; el.paradas = a.paradas; } });
+    if (E) E.elevadoresB = B.map(b => Object.assign({}, b));
+    return { A, B };
+  }
+  function armaElevadores(lista, o) {   // o: { e (entrepiso), desde (z más baja que se dibuja), c: canal }
+    const D = window.ATLAMPA_HISTORIA_VIVIENDA, CABINA = 2.8, g = new THREE.Group(); g.name = 'elevadores';
+    const zDe = p => {
+      if (p[0] === 'S') return -(+p.slice(1)) * o.e;
+      if (p === 'PB') return 0.2;
+      if (p === 'ARO') return 10.03;
+      const n = +p.slice(1), L = D.losas.find(l => l.n === n); return L ? L.z[1] : 10.64 + 3.3 * n;
+    };
+    const disco = (c, r) => Array.from({ length: 20 }, (_, i) => [c[0] + Math.cos(i / 20 * 2 * Math.PI) * r, c[1] + Math.sin(i / 20 * 2 * Math.PI) * r]);
+    let zMin = Infinity, zMax = -Infinity;
+    [['A', '#f2c14e', '#fbe2a0'], ['B', '#ff5cb0', '#ffc0e0']].forEach(([tipo, cara, linea]) => {
+      const sub = lista.filter(el => el.tipo === tipo); if (!sub.length) return;
+      const m = new Malla(), l = new Lineas();
+      sub.forEach(el => {
+        const pol = pares(el.pol), cu = pol.reduce((s, q) => s + q[0], 0) / 4, cv = pol.reduce((s, q) => s + q[1], 0) / 4;
+        const zs = el.paradas.map(zDe).filter(z => z >= o.desde - 1e-6);
+        const z0 = Math.min(...zs), z1 = Math.max(...zs) + CABINA;
+        zMin = Math.min(zMin, z0); zMax = Math.max(zMax, z1);
+        prisma(m, pol, z0, z1);
+        pol.forEach(q => l.seg(W(q[0], q[1], z0), W(q[0], q[1], z1)));
+        [z0, z1].forEach(z => l.poli(pol.map(q => W(q[0], q[1], z)), true));
+        zs.forEach(z => { const d = disco([cu, cv], 2.1); prisma(m, d, z - 0.07, z + 0.07); l.poli(d.map(q => W(q[0], q[1], z + 0.075)), true); });
+      });
+      const gt = new THREE.Group(); pon(gt, m, 'est', null, false, l);
+      const c = conCanal(gt, o.c); pinta(c, cara, linea, 0.75, 1);
+      c.traverse(x => { const mt = x.material; if (mt && mt.uniforms && mt.uniforms.uOpacidad) { mt.uniforms.uOpacidad.value = 0.7; mt.transparent = true; mt.depthWrite = false; } });
+      g.add(c);
+    });
+    o.c.uDib.value.z = 0; o.c.uDibO.value.set(0, zMin, 0); o.c.uDibV.value.set(0, 1 / Math.max(1, zMax - zMin), 0);
+    return g;
+  }
+  /* El corte longitudinal de una volumetría (a lo largo de su eje, por la mitad de su ancho): la mitad que queda del lado
+     «lado» (+1 o -1 de la normal del corte), con su tapa (los lazos del corte, triangulados) y sus curvas de nivel
+     recortadas. Todo en uvz (el espacio de los datos); devuelve la geometría ya en el mundo y las líneas. */
+  function mitadTorre(uvz, F, segs, ang, lado, W, Lineas) {
+    const px = -Math.sin(ang), py = Math.cos(ang), ex = Math.cos(ang), ey = Math.sin(ang), n = uvz.length / 3;
+    const sv = new Float32Array(n); let s0 = Infinity, s1 = -Infinity;
+    for (let i = 0; i < n; i++) { sv[i] = uvz[3 * i] * px + uvz[3 * i + 1] * py; s0 = Math.min(s0, sv[i]); s1 = Math.max(s1, sv[i]); }
+    const sm = (s0 + s1) / 2, sd = i => lado * (sv[i] - sm), dentro = i => sd(i) >= 0;
+    const pos = Array.from(uvz), nuevos = new Map(), idx = [], sale = new Map();
+    const cruce = (i, j) => {
+      const a = Math.min(i, j), b = Math.max(i, j), k = a + '_' + b; let r = nuevos.get(k); if (r != null) return r;
+      const da = sd(a), db = sd(b), q = da / (da - db); r = pos.length / 3;
+      for (let c = 0; c < 3; c++) pos.push(uvz[3 * a + c] + (uvz[3 * b + c] - uvz[3 * a + c]) * q);
+      nuevos.set(k, r); return r;
+    };
+    for (let t = 0; t < F.length; t += 3) {
+      const poli = []; let xo = -1, xi = -1;
+      for (let e = 0; e < 3; e++) {
+        const a = F[t + e], b = F[t + (e + 1) % 3];
+        if (dentro(a)) poli.push(a);
+        if (dentro(a) !== dentro(b)) { const c = cruce(a, b); poli.push(c); if (dentro(a)) xo = c; else xi = c; }
+      }
+      for (let j = 1; j + 1 < poli.length; j++) idx.push(poli[0], poli[j], poli[j + 1]);
+      if (xo >= 0 && xi >= 0 && xo !== xi) sale.set(xo, xi);
+    }
+    // los lazos del corte (cada uno en el plano a × z) y su tapa
+    const A = i => pos[3 * i] * ex + pos[3 * i + 1] * ey, Z = i => pos[3 * i + 2], lazos = [], vistos = new Set();
+    sale.forEach((_, ini) => {
+      if (vistos.has(ini)) return;
+      const l = []; let c = ini;
+      while (c != null && !vistos.has(c)) { vistos.add(c); l.push(c); c = sale.get(c); }
+      if (c === ini && l.length >= 3) lazos.push(l);
+    });
+    const area = l => { let s = 0; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; s += A(a) * Z(b) - A(b) * Z(a); } return s / 2; };
+    const sg = lazos.length ? Math.sign(area(lazos.reduce((m, l) => Math.abs(area(l)) > Math.abs(area(m)) ? l : m))) : 1;
+    const v2 = l => l.map(i => new THREE.Vector2(A(i), Z(i)));
+    const dentroDe = (q, l) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = [A(l[i]), Z(l[i])], b = [A(l[j]), Z(l[j])]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    const fuera = lazos.filter(l => Math.sign(area(l)) === sg), huecos = lazos.filter(l => Math.sign(area(l)) !== sg);
+    const capaPos = [], capaIdx = [], nx = -lado * px, ny = -lado * py;   // la normal de la tapa: hacia el otro lado
+    fuera.forEach(o => {
+      const hs = huecos.filter(h => dentroDe([A(h[0]), Z(h[0])], o)), todos = o.concat(...hs);
+      THREE.ShapeUtils.triangulateShape(v2(o), hs.map(v2)).forEach(tr => {
+        const q = tr.map(k => todos[k]), b = capaPos.length / 3;
+        q.forEach(i => capaPos.push(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]));
+        const u = [0, 1, 2].map(c => pos[3 * q[1] + c] - pos[3 * q[0] + c]), w = [0, 1, 2].map(c => pos[3 * q[2] + c] - pos[3 * q[0] + c]);
+        const nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2]];   // (u, v) de la normal
+        capaIdx.push(...((nn[0] * nx + nn[1] * ny) >= 0 ? [b, b + 1, b + 2] : [b, b + 2, b + 1]));
+      });
+    });
+    // al mundo: los lados con normales suaves y la tapa con la suya
+    const np = pos.length / 3, wp = new Float32Array(pos.length);
+    for (let i = 0; i < np; i++) wp.set(W(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]), 3 * i);
+    const g1 = new THREE.BufferGeometry(); g1.setAttribute('position', new THREE.BufferAttribute(wp, 3)); g1.setIndex(idx); g1.computeVertexNormals();
+    const nc = capaPos.length / 3, P = new Float32Array((np + nc) * 3), N = new Float32Array((np + nc) * 3), nw = W(nx, ny, 0), n0 = W(0, 0, 0);
+    P.set(wp); N.set(g1.attributes.normal.array);
+    for (let i = 0; i < nc; i++) { P.set(W(capaPos[3 * i], capaPos[3 * i + 1], capaPos[3 * i + 2]), 3 * (np + i)); N.set([nw[0] - n0[0], nw[1] - n0[1], nw[2] - n0[2]], 3 * (np + i)); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    geo.setIndex(idx.concat(capaIdx.map(i => i + np)));
+    // las curvas de nivel recortadas al lado, y el contorno de la tapa
+    const lin = new Lineas(), P3 = i => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+    segs.forEach(([a, b]) => {
+      const sa = lado * (a[0] * px + a[1] * py - sm), sb = lado * (b[0] * px + b[1] * py - sm);
+      if (sa < 0 && sb < 0) return;
+      let p = a, q = b; const cr = (u, v, su, sv2) => { const k = su / (su - sv2); return [u[0] + (v[0] - u[0]) * k, u[1] + (v[1] - u[1]) * k, u[2] + (v[2] - u[2]) * k]; };
+      if (sa < 0) p = cr(a, b, sa, sb); else if (sb < 0) q = cr(a, b, sa, sb);
+      lin.seg(W(...p), W(...q));
+    });
+    lazos.forEach(l => { for (let i = 0; i < l.length; i++) lin.seg(W(...P3(l[i])), W(...P3(l[(i + 1) % l.length]))); });
+    return { geo, lin, ancho: (s1 - s0) / 2, dir: [px, py] };
+  }
   function armaVivienda() {
     const D = window.ATLAMPA_HISTORIA_VIVIENDA; if (!D) return;
     const gV = new THREE.Group(); gV.name = 'vivienda'; gH.add(gV); FOCO.vivienda = [gV];
@@ -1562,7 +1675,7 @@ export async function crea(api) {
     };
 
     // 1 · las volumetrías orgánicas, con sus curvas de nivel (una por nivel de la vivienda)
-    const g1 = marcaEn(gV, 'viviendaVolumen'), UO = canalNuevo(), orgs = new THREE.Group();
+    const g1 = marcaEn(gV, 'viviendaVolumen'), UO = canalNuevo(), orgs = new THREE.Group(), cortadas = new THREE.Group(); cortadas.visible = false;
     const torres = D.torres.map(T => {
       const o = T.o, n = T.v.length / 3, pos = new Float32Array(T.v.length), uvz = new Float32Array(T.v.length);
       for (let i = 0; i < n; i++) {
@@ -1571,21 +1684,28 @@ export async function crea(api) {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(T.f); geo.computeVertexNormals();
-      const lin = new Lineas(), F = T.f;
+      const lin = new Lineas(), F = T.f, segs = [];
       let zMax = -Infinity; for (let i = 2; i < uvz.length; i += 3) zMax = Math.max(zMax, uvz[i]);
       for (let c = ZB + PASO; c < zMax; c += PASO) for (let t = 0; t < F.length; t += 3) {
         const q = [];
         for (let j = 0; j < 3; j++) {
           const a = 3 * F[t + j], b = 3 * F[t + (j + 1) % 3], za = uvz[a + 2], zb = uvz[b + 2];
-          if ((za - c) * (zb - c) < 0) { const s = (c - za) / (zb - za); q.push(W(uvz[a] + (uvz[b] - uvz[a]) * s, uvz[a + 1] + (uvz[b + 1] - uvz[a + 1]) * s, c)); }
+          if ((za - c) * (zb - c) < 0) { const s = (c - za) / (zb - za); q.push([uvz[a] + (uvz[b] - uvz[a]) * s, uvz[a + 1] + (uvz[b + 1] - uvz[a + 1]) * s, c]); }
         }
-        if (q.length === 2) lin.seg(q[0], q[1]);
+        if (q.length === 2) { lin.seg(W(...q[0]), W(...q[1])); segs.push(q); }
       }
       const g = new THREE.Group(); g.name = 'vivienda-organica'; pon(g, geo, 'modulo', null, false, lin);
       orgs.add(conCanal(g, UO));
-      return { T, geo };
+      // el corte longitudinal: las dos mitades, cada una en su grupo (que se mueve a lo ancho)
+      const mitades = [1, -1].map(lado => {
+        const m = mitadTorre(uvz, T.f, segs, T.marco.ang, lado, W, Lineas), gm = new THREE.Group(); gm.name = 'vivienda-mitad';
+        pon(gm, m.geo, 'modulo', null, false, m.lin);
+        const gr = new THREE.Group(); gr.add(conCanal(gm, UO)); cortadas.add(gr);
+        return { gr, lado, ancho: m.ancho, dir: m.dir };
+      });
+      return { T, geo, mitades };
     });
-    g1.add(orgs);
+    g1.add(orgs, cortadas);
     const barreO = dosBarridos(UO, orgs);
 
     // 2 · el sol del 21 de diciembre y las horas de sol de cada cuadro
@@ -1678,7 +1798,10 @@ export async function crea(api) {
     const pasillos = conCanal(losas('pasillo'), UP);
     const nucleos = filtraTri(copiaRevit(/^revit-vivienda-walls-/, UN), (u, v) => enNucleo(u, v));
     tapas.visible = vidrio.visible = nucleos.visible = true;
-    g4.add(edif, tapas, vidrio, pasillos, nucleos);
+    // los elevadores (sólo de planta baja hacia arriba): A al aro, B a los departamentos
+    const ED = datosElevadores(), UEl = canalNuevo(), EST_E = (window.ATLAMPA_ESTACIONAMIENTO && window.ATLAMPA_ESTACIONAMIENTO.entrepiso) || 3.5;
+    const elevs = armaElevadores(ED.A.concat(ED.B), { e: EST_E, desde: 0, c: UEl }); elevs.visible = false;
+    g4.add(edif, tapas, vidrio, pasillos, nucleos, elevs);
     barridoSube(UE, edif); barridoSube(UG, vidrio); barridoSube(UP, pasillos); barridoSube(UN, nucleos);
     const CV = V3(C0[0], C0[1], 0);
 
@@ -1686,10 +1809,15 @@ export async function crea(api) {
     function viviendaEn() {
       const k1 = marcaK.viviendaVolumen || 0, k2 = marcaK.viviendaSol || 0, k3 = marcaK.viviendaModulos || 0, k4 = marcaK.viviendaEdificio || 0;
       // la volumetría: se dibuja (1) y se borra cuando los módulos ya la envuelven (3), lo de abajo primero
-      const fuera = tramo(k3, 0.3, 0.46);
-      barreO(fuera <= 0); armaCanal(UO, fuera > 0 ? 1 - fuera : tramo(k1, 0, 1)); orgs.visible = k1 > 0.001 && fuera < 1;
+      const kC = marcaK.viviendaCorte || 0, fuera = tramo(k3, 0.3, 0.46);
+      barreO(fuera <= 0); armaCanal(UO, fuera > 0 ? 1 - fuera : tramo(k1, 0, 1));
+      // el corte: la volumetría se parte a lo largo (el diagrama de horas se va primero), las mitades se separan con su tapa
+      // y, ya con los módulos, se van un poco más lejos y se borran con la volumetría
+      orgs.visible = k1 > 0.001 && fuera < 1 && kC <= 0.001; cortadas.visible = kC > 0.001 && fuera < 1;
+      const sep = SEP * (suave(tramo(kC, 0.2, 0.85)) + 0.4 * suave(tramo(k3, 0.1, 0.46)));
+      torres.forEach(({ mitades }) => mitades.forEach(m => m.gr.position.set(m.lado * m.dir[0] * m.ancho * sep, 0, -m.lado * m.dir[1] * m.ancho * sep)));
       // el diagrama de horas: entra en azul claro con su cuadrícula y se llena mientras el sol avanza; se va con los módulos
-      uOp.value = tramo(k2, 0, 0.12) * (1 - tramo(k3, 0.26, 0.4)); uRej.value = tramo(k2, 0.05, 0.16);
+      uOp.value = tramo(k2, 0, 0.12) * (1 - tramo(kC, 0, 0.2)) * (1 - tramo(k3, 0.26, 0.4)); uRej.value = tramo(k2, 0.05, 0.16);
       horas.visible = uOp.value > 0.002;
       horasHasta(tramo(k2, 0.2, 0.86));
       // los módulos: entran todos alrededor de la volumetría (primero sus líneas, que dejan verla; luego sus caras, de
@@ -1704,6 +1832,9 @@ export async function crea(api) {
       const r = suave(tramo(k3, 0.48, 0.58)) * (k3 > 0.48 && k3 < 0.6 ? pulso : 1);
       tq.forEach(t => { t.c.copy(t.base).lerp(rojoC, r); if (t.g != null) t.m.uniforms.uGris.value = t.g + (0.42 - t.g) * r; });
     }
+    // SUPUESTO: cada mitad se aparta SEP × su semiancho (1.05: queda un hueco del ancho de la volumetría, donde entran los módulos)
+    const SEP = 1.05, gCorte = marcaEn(gV, 'viviendaCorte');
+    MARCA.viviendaCorte = { g: gCorte, piezas: [], rotulos: [], dur: 7000, durSale: 1400, aplica: viviendaEn, latido() {} };
     MARCA.viviendaVolumen = { g: g1, piezas: [], rotulos: [], dur: 6500, durSale: 1400, aplica: viviendaEn, latido() {} };
     let solK = 0;
     MARCA.viviendaSol = { g: g2, piezas: [], rotulos: [], dur: 16000, durSale: 1600,
@@ -1731,6 +1862,7 @@ export async function crea(api) {
         const v = tramo(k, 0.54, 0.68); vidrio.visible = v > 0; armaCanal(UG, v);
         const p = tramo(k, 0.62, 0.8); pasillos.visible = p > 0; armaCanal(UP, p);
         const n = tramo(k, 0.72, 0.92); nucleos.visible = n > 0; armaCanal(UN, n);
+        const q = tramo(k, 0.8, 0.98); elevs.visible = q > 0; armaCanal(UEl, q);
       },
       latido() {}
     };
@@ -2087,7 +2219,8 @@ export async function crea(api) {
   /* ---------- 3k. Etapa 2: el estacionamiento ----------
      Una slide (Diego, 2026-11-28): el suelo del predio se abre (se borra desde el centro) y queda sólo el
      estacionamiento; lo demás, en el foco, muy tenue. Los cuatro sótanos (losas, contorno y cajones), en gris; las
-     entradas y las helicoidales, en ámbar; los elevadores que bajan hasta el último sótano, en cian. Luego los flujos:
+     entradas y las helicoidales, en ámbar; los elevadores en dos tipos: los del estacionamiento al aro, en el color del aro, y los de los departamentos, en el de la
+     vivienda (con un disco en cada nivel donde paran). Luego los flujos:
      los coches entran por la calle, bajan por un carril de la helicoidal y suben por el otro; las personas van de los
      cajones a los elevadores y suben al conjunto. Datos: atlampa-estacionamiento.js (los del visor). */
   function armaEstacionamiento() {
@@ -2159,20 +2292,10 @@ export async function crea(api) {
     const gR = new THREE.Group(); pon(gR, mr, 'rampa', null, false, lr);
     const ram = conCanal(gR, UR); pinta(ram, AMBAR, '#ffd88a', 0.8, 1);
     g.add(ram);
-    // los elevadores: del último sótano a lo más alto, con cada nivel
+    // los elevadores, de dos tipos: A (estacionamiento → PB y piso del aro) y B (siempre al departamento), con sus paradas
     const tope = (window.ATLAMPA_REVIT && window.ATLAMPA_REVIT.viviendaMaxZ) || 46.9;
-    const UL = canalNuevo(); UL.uDib.value.z = 0; UL.uDibO.value.set(0, FONDO, 0); UL.uDibV.value.set(0, 1 / (tope - FONDO), 0);
-    const me = new Malla(), le = new Lineas(), niveles = [];
-    for (let k = N; k >= 1; k--) niveles.push(-k * e);
-    niveles.push(0.2); for (let k = 0; k < 12; k++) niveles.push(10.6431 + k * 3.3);
-    (E.elevadores || []).forEach(el => {
-      const pol = pares(el.pol); prisma(me, pol, FONDO, tope);
-      niveles.filter(z => z < tope).forEach(z => le.poli(pol.map(q => W(q[0], q[1], z)), true));
-      pol.forEach(q => le.seg(W(q[0], q[1], FONDO), W(q[0], q[1], tope)));
-    });
-    const gL = new THREE.Group(); pon(gL, me, 'est', null, false, le);
-    const elev = conCanal(gL, UL); pinta(elev, CIAN, '#bff1ff', 0.75, 1);
-    elev.traverse(x => { const m = x.material; if (m && m.uniforms && m.uniforms.uOpacidad) { m.uniforms.uOpacidad.value = 0.5; m.transparent = true; m.depthWrite = false; } });
+    const ED = datosElevadores(), UL = canalNuevo();
+    const elev = armaElevadores(ED.A.concat(ED.B), { e, desde: FONDO - 1, c: UL });
     g.add(elev);
     // los flujos: puntos que recorren caminos 3D
     function flujo(caminos, o) {

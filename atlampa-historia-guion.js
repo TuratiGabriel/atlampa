@@ -528,10 +528,11 @@ export default [
   {
     id: 'viviendaModulos', etapa: 2,
     titulo: 'Vivienda · módulos',
-    // la volumetría se llena de módulos (con los pisos extra) y se quitan los que no convenían
+    // la volumetría se parte a lo largo, las mitades se separan y de ahí sale la cuadrícula de módulos (con los pisos extra); se quitan los que no convenían
     camara: { centro: [505, 405, 13], h: 59, az: 306, el: 27, dur: 1800 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos'],
+    retrasos: { viviendaModulos: 6200 },   // (primero el corte: dura 7000 y los módulos entran cuando las mitades ya se separan)
     foco: { uso: 'vivienda', desde: 'viviendaVolumen' },
     aro: { op: 0.95, sube: 0 },
     rotulos: []
@@ -543,7 +544,7 @@ export default [
     // el foco
     camara: { centro: [505, 405, 13], h: 59, az: 306, el: 27, dur: 1600 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos', 'viviendaEdificio'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio'],
     foco: { uso: 'vivienda', desde: 'viviendaVolumen', hasta: 'viviendaEdificio', suelta: [0.93, 1] },
     aro: { op: 0.95, sube: 0 },
     rotulos: []
@@ -557,7 +558,7 @@ export default [
     // los pétreos) y luego la vegetación (árboles, arbustivas, pastos, magueyes, plantas del agua y flores)
     camara: { centro: [505, 405, 4], h: 64, az: 105, el: 46, dur: 2800 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion'],
     retrasos: { paisajePisos: 2200, paisajeVegetacion: 4600 },
     foco: { uso: 'paisaje', desde: 'paisajeAgua' },
     aro: { op: 0.95, sube: 0 },
@@ -570,7 +571,7 @@ export default [
     // contexto (MARCAS.paisaje.mes). Al terminar se suelta el foco
     camara: { centro: [505, 470, 4], h: 72, az: 105, el: 46, dur: 1800 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio'],
     foco: { uso: 'paisaje', desde: 'paisajeAgua', hasta: 'paisajeAnio', suelta: [0.97, 1] },
     aro: { op: 0.95, sube: 0 },
     rotulos: []
@@ -583,7 +584,7 @@ export default [
     titulo: 'Estacionamiento',
     camara: { centro: [500, 405, -6], h: 64, az: 300, el: 24, dur: 2800 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'estacionamiento'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'estacionamiento'],
     foco: { uso: 'estacionamiento', desde: 'estacionamiento', tenue: 0.07 },
     aro: { op: 0.95, sube: 0 },
     rotulos: []
@@ -596,7 +597,7 @@ export default [
     titulo: 'El proyecto',
     camara: { centro: [505, 405, 12], h: 52, az: 105, el: 28, dur: 3000 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'gente'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'gente'],
     aro: { op: 0.95, sube: 0 },
     rotulos: []
   },
@@ -607,7 +608,7 @@ export default [
     titulo: 'Circuito',
     camara: { encuadre: 'fondo', az: 37, el: 32, aire: 1.28, lado: 0, dur: 3200 },
     capas: { colonia: true, coches: true, limite: true },
-    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'gente'],
+    marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'gente'],
     fondo: { texto: 'circuito', pos: 'aro', op: 0.9, existente: 'contexto' },
     aro: { op: 0.95, sube: 0, o: 1 },   // (la cinta coral vuelve sobre el aro: es la o de la palabra)
     rotulos: []
