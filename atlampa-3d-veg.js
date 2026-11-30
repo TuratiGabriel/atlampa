@@ -14,7 +14,7 @@
    A «Facetado salvia»: copas en facetas con aristas finas, verde apagado (clay) o verde claro (oscuro).
    B «Masa lisa hueso»: copas lisas de sombreado suave, casi blancas, sin aristas: maqueta de espuma. */
 export const PROPUESTA = {
-  A: { nombre: 'Facetado salvia', suave: 0, clay: '#9aa592', color: '#a2c47c', troncoClay: '#8a8076', troncoOsc: '#9a8872',
+  A: { nombre: 'Facetado salvia', suave: 0, clay: '#b4bfac', color: '#a2c47c', troncoClay: '#8a8076', troncoOsc: '#9a8872',
        aristaClay: 0.5, aristaOsc: 0.5, grisClay: 0.92, grisOsc: 0.19, ao: 0.72, sombraClay: 0.5, sombraOsc: 0.14 },
   B: { nombre: 'Masa lisa hueso', suave: 1, clay: '#ece9e1', color: '#cfe0bb', troncoClay: '#b9b2a8', troncoOsc: '#9d8f80',
        aristaClay: 0.0, aristaOsc: 0.0, grisClay: 0.95, grisOsc: 0.3, ao: 0.62, sombraClay: 0.42, sombraOsc: 0.16 }
