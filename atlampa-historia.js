@@ -2174,7 +2174,7 @@ export async function crea(api) {
     // las personas (3D, atlampa-personas.js): del cajón de cada sótano al elevador, y arriba hasta la planta baja; dentro del
     // elevador sólo se ven si el elevador se está mostrando (se funden al entrar y reaparecen al salir). Datos: E.elevadores
     // (el agente de vivienda los está reclasificando: este bloque es el único enlace; cambiar aquí cuáles elevadores usan las personas).
-    const elevadoresPeatonales = () => E.elevadores || [];
+    const Z_ARO_E = 10.03, elevadoresPeatonales = () => (E.elevadores || []).filter(el => !el.tipo || el.tipo === 'A');   // sólo los tipo A (los B: E.elevadoresB) suben hasta el aro (+10.03)
     let FE = null, opE = 0;
     if (PA) {
       const rutasE = [], persE = [];
@@ -2184,7 +2184,7 @@ export async function crea(api) {
         const bu = pl.reduce((s, q) => s + q[0], 0) / pl.length, bv = pl.reduce((s, q) => s + q[1], 0) / pl.length, d = Math.hypot(bu - cu, bv - cv) || 1;
         const ux = (bu - cu) / d, uy = (bv - cv) / d, mk = (u, v, z, a) => { const w = W(u, v, z); return [w[0], w[1], w[2], a]; };
         for (let k = 1; k <= N; k++) {
-          const z = -k * e + 0.1, pts = [mk(cu + ux * 16, cv + uy * 16, z, 1), mk(cu + ux * 2.4, cv + uy * 2.4, z, 1), mk(cu, cv, z, 0), mk(cu, cv, 0.25, 0), mk(cu + ux * 2.4, cv + uy * 2.4, 0.25, 1), mk(cu + ux * 8, cv + uy * 8, 0.25, 1)], L = PA.mod.largo(pts);
+          const z = -k * e + 0.1, pts = [mk(cu + ux * 16, cv + uy * 16, z, 1), mk(cu + ux * 2.4, cv + uy * 2.4, z, 1), mk(cu, cv, z, 0), mk(cu, cv, 0.25, 0), mk(cu, cv, Z_ARO_E, 0)], L = PA.mod.largo(pts);
           rutasE.push({ pts });
           for (let q = 0; q < 2; q++) { const p = PA.mod.persona(azarP, rutasE.length - 1, L, 'residente', 0); p.vel = Math.abs(p.vel) * (q ? -1 : 1); persE.push(p); }
         }
