@@ -3936,7 +3936,6 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return HIST;
   }
 
-  window.__atl = { renderer, escena, LODU, base: () => base, cam: () => cam };   // TEMP depuración
   // arranque
   tamano();
   visibles();

@@ -292,21 +292,12 @@ export async function crea(api) {
     const velo = new THREE.Mesh(m.geo(), matVelo); velo.renderOrder = 2; gLim.add(velo);
   }
 
-  /* ---------- 2. Coches en todas las calles ---------- */
-  const ESC = 2.4, CARRILES = [];
+  /* ---------- 2. Coches en todas las calles ----------
+     Los tipos, las rutas (cortadas donde no es calle) y la flota vienen de atlampa-autos.js; a escala real, el motor los
+     realza y los funde con la distancia (G.LOD): desde la lámina «Áreas verdes» ya no se ven. */
+  const AUT = api.AUTOS, LODU = api.LODU, CARRILES = [];
   const DENS = { via: 55, mayor: 75, media: 110, menor: 150 }, OFF = { via: [1.8, 5.4], mayor: [2.2, 5.6], media: [2.4], menor: [2.2] };
-  function carril(pts, off, dir, cada, semilla) {
-    const acc = [0];
-    for (let j = 1; j < pts.length; j++) acc.push(acc[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-    const L = acc[acc.length - 1];
-    if (L < 25) return;
-    const n = Math.max(1, Math.round(L / cada)), autos = [];
-    for (let a = 0; a < n; a++) {
-      let r = Math.sin(semilla * 12.9898 + (a + 1) * 78.233) * 43758.5453; r -= Math.floor(r);
-      autos.push({ s0: (a + 0.5 * r) * L / n, vel: 7 + 6 * r });
-    }
-    CARRILES.push({ p: pts, acc, L, dir, off, autos });
-  }
+  const EST_AUTOS = { m: 0, malas: 0, cortes: 0, perdidos: 0, tramos: 0 };
   // sólo en la colonia y en las avenidas que la rodean (afuera serían ruido)
   function aLim(p) {
     let m = Infinity;
@@ -317,61 +308,28 @@ export async function crea(api) {
     }
     return m;
   }
-  H.calles.forEach((c, i) => fuera(pares(c.p), S).forEach((t, k) => {
-    const mid = t[Math.floor(t.length / 2)];
-    if (!dentro(mid, LIM) && aLim(mid) > 45) return;
-    const cada = DENS[c.c] || 150;
-    OFF[c.c].forEach((o, j) => {
-      const sem = i * 13 + k * 5 + j;
-      if (c.s) carril(t, o, 1, cada, sem);
-      else { carril(t, o, 1, cada, sem + 1); carril(t, o, -1, cada, sem + 2); }
-    });
-  }));
-  function enCarril(c, s) {
-    const acc = c.acc, L = c.L;
-    s = ((s % L) + L) % L;
-    if (c.dir < 0) s = L - s;
-    let j = 1;
-    while (j < acc.length - 1 && acc[j] < s) j++;
-    const a = c.p[j - 1], b = c.p[j], t = (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1);
-    let dx = (b[0] - a[0]) * c.dir, dy = (b[1] - a[1]) * c.dir;
-    const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    return [a[0] + (b[0] - a[0]) * t + dy * c.off, a[1] + (b[1] - a[1]) * t - dx * c.off, dx, dy];
+  let flota = null, ultimoCarros = 0;
+  if (AUT) {
+    const ocupado = AUT.indiceOcupado(EDIF.map(e => e.q), G.PRED), ok = (u, v) => !ocupado(u, v);   // ni sobre edificios ni sobre el predio
+    H.calles.forEach((c, i) => fuera(pares(c.p), S).forEach((t, k) => {
+      const mid = t[Math.floor(t.length / 2)];
+      if (!dentro(mid, LIM) && aLim(mid) > 45) return;
+      const cada = DENS[c.c] || 150;
+      OFF[c.c].forEach((o, j) => {
+        const sem = i * 13 + k * 5 + j, cr = (dir, s) => AUT.armaCarriles(t, o, dir, c.c, s, cada, ok, EST_AUTOS, true).forEach(x => CARRILES.push(x));
+        if (c.s) cr(1, sem); else { cr(1, sem + 1); cr(-1, sem + 2); }
+      });
+    }));
+    window.__autosEstH = EST_AUTOS;
   }
-  const AUTOS = [];
-  CARRILES.forEach(c => c.autos.forEach(au => AUTOS.push([c, au])));
-  const carro = new Malla(), L0 = (x0, y0, x1, y1) => [[CEN[0] + x0, CEN[1] + y0], [CEN[0] + x1, CEN[1] + y0], [CEN[0] + x1, CEN[1] + y1], [CEN[0] + x0, CEN[1] + y1]];
-  prisma(carro, L0(-2.1, -0.9, 2.1, 0.9), 0.3, 1.0);
-  prisma(carro, L0(-1.3, -0.75, 0.8, 0.75), 1.0, 1.45);
-  const NA = Math.max(1, AUTOS.length);
-  const carros = new THREE.InstancedMesh(carro.geo(), material('carro'), NA);
-  carros.instanceMatrix.setUsage(THREE.DynamicDrawUsage); carros.frustumCulled = false; gAut.add(carros);
-  const ar = new THREE.InstancedBufferGeometry();
-  ar.setAttribute('position', new THREE.EdgesGeometry(carros.geometry, 25).getAttribute('position'));
-  const aPos = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3), aGiro = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3);
-  aPos.setUsage(THREE.DynamicDrawUsage); aGiro.setUsage(THREE.DynamicDrawUsage);
-  ar.setAttribute('iPos', aPos); ar.setAttribute('iGiro', aGiro);
   const opCarros = { value: 0 };
-  const matAr = new THREE.ShaderMaterial({
-    transparent: true, uniforms: { uOp: opCarros },
-    vertexShader: /* glsl */`attribute vec3 iPos; attribute vec3 iGiro;
-      void main() { vec3 p = position * iGiro.z; p = vec3(p.x * iGiro.x + p.z * iGiro.y, p.y, -p.x * iGiro.y + p.z * iGiro.x);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p + iPos, 1.0); }`,
-    fragmentShader: /* glsl */`uniform float uOp; void main() { gl_FragColor = vec4(vec3(0.58), 0.42 * uOp); }`
-  });
-  const carrosAr = new THREE.LineSegments(ar, matAr); carrosAr.frustumCulled = false; gAut.add(carrosAr);
-  const MM = new THREE.Matrix4(), Q = new THREE.Quaternion(), VV = new THREE.Vector3(), EE = new THREE.Vector3(ESC, ESC, ESC), EJE = new THREE.Vector3(0, 1, 0);
+  if (AUT) { flota = AUT.creaFlota({ THREE, W, Malla, prisma, CEN, material, LOD: LODU }, CARRILES, { z: 0.05, gris: 0.58, alfa: [0.42, 0.42], uAlfa: opCarros }); gAut.add(flota.grupo); }
+  const EJE = new THREE.Vector3(0, 1, 0);   // (eje de giro que usan también los pulsos y otros)
   function mueveCarros(ms) {
-    const t = ms / 1000;
-    for (let i = 0; i < AUTOS.length; i++) {
-      const c = AUTOS[i][0], au = AUTOS[i][1], r = enCarril(c, au.s0 + au.vel * 1.8 * t), p = W(r[0], r[1], 0.05), a = Math.atan2(r[3], r[2]);
-      Q.setFromAxisAngle(EJE, a);
-      MM.compose(VV.set(p[0], p[1], p[2]), Q, EE);
-      carros.setMatrixAt(i, MM);
-      aPos.setXYZ(i, p[0], p[1], p[2]); aGiro.setXYZ(i, Math.cos(a), Math.sin(a), ESC);
-    }
-    carros.count = AUTOS.length; ar.instanceCount = AUTOS.length;
-    carros.instanceMatrix.needsUpdate = true; aPos.needsUpdate = true; aGiro.needsUpdate = true;
+    ultimoCarros = ms;
+    if (!flota || LODU.auto.value.x < 0.002) { if (flota) flota.grupo.visible = false; return; }   // LOD: todo fundido, nada se mueve ni se dibuja
+    flota.grupo.visible = true;
+    flota.mueve(ms, true);
   }
 
   /* ---------- 2b. Personas en las banquetas ----------

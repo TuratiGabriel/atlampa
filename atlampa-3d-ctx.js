@@ -29,9 +29,9 @@ export function crea(api) {
     ctxsuelo: { modo: 1, gris: 0.5, grano: 0.012, arista: 0.1 },
     carro: { modo: 1, gris: 0.72, arista: 0.14 }
   });
-  Object.assign(ESTILOS.rayado.lineas, { ctxresalta: 0.9, ctxcalle: 0.22, ctxavenida: 0.32, ctxtren: 0.3, flecha: 0.5, poste: 0.5 });
-  Object.assign(ESTILOS.plano.lineas, { ctxresalta: 0.85, ctxcalle: 0.2, ctxavenida: 0.3, ctxtren: 0.28, flecha: 0.45, poste: 0.45 });
-  Object.assign(ESTILOS.clay.lineas, { ctxresalta: 0.72, ctxcalle: 0.2, ctxavenida: 0.28, ctxtren: 0.26, flecha: 0.42, poste: 0.42 });
+  Object.assign(ESTILOS.rayado.lineas, { guarnicion: 0.5, cebra: 0.42, marca: 0.35, ctxresalta: 0.9, ctxcalle: 0.22, ctxavenida: 0.32, ctxtren: 0.3, flecha: 0.5, poste: 0.5 });
+  Object.assign(ESTILOS.plano.lineas, { guarnicion: 0.45, cebra: 0.38, marca: 0.32, ctxresalta: 0.85, ctxcalle: 0.2, ctxavenida: 0.3, ctxtren: 0.28, flecha: 0.45, poste: 0.45 });
+  Object.assign(ESTILOS.clay.lineas, { guarnicion: 0.42, cebra: 0.36, marca: 0.3, ctxresalta: 0.72, ctxcalle: 0.2, ctxavenida: 0.28, ctxtren: 0.26, flecha: 0.42, poste: 0.42 });
 
   /* ---------- Geometría ---------- */
   // partes de una polilínea fuera del rectángulo r (Liang-Barsky por tramo)
@@ -117,7 +117,7 @@ export function crea(api) {
      Autos de varios tipos (atlampa-autos.js), a escala real: el motor los realza y los funde con la distancia (G.LOD).
      Cada carril se muestrea y se corta donde el auto caería en un edificio, en el predio o fuera de lo dibujado. */
   const AUT = api.AUTOS, LODU = api.LODU;
-  const CARRO_SITIO = 170, CARRO_CTX = 110;   // m de calle por carro
+  const CARRO_SITIO = 110, CARRO_CTX = 110;   // m de calle por carro
   const cf = (GU.o + GF.o) / 2, cs = (GU.e + GF.e) / 2, cc = (GU.s + GF.s) / 2, ce = (GU.n + GF.n) / 2, VH = (HE[0] + HE[1]) / 2;
   const TRAMOS_SITIO = [
     [[[cf, S.v0], [cf, VH]], [1.8], 0, 'menor'],               // Fresno al sur de Heliotropo: doble
@@ -161,6 +161,39 @@ export function crea(api) {
   ponLineas(gFlu, flechas.s, 'flecha', 0xffffff, undefined, undefined, { _lod: LODU.detalle });
   const flechasCtx = ponLineas(gFlu, flechas.c, 'flecha-ctx', 0xffffff, undefined, undefined, { _lod: LODU.lineasAuto });
   if (flechasCtx) flechasCtx.visible = false;
+  /* Calle en estilo CAD (línea fina, LOD 'detalle': sólo se ve de cerca). SUPUESTO: medidas de croquis, no de levantamiento:
+     guarnición con canto (línea a 0.20 m y a nivel de calle, unidas cada 6 m), cebras de 0.6 x 3 m cada 1.2 m a 1.5–4.5 m de las
+     esquinas del predio (en las 4 esquinas, a las dos calles), eje punteado de 3 m (3 sí, 3 no) en las calles de doble sentido y
+     separadores de carril en Eulalia Guzmán, con 10 m libres en los cruces. */
+  {
+    const gCad = pieza('calle-cad', null, 0.3), X = { _lod: LODU.detalle };
+    const gu = new Lineas(), GUP = G.GUP;
+    gu.poli(GUP.map(q => W(q[0], q[1], 0.2)), true);
+    gu.poli(GUP.map(q => W(q[0], q[1], 0.03)), true);
+    GUP.forEach((p, i) => {
+      const q = GUP[(i + 1) % GUP.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      for (let d = 0; d < L; d += 6) { const t = d / L, u = p[0] + (q[0] - p[0]) * t, v = p[1] + (q[1] - p[1]) * t; gu.seg(W(u, v, 0.03), W(u, v, 0.2)); }
+    });
+    ponLineas(gCad, gu, 'guarnicion', 0xffffff, undefined, undefined, X);
+    const ce2 = new Lineas(), b = (a, c) => [Math.min(a, c), Math.max(a, c)];
+    const bFresno = [b(GU.o, GF.o), b(GU.e, GF.e)], bCalle = [b(GU.s, GF.s), b(GU.n, GF.n)];
+    const franja = (u0, v0, u1, v1) => ce2.poli([W(u0, v0, 0.07), W(u1, v0, 0.07), W(u1, v1, 0.07), W(u0, v1, 0.07)], true);
+    [[GU.o, 1, 0], [GU.e, -1, 1]].forEach(([uc, du, ib]) => [[GU.s, 1, 0], [GU.n, -1, 1]].forEach(([vc, dv, jb]) => {
+      // a lo largo de la calle norte-sur (Fresno o Sabino): franjas en v, repartidas a lo ancho (u)
+      const [a0, a1] = bFresno[ib], va = vc + dv * 1.5, vb = vc + dv * 4.5;
+      for (let u = a0 + 0.9; u < a1 - 0.5; u += 1.2) franja(u, Math.min(va, vb), u + 0.6, Math.max(va, vb));
+      // y a lo largo de la calle este-oeste (Clavel o Eulalia): franjas en u, repartidas en v
+      const [c0, c1] = bCalle[jb], ua = uc + du * 1.5, ub = uc + du * 4.5;
+      for (let v = c0 + 0.9; v < c1 - 0.5; v += 1.2) franja(Math.min(ua, ub), v, Math.max(ua, ub), v + 0.6);
+    }));
+    ponLineas(gCad, ce2, 'cebra', 0xffffff, undefined, undefined, X);
+    const ma = new Lineas(), eje = (pts, o) => {
+      const a = pts[0], z = pts[1], L = Math.hypot(z[0] - a[0], z[1] - a[1]), du = (z[0] - a[0]) / L, dv = (z[1] - a[1]) / L;
+      for (let d = 10; d + 3 < L - 10; d += 6) ma.seg(W(a[0] + du * d - dv * o, a[1] + dv * d + du * o, 0.06), W(a[0] + du * (d + 3) - dv * o, a[1] + dv * (d + 3) + du * o, 0.06));
+    };
+    TRAMOS_SITIO.forEach(t => { if (!t[2]) eje(t[0], 0); else if (t[1].length > 1) { eje(t[0], 1.8); eje(t[0], -1.8); } });
+    ponLineas(gCad, ma, 'marca', 0xffffff, undefined, undefined, X);
+  }
   // los autos: un InstancedMesh (y sus aristas) por tipo
   const flota = AUT ? AUT.creaFlota({ THREE, W, Malla, prisma, CEN, material, LOD: LODU }, CARRILES, { z: 0, gris: 0.42, alfa: [0.75, 0.5] }) : null;
   if (flota) gFlu.add(flota.grupo);
