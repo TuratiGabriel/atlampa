@@ -581,6 +581,12 @@ function crea(svg, op) {
   let resaltado = null, techoFuera = null, verPiso = null, animPisos = null;   // subuso destacado y ver por pisos (ver transitaPisos)
   // con el esquema compositivo, el modelo entero queda muy tenue (pero se lee: no se va a negro)
   const TENUE_ESQ = 0.32;
+  /* PROPUESTA — todo editable (2026-11-30, Gabriel: «que las curvas no se pasen de los planos o de las
+     superficies, que tengan menor opacidad, menor grosor»). aMano: el trazo de croquis (se pasa de las
+     esquinas y va un poco chueco); apagado = aristas exactas, al paño. opacidad: factor sobre todas las
+     aristas y líneas. grueso: factor sobre el rayado de las caras. WebGL dibuja las líneas a 1 px: más
+     delgado que eso no se puede; lo que se baja es su peso (opacidad) y el del rayado. */
+  const TRAZO = { aMano: false, opacidad: 0.6, grueso: 0.7 };
   // Inspeccionando la estructura (no sólo mostrándola): de lo demás sólo
   // quedan los contornos (las aristas; las caras no se dibujan, no tapan), y
   // la estructura se ve entera por dentro de los volúmenes. El aro, con su
@@ -676,7 +682,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const m = MATS[k], e = estilo.papel[m.userData.papel] || estilo.papel.proyecto, u = m.uniforms;
       u.uModo.value = e.modo !== undefined ? e.modo : estilo === ESTILOS.plano ? 1 : 0;
       // con Color, más tinta: que contraste con el negro
-      u.uFondo.value.set(estilo.fondo); u.uTono.value = (e.tono || 0.4) * (conColor ? 1.35 : 1); u.uPaso.value = e.paso || 3; u.uGrueso.value = (e.grueso || 0.22) * (conColor ? 1.3 : 1); u.uMundo.value = e.mundo || 0; u.uGris.value = e.gris || 0.1; u.uGrano.value = e.grano || 0;
+      u.uFondo.value.set(estilo.fondo); u.uTono.value = (e.tono || 0.4) * (conColor ? 1.35 : 1); u.uPaso.value = e.paso || 3; u.uGrueso.value = (e.grueso || 0.22) * (conColor ? 1.3 : 1) * TRAZO.grueso; u.uMundo.value = e.mundo || 0; u.uGris.value = e.gris || 0.1; u.uGrano.value = e.grano || 0;
       u.uTinta.value = tintaSub(m.userData, tinta(m.userData.papel));
       // Público / privado: las áreas se llenan de su color (el croquis sólo tenía aristas)
       if (espacioAct && espacioDe(m.userData.papel)) {
@@ -694,14 +700,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     Object.keys(ARISTAS).forEach(k => {
       const m = ARISTAS[k], e = estilo.papel[m.userData.papel] || estilo.papel.proyecto;
       m.color.copy(tintaSub(m.userData, tinta(m.userData.papel)));
-      m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1);
+      m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr && m.userData.papel !== 'aro' && m.opacity > 0.001) m.opacity = 0.42;
       m.visible = m.opacity > 0.001;
     });
     Object.keys(LINEAS).forEach(k => {
       const m = LINEAS[k], base = m.userData.nombre.split('-')[0];
       const pb = nada && ['pasto', 'flor', 'junco', 'tronco', 'sendero', 'rayo'].indexOf(base) >= 0 ? 1.3 : 1;
-      m.opacity = Math.min(1, (elevacionAct ? 0.42 : estilo.lineas[base] !== undefined ? estilo.lineas[base] : 0.4) * (m.userData.ref ? REF : pb)) * (apagadaLinea(base) ? TENUE : 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1);
+      m.opacity = Math.min(1, (elevacionAct ? 0.42 : estilo.lineas[base] !== undefined ? estilo.lineas[base] : 0.4) * (m.userData.ref ? REF : pb)) * (apagadaLinea(base) ? TENUE : 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr) { const est = m.userData.nombre === 'columna'; m.opacity = est ? 1 : m.opacity * 0.6; m.depthTest = !est; m.renderOrder = est ? 5 : 0; }
       else { m.depthTest = true; m.renderOrder = 0; }
       if (espacioAct && LINEAS_PAISAJE.indexOf(base) >= 0) m.color.set(ESPACIO_COLOR.publico);
@@ -744,6 +750,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   // un quiebre a la mitad) que se pasan de las esquinas, como en un dibujo.
   const CROQUIS = ['nave', 'industria', 'cultura', 'aro', 'modulo', 'social', 'modcom', 'proyecto', 'vidrio'];
   function aristasCroquis(eg) {
+    if (!TRAZO.aMano) return eg;   // aristas exactas: no se pasan de las esquinas
     const p = eg.attributes.position.array, l = new Lineas(), azar = G.aleatorio(31);
     const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
     for (let i = 0; i < p.length; i += 6) {
