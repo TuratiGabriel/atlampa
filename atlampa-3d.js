@@ -36,6 +36,8 @@ const VIVIENDA4_MOD = await import('./atlampa-3d-vivienda4.js' + (VER ? '?' + VE
 // Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py):
 // va en todas las escenas, en lugar de los pabellones simples.
 const CULTURA_DET = await import('./atlampa-3d-cultura.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin arte y cultura detallado:', e); return null; });
+const PERSONAS_MOD = await import('./atlampa-personas.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin personas 3D:', e); return null; });
+const PERSONAS_DAT = await import('./atlampa-personas-datos.js' + (VER ? '?' + VER : '')).then(m => m.default, e => { console.warn('Sin rutas de personas:', e); return null; });
 const { PB, GU, GF, S, HE, CEN, PIEZAS, ANILLO, CORTE, COLUMNAS, ESPUELA, ESP_FIN, CULTURA, PLAZA_C, GIRO, MOD, EST, PAI, MEX, MEY } = G;
 // El mercado de Gabriel (Rhino, por herramientas/prepara-mercado.py): sólo en el apartado Comercio
 const MERC = window.ATLAMPA_MERCADO || null;
@@ -575,7 +577,7 @@ function crea(svg, op) {
   const MATS = {};      // clave → ShaderMaterial
   const ARISTAS = {};   // clave → LineBasicMaterial
   const LINEAS = {};    // nombre → LineBasicMaterial (plantas, columnas…)
-  let conColor = true, resalta = null, espacioAct = null, conEsquema = false, infraAct = null, matPersEsq = null;
+  let conColor = true, resalta = null, espacioAct = null, conEsquema = false, infraAct = null, estiloPers = null, ultimoPers = 0;
   let resaltado = null, techoFuera = null, verPiso = null, animPisos = null;   // subuso destacado y ver por pisos (ver transitaPisos)
   // con el esquema compositivo, el modelo entero queda muy tenue (pero se lee: no se va a negro)
   const TENUE_ESQ = 0.32;
@@ -710,10 +712,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     // árboles de croquis: con Color, verde claro; tenues como referencia o si se resalta otra cosa
     const refArb = !GENERAL && ESC !== 'paisajismo', apArb = apagadaLinea('pasto');
     VEG.aplica(MATS_VEG, { clay: estilo === ESTILOS.clay, fondo: estilo.fondo, brillo: (refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1), espacio: espacioAct ? ESPACIO_COLOR.publico : null, color: conColor, tenue: apArb, infra: !!infraAct, estr: enEstr });
-    if (matPersEsq) {
-      matPersEsq.uniforms.uTinta.value.set(estilo === ESTILOS.clay ? '#777d80' : '#ffffff').multiplyScalar(conEsquema ? TENUE_ESQ : 1);
-      matPersEsq.uniforms.uPlano.value = estilo === ESTILOS.clay ? 1 : 0;
-    }
+    if (estiloPers) estiloPers();
     ajustaLod(true);
     suelos.forEach(o => { o.visible = !elevacionAct; });
     escena.traverse(o => { if (o.userData.exceso) o.visible = !elevacionAct; });
@@ -2460,159 +2459,31 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
 
   /* ===== 11. Personas =====
-     Siluetas como la hoja de referencia de Gabriel: cuerpo alargado y
-     cerrado, cabeza ovalada, sin cara ni detalle; parejas, adulto con niño,
-     con bolsa o maleta, con carrito, al teléfono, sentado. Cada figura se
-     arma con piezas (torso, cabeza, piernas y brazos) y se dibuja en cuatro
-     poses de la caminata (juntas, zancada, juntas, la otra zancada): al
-     caminar cambia de pose cada 35 cm. Todo va en un atlas (relleno negro,
-     trazo blanco: tapan lo de atrás) y cada persona es una instancia de un
-     cuadro que mira a la cámara y queda derecho en pantalla: una sola llamada
-     de dibujo para todas.
-     Dónde: sólo en la banqueta y dentro del predio. El doble que antes como
-     mínimo (banquetas, senderos, la plaza) y el doble de densidad sobre las
-     circulaciones peatonales de la lámina (que no se dibujan); grupos quietos
-     en los accesos peatonales. */
+     (2026-11-30) Figuras humanas 3D low-poly a escala real, estilo CAD (atlampa-personas.js: una geometría fusionada por
+     tipología, caminata y recorrido en el shader). Las rutas salen de la retícula de navegación de la simulación de
+     circulación (atlampa-personas-datos.js, por herramientas/prepara-personas.py): entran por los accesos y las puertas, esquivan
+     columnas, núcleos, laguna y muros, y suben por los núcleos (escalera o elevador: sólo se ven si el núcleo se muestra).
+     LOD: escala real y fundido por G.lodK('personas'): desde la vista general del predio ya no se ven. */
   const gPers = new THREE.Group(); gPers.visible = false; escena.add(gPers);
-  const FIG = (() => {
-    const T = 100, A = 160, S = 2, POSES = 4;
-    // tipo → función de dibujo (x: el contexto 2D, p: la pose)
-    const pierna = (x, hx, hy, ang, L, g0, g1) => {   // pierna afilada de la cadera al tobillo, con su pie
-      const s = Math.sin(ang), c = Math.cos(ang), fx = hx + s * L, fy = hy + c * L, nx = c, ny = -s;
-      x.beginPath();
-      x.moveTo(hx - nx * g0, hy - ny * g0); x.lineTo(fx - nx * g1, fy - ny * g1); x.lineTo(fx + 6, fy); x.lineTo(fx + nx * g1, fy + ny * g1); x.lineTo(hx + nx * g0, hy + ny * g0);
-      x.closePath(); x.fill(); x.stroke();
-    };
-    const brazo = (x, sx, sy, ang, L, g) => {
-      const s = Math.sin(ang), c = Math.cos(ang), ex = sx + s * L, ey = sy + c * L, nx = c, ny = -s;
-      x.beginPath();
-      x.moveTo(sx - nx * g, sy - ny * g); x.quadraticCurveTo(ex - nx * g * 0.6, ey - ny * g * 0.6, ex, ey + 1.5); x.quadraticCurveTo(ex + nx * g * 0.6, ey + ny * g * 0.6, sx + nx * g, sy + ny * g);
-      x.closePath(); x.fill(); x.stroke();
-      return [ex, ey];
-    };
-    const ovalo = (x, cx, cy, rx, ry) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); x.fill(); x.stroke(); };
-    // una persona: cx (centro), k (escala: 1 adulto, 0.6 niño), p (pose), o: { abrigo, ancho, sinBrazos, brazo: ang fijo }
-    function persona(x, cx, k, p, o = {}) {
-      const sueloY = 156, H = (y) => sueloY - (156 - y) * k, X = (d) => cx + d * k, a = p.pierna, b = p.brazo, bob = p.bob * k;
-      const cadera = H(88) + bob, hombro = H(38) + bob, w = (o.ancho || 1);
-      x.save();
-      // atrás: brazo y pierna del otro lado
-      if (!o.sinBrazos) brazo(x, X(-3), hombro + 3 * k, o.brazoFijo !== undefined ? -o.brazoFijo : -b, 44 * k, 3.2 * k);
-      pierna(x, X(-2), cadera, -a, (sueloY - cadera) / Math.cos(a), 5 * k, 2.4 * k);
-      // torso alargado (o abrigo hasta abajo)
-      const baja = o.abrigo ? H(128) + bob : cadera + 4 * k;
-      x.beginPath();
-      x.moveTo(X(0), H(30) + bob);
-      x.bezierCurveTo(X(-9 * w), H(31) + bob, X(-14 * w), H(42) + bob, X(-14 * w), H(58) + bob);
-      x.bezierCurveTo(X(-14 * w), (H(70) + baja) / 2, X((o.abrigo ? -17 : -11) * w), baja - 6 * k, X((o.abrigo ? -15 : -9) * w), baja);
-      x.lineTo(X((o.abrigo ? 15 : 9) * w), baja);
-      x.bezierCurveTo(X((o.abrigo ? 17 : 11) * w), baja - 6 * k, X(14 * w), (H(70) + baja) / 2, X(14 * w), H(58) + bob);
-      x.bezierCurveTo(X(14 * w), H(42) + bob, X(9 * w), H(31) + bob, X(0), H(30) + bob);
-      x.closePath(); x.fill(); x.stroke();
-      pierna(x, X(2), cadera, a, (sueloY - cadera) / Math.cos(a), 5 * k, 2.4 * k);
-      ovalo(x, X(1), H(20) + bob, 6.2 * k, 8.8 * k);
-      let mano = null;
-      if (!o.sinBrazos) mano = brazo(x, X(4), hombro + 3 * k, o.brazoFijo !== undefined ? o.brazoFijo : b, (o.brazoLargo || 44) * k, 3.2 * k);
-      x.restore();
-      return mano;
-    }
-    const TIPOS = [
-      (x, p) => persona(x, 50, 1, p),                                                          // 0 alargado
-      (x, p) => persona(x, 50, 1, p, { abrigo: true, ancho: 1.05 }),                           // 1 de abrigo
-      (x, p) => { const m = persona(x, 48, 1, p, { ancho: 0.95 }); ovalo(x, m[0] + 2, m[1] + 7, 6.5, 7.5); },   // 2 con bolsa
-      (x, p) => { const m = persona(x, 46, 1, p, { abrigo: true }); x.beginPath(); x.rect(m[0] - 2, m[1], 12, 15); x.fill(); x.stroke(); },   // 3 con maleta
-      (x, p) => persona(x, 50, 0.62, p),                                                       // 4 niño
-      (x, p) => {                                                                               // 5 adulto con niño de la mano
-        persona(x, 64, 1, p, { brazoFijo: -0.25 });
-        const m = persona(x, 30, 0.6, { pierna: p.pierna, brazo: 0, bob: p.bob }, { brazoFijo: 0.9, brazoLargo: 30 });
-        x.beginPath(); x.moveTo(m[0], m[1]); x.lineTo(56, 110); x.stroke();
-      },
-      (x, p) => { persona(x, 60, 1.02, p); persona(x, 40, 0.95, { pierna: -p.pierna, brazo: -p.brazo, bob: p.bob }, { abrigo: true }); },   // 6 pareja
-      (x, p) => persona(x, 50, 1, p, { ancho: 0.85, brazoFijo: Math.PI - 0.5, brazoLargo: 30 }), // 7 al teléfono (la mano a la cabeza)
-      (x, p) => {                                                                               // 8 con carrito
-        x.beginPath(); x.rect(62, 126, 34, 12); x.fill(); x.stroke();
-        [[67, 112, 18], [75, 108, 22], [83, 114, 16]].forEach(q => { x.beginPath(); x.rect(q[0], q[1], 5, q[2]); x.fill(); x.stroke(); });
-        ovalo(x, 68, 146, 5.5, 5.5); ovalo(x, 90, 146, 5.5, 5.5);
-        persona(x, 36, 1, p, { brazoFijo: 0.95, brazoLargo: 34 });
-        x.beginPath(); x.moveTo(56, 122); x.lineTo(62, 128); x.stroke();
-      },
-      (x) => {                                                                                  // 9 sentado en una banca
-        x.beginPath(); x.moveTo(16, 118); x.lineTo(86, 118); x.moveTo(20, 118); x.lineTo(20, 156); x.moveTo(82, 118); x.lineTo(82, 156); x.stroke();
-        x.beginPath(); x.moveTo(44, 72); x.bezierCurveTo(35, 74, 33, 86, 35, 100); x.lineTo(37, 116); x.lineTo(64, 116); x.lineTo(66, 154); x.lineTo(73, 156); x.lineTo(72, 108);
-        x.lineTo(51, 106); x.lineTo(51, 88); x.bezierCurveTo(51, 78, 50, 72, 44, 72); x.closePath(); x.fill(); x.stroke();
-        ovalo(x, 44, 61, 6, 8.5);
-        brazo(x, 46, 80, 0.6, 26, 3);
-      },
-      (x, p) => persona(x, 50, 1.04, p, { ancho: 0.8 })                                          // 10 alto y delgado
-    ];
-    const N = TIPOS.length, c = document.createElement('canvas');
-    c.width = N * T * S; c.height = POSES * A * S;
-    const x = c.getContext('2d');
-    x.lineJoin = 'round'; x.lineCap = 'round';
-    for (let f = 0; f < POSES; f++) {
-      const s = Math.sin(f * Math.PI / 2), pose = { pierna: s * 0.36, brazo: -s * 0.42, bob: f % 2 ? 1.5 : 0 };
-      TIPOS.forEach((t, i) => {
-        x.save(); x.scale(S, S); x.translate(i * T, f * A);
-        x.fillStyle = '#000'; x.strokeStyle = '#fff'; x.lineWidth = 2.1;
-        t(x, pose);
-        x.restore();
-      });
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.anisotropy = 4;
-    return { tex, N, POSES, alto: A / 145 * 1.72, ancho: T / 145 * 1.72, camina: [0, 1, 2, 3, 4, 5, 6, 7, 8, 10] };   // m: la figura (y 11 → 156) mide 1.72 m
-  })();
-  const matPers = matAtlas(FIG.tex, FIG.N, FIG.POSES);
-  matPersEsq = matPers;
-  const PERS = [], RUTAS_PEAT = [];   // { u, v, tile, esc, ruta, acc, largo, vel, s0, lado } o quieto { u, v, tile, esc, flip }
+  const RUTAS_PEAT = [];   // las circulaciones peatonales de la lámina (sólo las flechas; la gente va por la retícula)
+  let flotaP = null;
   {
-    const azar = G.aleatorio(77), img = (r, x, y) => [PB.u0 + (x - r[0]) / (r[2] - r[0]) * (PB.u1 - PB.u0), PB.v1 - (y - r[1]) / (r[3] - r[1]) * (PB.v1 - PB.v0)];
-    // sólo banqueta y predio: de guarnición a guarnición
+    const img = (r, x, y) => [PB.u0 + (x - r[0]) / (r[2] - r[0]) * (PB.u1 - PB.u0), PB.v1 - (y - r[1]) / (r[3] - r[1]) * (PB.v1 - PB.v0)];
     const dentro = q => [Math.max(GU.o + 0.6, Math.min(GU.e - 0.6, q[0])), Math.max(GU.s + 0.6, Math.min(GU.n - 0.6, q[1]))];
-    const tipo = () => FIG.camina[Math.floor(azar() * FIG.camina.length)];
-    function ruta(pts, n, vel) {   // n personas repartidas en la ruta, de ida y vuelta
-      pts = pts.map(dentro);
-      const acc = [0];
-      for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-      const L = acc[acc.length - 1];
-      for (let k = 0; k < n; k++) PERS.push({ ruta: pts, acc, largo: L, vel: (vel || 1.25) * (0.8 + azar() * 0.4) * (azar() < 0.5 ? 1 : -1), s0: azar() * L * 2,
-        tile: tipo(), esc: 0.92 + azar() * 0.16, lado: (azar() - 0.5) * 2 });
-    }
-    function quieto(u, v, tile) { const q = dentro([u, v]); PERS.push({ u: q[0], v: q[1], tile, esc: 0.92 + azar() * 0.16, flip: azar() < 0.5 ? 1 : -1 }); }
-    // circulaciones peatonales de la lámina (marco del predio: x 543–677, y 121–322): doble densidad
-    const R3 = [543, 121, 677, 322], dens = 2 * 0.055;
+    const R3 = [543, 121, 677, 322];
     [[[527, 140], [548, 138], [575, 140], [600, 150], [622, 165], [640, 185], [658, 205], [678, 216], [702, 219]],
       [[625, 106], [624, 130], [622, 160], [616, 200], [612, 230], [610, 255], [600, 280], [580, 295], [560, 308], [552, 330], [551, 355]],
-      [[556, 210], [575, 205], [592, 190], [605, 170], [620, 160], [632, 158]]].forEach(p => {
-      const pts = p.map(q => dentro(img(R3, q[0], q[1])));
-      RUTAS_PEAT.push(pts);
-      let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-      ruta(pts, Math.round(L * dens));
-    });
-    // el resto: el doble que antes (16 → 32) en las banquetas y los senderos
-    // (por la mitad de la banqueta del predio)
-    const esquinas = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]];
-    const mitad = G.PRED.map((q, i) => [(q[0] + esquinas[i][0]) / 2, (q[1] + esquinas[i][1]) / 2]);
-    ruta(mitad.concat([mitad[0]]), 22, 1.3);
-    if (PAI) PAI.senderos.forEach((s, i) => { if (i % 2 === 0) ruta([[s[0], s[1]], [s[2], s[3]]], 1, 0.9); });
-    // grupos quietos en los accesos peatonales (lámina 1: x 76–210, y 115–316) y en la plaza
-    const R1 = [76, 115, 210, 316];
-    [[150, 99, 0, -1], [229, 155, -1, 0], [229, 215, -1, 0], [50, 220, 1, 0], [106, 328, 0, 1]].forEach(a => {
-      const q = img(R1, a[0], a[1]);
-      for (let k = 0; k < 3; k++) quieto(q[0] - a[2] * (1 + azar() * 3) + (azar() - 0.5) * 3, q[1] + a[3] * (1 + azar() * 3) + (azar() - 0.5) * 3, tipo());
-    });
-    for (let k = 0; k < 8; k++) quieto(PLAZA_C.u0 + 6 + azar() * (PLAZA_C.u1 - PLAZA_C.u0 - 18), PLAZA_C.v0 + 14 + azar() * (PLAZA_C.v1 - PLAZA_C.v0 - 20), k < 3 ? 9 : tipo());
+      [[556, 210], [575, 205], [592, 190], [605, 170], [620, 160], [632, 158]]].forEach(p => RUTAS_PEAT.push(p.map(q => dentro(img(R3, q[0], q[1])))));
+    if (PERSONAS_MOD && PERSONAS_DAT) {
+      const pob = PERSONAS_MOD.poblacion(PERSONAS_DAT, W, G.aleatorio(77));
+      flotaP = PERSONAS_MOD.flota(pob.rutas, pob.personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
+      estiloPers = () => {
+        const clay = estilo === ESTILOS.clay, k = conEsquema ? TENUE_ESQ : 1;
+        if (clay) flotaP.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else flotaP.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
+      };
+      estiloPers();
+    }
   }
-  const nP = PERS.length;
-  const geoP = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0));
-  geoP.instanceCount = nP;
-  const aPos = new THREE.InstancedBufferAttribute(new Float32Array(nP * 3), 3), aEsc = new THREE.InstancedBufferAttribute(new Float32Array(nP * 2), 2);
-  const aTile = new THREE.InstancedBufferAttribute(new Float32Array(nP), 1), aVolt = new THREE.InstancedBufferAttribute(new Float32Array(nP), 1);
-  const aPose = new THREE.InstancedBufferAttribute(new Float32Array(nP), 1);
-  aPos.setUsage(THREE.DynamicDrawUsage); aVolt.setUsage(THREE.DynamicDrawUsage); aPose.setUsage(THREE.DynamicDrawUsage);
-  PERS.forEach((p, i) => { aEsc.setXY(i, FIG.ancho * p.esc, FIG.alto * p.esc); aTile.setX(i, p.tile); aVolt.setX(i, p.flip || 1); });
-  geoP.setAttribute('aPos', aPos); geoP.setAttribute('aEsc', aEsc); geoP.setAttribute('aTile', aTile); geoP.setAttribute('aVolt', aVolt); geoP.setAttribute('aPose', aPose);
-  const mallaP = new THREE.Mesh(geoP, matPers); mallaP.frustumCulled = false; gPers.add(mallaP);
   // el flujo de personas de la lámina: flechas dobles (cinta y punta abierta) en
   // los dos sentidos; la tercera es un ramal: sólo la punta de afuera
   {
@@ -2621,32 +2492,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     gPers.add(new THREE.Mesh(m.geo(), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
     gPers.add(new THREE.LineSegments(l.geo(), new THREE.LineBasicMaterial({ color: 0xffffff })));
   }
-  const derecha = new THREE.Vector3();
-  function enRuta(p, s) {   // posición y dirección a la distancia s (ida y vuelta)
-    const L = p.largo, t = ((s % (2 * L)) + 2 * L) % (2 * L), d = t <= L ? t : 2 * L - t, va = t <= L ? 1 : -1;
-    let i = 1; while (i < p.acc.length - 1 && p.acc[i] < d) i++;
-    const a = p.ruta[i - 1], b = p.ruta[i], f = (d - p.acc[i - 1]) / ((p.acc[i] - p.acc[i - 1]) || 1);
-    const du = (b[0] - a[0]) * va, dv = (b[1] - a[1]) * va, n = Math.hypot(du, dv) || 1;
-    return [a[0] + (b[0] - a[0]) * f - dv / n * p.lado * va, a[1] + (b[1] - a[1]) * f + du / n * p.lado * va, du / n, dv / n];
-  }
+  // ¿se están mostrando los núcleos / elevadores por donde suben? (si no, la persona que los usa se funde al entrar)
+  const nucleosVisibles = () => (capas.modulos && !ocultos.has('vivienda')) || gEst.visible;
   function camina(ms) {
-    if (!capas.personas) return;
-    const t = ms / 1000;
-    derecha.setFromMatrixColumn(cam.matrixWorld, 0);
-    PERS.forEach((p, i) => {
-      let u = p.u, v = p.v, volt = p.flip || 1, pose = 0;
-      if (p.ruta) {
-        const s = p.s0 + p.vel * t, r = enRuta(p, s);
-        pose = Math.floor(Math.abs(s) / 0.35) % 4;   // un paso cada 35 cm
-        u = r[0]; v = r[1];
-        const w = W(r[0] + r[2], r[1] + r[3], 0), o = W(r[0], r[1], 0);
-        volt = (w[0] - o[0]) * derecha.x + (w[2] - o[2]) * derecha.z >= 0 ? 1 : -1;
-      }
-      const q = W(u, v, 0.25);
-      aPos.setXYZ(i, q[0], q[1], q[2]); aVolt.setX(i, volt); aPose.setX(i, pose);
-    });
-    aPos.needsUpdate = true; aVolt.needsUpdate = true; aPose.needsUpdate = true;
-    pide();
+    if (!capas.personas || !flotaP) return;
+    ultimoPers = ms;
+    if (flotaP.actualiza(ms, PERSONAS_MOD.distEq(base.h), conEsquema ? 0.5 : 1, nucleosVisibles(), d => G.lodK('personas', d))) pide();
   }
 
   /* ===== 12. Accesos (lámina): peatonales en rojo, vehiculares en azul =====
@@ -3862,7 +3713,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const mod = await import('./atlampa-historia.js' + (VER ? '?' + VER : ''));
       HIST = await mod.crea({
         THREE, G, W, CEN, rect, ccw, Malla, Lineas, tapa, tapaHueco, muros, prisma, pon, ponLineas, material, linea, arista, canalPropio, copiaConCanal,
-        raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, FIG, matAtlas, mallaAtlas, veg: VEG,
+        raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, personas: PERSONAS_MOD && PERSONAS_DAT ? { mod: PERSONAS_MOD, datos: PERSONAS_DAT } : null, matAtlas, mallaAtlas, veg: VEG,
         camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto, AUTOS, LODU
       });
     }
