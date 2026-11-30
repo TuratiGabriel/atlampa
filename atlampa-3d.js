@@ -1964,7 +1964,16 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
           geo.computeVertexNormals();
-          return geos(geo, papel, false, null, true);   // las aristas, en el fondo (abajo)
+          const c = geos(geo, papel, false, null, true);
+          // las aristas: ya calculadas (atlampa-revit-aristas.bin) o, si no las hay, en el fondo (abajo)
+          const ya = BIM.aristas && BIM.aristas.grupos[clave];
+          if (ya) {
+            const e = new Float32Array(BIM.aristas.buffer, ya[0], ya[1]), q = new Float32Array(e.length);
+            for (let i = 0; i < e.length; i += 3) { q[i] = e[i] + o[0] - CEN[0]; q[i + 1] = e[i + 2] + o[2]; q[i + 2] = CEN[1] - e[i + 1] - o[1]; }
+            const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(q, 3));
+            c.eg = pareja(eg);
+          }
+          return c;
         });
         const g = pieza(clave, r.programa, 0.5 + r.nivel * 0.01);
         g.userData.capa = r.programa === 'vivienda' ? 'modulos' : null;

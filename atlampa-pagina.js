@@ -1529,6 +1529,13 @@
     if (buffer.byteLength !== bim.bytes) throw new Error('La geometría Revit tiene otro tamaño');
     bim.buffer = buffer;
   }) : Promise.resolve();
+  // aristas de Revit ya calculadas (herramientas/revit-extractor/aristas_visor.py): sólo si son de este mismo .bin
+  var arisRevit = window.ATLAMPA_REVIT_ARISTAS;
+  var modeloAristas = bim && arisRevit && arisRevit.revitBytes === bim.bytes ? fetch('./' + arisRevit.archivo + (VER ? '?' + VER : '')).then(function (r) {
+    return r.ok ? r.arrayBuffer() : null;
+  }).then(function (buffer) {
+    if (buffer && buffer.byteLength === arisRevit.bytes) bim.aristas = { buffer: buffer, grupos: arisRevit.grupos };
+  }, function () {}) : Promise.resolve();
   var modeloVivienda4 = vivienda4 ? fetch('./' + vivienda4.file + (VER ? '?' + VER : '')).then(function (r) {
     if (!r.ok) throw new Error('No cargó el nivel 4 sur: ' + r.status);
     return r.arrayBuffer();
@@ -1536,7 +1543,7 @@
     if (buffer.byteLength !== vivienda4.bytes) throw new Error('El nivel 4 sur tiene otro tamaño');
     vivienda4.buffer = buffer;
   }) : Promise.resolve();
-  Promise.all([import('./atlampa-3d.js' + (VER ? '?' + VER : '')), modelo, modeloVivienda4]).then(arranque, function (e) {
+  Promise.all([import('./atlampa-3d.js' + (VER ? '?' + VER : '')), modelo, modeloVivienda4, modeloAristas]).then(arranque, function (e) {
     console.error('No cargó el visor 3D:', e);
     var p = document.createElement('p');
     p.className = 'ad-error';

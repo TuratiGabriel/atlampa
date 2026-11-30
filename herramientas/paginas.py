@@ -323,6 +323,7 @@ PLANTILLA = '''<!doctype html>
 <script src="atlampa-industria.js?v={v}"></script>
 <script src="atlampa-infraestructura.js?v={v}"></script>
 <script src="atlampa-revit.js?v={v}"></script>
+<script src="atlampa-revit-aristas.js?v={v}"></script>
 <script src="atlampa-ventanas.js?v={v}"></script>
 <script src="vivienda4-sur.js?v={v}"></script>
 <script src="atlampa-geo.js?v={v}"></script>

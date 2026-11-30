@@ -104,3 +104,7 @@ lo del Rhino (puestos, plataformas, patios, PB sur), no sólo la envolvente de R
 - Los cambios de piso ya no son de golpe: el corte baja o sube animado y, bajo él, lo
   que se va o llega se desmorona en migajas con el rayado del dibujo (`PISO_BANDA` en
   los shaders). Los techos se desintegran primero con un corte propio y luego se ocultan.
+
+## Aristas para el visor (2026-11-30)
+
+Después de `preparar_visor.py` o `actualiza_vinculo.py`, corre `python herramientas/revit-extractor/aristas_visor.py`: guarda las aristas de Revit ya calculadas (`atlampa-revit-aristas.js` + `.bin`) para que el visor no las calcule al abrir. Si no coinciden con `atlampa-revit.bin`, el visor las calcula él en el fondo.
