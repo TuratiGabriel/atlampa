@@ -362,7 +362,7 @@ export function flota(rutas, personas, o) {
     // ms: reloj; dEq: distancia equivalente de la vista (m); op: 0…1 (fundido de la lámina); vert: 1 si se ven los núcleos/elevadores
     actualiza(ms, dEq, op, vert, lod) {
       const k = lod ? lod(dEq) : 1, op1 = op == null ? 1 : op;
-      U.uTime.value = ms / 1000; const t = Math.max(0, Math.min(1, (dEq - 50) / 90)); U.uLejos.value = t * t * (3 - 2 * t);   // de lejos las aristas se funden con el relleno (no se vuelven una mancha negra)
+      U.uTime.value = ms / 1000; const t = Math.max(0, Math.min(1, (dEq - 25) / 55)); U.uLejos.value = t * t * (3 - 2 * t);   // de lejos las aristas se funden con el relleno (no se vuelven una mancha negra)
       U.uK.value = k; U.uOp.value = op1; U.uVert.value = vert ? 1 : 0;
       grupo.visible = k * op1 > 0.003;
       return grupo.visible;
@@ -370,4 +370,52 @@ export function flota(rutas, personas, o) {
     estilo(relleno, sombra, arista) { U.uRelleno.value.set(relleno); U.uSombra.value.set(sombra); U.uArista.value.set(arista); },
     destruye() { grupo.traverse(x => x.geometry && x.geometry.dispose()); mats.forEach(m => m.dispose()); tex.dispose(); if (grupo.parent) grupo.parent.remove(grupo); }
   };
+}
+
+/* ---------- quién camina por dónde ---------- */
+// perfil → { n: personas por ruta (de ~60 m), t: [[tipología, peso]] }
+export const PERFIL = {
+  residente: { n: 2, t: [['adulto', 3], ['adulta', 3], ['mayor', 1], ['bolsa', 1.5], ['nino', 1], ['carriola', 0.5]] },
+  comprador: { n: 2, t: [['bolsa', 3.5], ['adulta', 2], ['adulto', 2], ['mayor', 1], ['carriola', 1], ['silla', 0.5]] },
+  cultura: { n: 3, t: [['adulto', 3], ['adulta', 3], ['nino', 1], ['ciclista', 1], ['silla', 1]] },
+  industria: { n: 3, t: [['adulto', 6], ['adulta', 2.5], ['ciclista', 1.5]] },
+  ninos: { n: 3, t: [['nino', 5], ['adulta', 2], ['adulto', 1], ['carriola', 2]] },
+  paseo: { n: 3, t: [['adulto', 2], ['adulta', 2], ['mayor', 1], ['ciclista', 1.5], ['nino', 1], ['bolsa', 1]] },
+  lamina: { n: 5, t: [['adulto', 3], ['adulta', 3], ['bolsa', 1.5], ['mayor', 1], ['nino', 1], ['ciclista', 1]] }
+};
+export const VEL = { adulto: 1.3, adulta: 1.25, nino: 1.1, mayor: 0.8, bolsa: 1.15, carriola: 1.1, silla: 1.0, ciclista: 3.2 };
+export function escoge(azar, perfil) {
+  const lst = (PERFIL[perfil] || PERFIL.paseo).t, tot = lst.reduce((s, q) => s + q[1], 0);
+  let x = azar() * tot;
+  for (const q of lst) { x -= q[1]; if (x <= 0) return q[0]; }
+  return lst[0][0];
+}
+// una persona de ese perfil sobre la ruta i de largo L (m)
+export function persona(azar, ruta, L, perfil, lado) {
+  const nombre = escoge(azar, perfil);
+  return { ruta, tipo: TIPO[nombre], s0: azar() * L * 2, vel: VEL[nombre] * (0.85 + azar() * 0.3) * (azar() < 0.5 ? 1 : -1), lado: lado == null ? (azar() - 0.5) * 0.4 : lado, esc: 0.94 + azar() * 0.12 };
+}
+export function largo(pts) { let L = 0; for (let k = 1; k < pts.length; k++) L += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]); return L; }
+/* La gente de las rutas de atlampa-personas-datos.js (retícula de la simulación: accesos, puertas, núcleos). W: (u, v, z) → mundo.
+   filtro(perfil): false deja fuera ese perfil. Devuelve { rutas, personas } listos para flota(). Más 24 grupos quietos. */
+export function poblacion(datos, W, azar, filtro) {
+  const rutas = [], personas = [];
+  datos.rutas.forEach(r => {
+    if (filtro && !filtro(r.p)) return;
+    const pts = [];
+    for (let i = 0; i < r.pts.length; i += 4) { const w = W(r.pts[i], r.pts[i + 1], r.pts[i + 2]); pts.push([w[0], w[1], w[2], r.pts[i + 3]]); }
+    const i = rutas.length, L = largo(pts), pf = PERFIL[r.p] || PERFIL.paseo;
+    rutas.push({ pts, p: r.p });
+    const n = Math.max(1, Math.round(pf.n * Math.min(2, Math.max(0.6, L / 60))));
+    for (let k = 0; k < n; k++) personas.push(persona(azar, i, L, r.p));
+  });
+  const base = rutas.length;
+  for (let k = 0; k < 24 && base; k++) {
+    const r = rutas[Math.floor(azar() * base)], i = Math.floor(azar() * (r.pts.length - 1)), a = r.pts[i], b = r.pts[i + 1];
+    if (a[3] < 1 || b[3] < 1 || a[1] > 0.3) continue;
+    rutas.push({ pts: [a, [a[0] + (b[0] - a[0]) * 0.05, a[1], a[2] + (b[2] - a[2]) * 0.05, 1]], p: 'quieta' });
+    const q = persona(azar, rutas.length - 1, 0.1, 'paseo'); q.vel = 0; q.s0 = 0; q.lado = 0;
+    personas.push(q);
+  }
+  return { rutas, personas };
 }

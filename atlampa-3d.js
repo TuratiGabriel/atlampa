@@ -2521,35 +2521,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       [[625, 106], [624, 130], [622, 160], [616, 200], [612, 230], [610, 255], [600, 280], [580, 295], [560, 308], [552, 330], [551, 355]],
       [[556, 210], [575, 205], [592, 190], [605, 170], [620, 160], [632, 158]]].forEach(p => RUTAS_PEAT.push(p.map(q => dentro(img(R3, q[0], q[1])))));
     if (PERSONAS_MOD && PERSONAS_DAT) {
-      const T = PERSONAS_MOD.TIPO, azar = G.aleatorio(77);
-      const rutas = PERSONAS_DAT.rutas.map(r => { const pts = []; for (let i = 0; i < r.pts.length; i += 4) { const w = W(r.pts[i], r.pts[i + 1], r.pts[i + 2]); pts.push([w[0], w[1], w[2], r.pts[i + 3]]); } return { pts, p: r.p }; });
-      // quién camina por cada perfil: [tipología, peso] y cuántas personas por ruta
-      const PERFIL = {
-        residente: { n: 2, t: [['adulto', 3], ['adulta', 3], ['mayor', 1], ['bolsa', 1.5], ['nino', 1], ['carriola', 0.5]] },
-        comprador: { n: 2, t: [['bolsa', 3.5], ['adulta', 2], ['adulto', 2], ['mayor', 1], ['carriola', 1], ['silla', 0.5]] },
-        cultura: { n: 3, t: [['adulto', 3], ['adulta', 3], ['nino', 1], ['ciclista', 1], ['silla', 1]] },
-        industria: { n: 3, t: [['adulto', 6], ['adulta', 2.5], ['ciclista', 1.5]] },
-        ninos: { n: 3, t: [['nino', 5], ['adulta', 2], ['adulto', 1], ['carriola', 2]] },
-        paseo: { n: 3, t: [['adulto', 2], ['adulta', 2], ['mayor', 1], ['ciclista', 1.5], ['nino', 1], ['bolsa', 1]] },
-        lamina: { n: 5, t: [['adulto', 3], ['adulta', 3], ['bolsa', 1.5], ['mayor', 1], ['nino', 1], ['ciclista', 1]] }
-      };
-      const VEL = { adulto: 1.3, adulta: 1.25, nino: 1.1, mayor: 0.8, bolsa: 1.15, carriola: 1.1, silla: 1.0, ciclista: 3.2 };
-      const escoge = lst => { const tot = lst.reduce((s, q) => s + q[1], 0); let x = azar() * tot; for (const q of lst) { x -= q[1]; if (x <= 0) return q[0]; } return lst[0][0]; };
-      const personas = [];
-      rutas.forEach((r, i) => {
-        const pf = PERFIL[r.p] || PERFIL.paseo;
-        let L = 0; for (let k = 1; k < r.pts.length; k++) L += Math.hypot(r.pts[k][0] - r.pts[k - 1][0], r.pts[k][1] - r.pts[k - 1][1], r.pts[k][2] - r.pts[k - 1][2]);
-        const n = Math.max(1, Math.round(pf.n * Math.min(2, Math.max(0.6, L / 60))));
-        for (let k = 0; k < n; k++) { const nombre = escoge(pf.t); personas.push({ ruta: i, tipo: T[nombre], s0: azar() * L * 2, vel: VEL[nombre] * (0.85 + azar() * 0.3) * (azar() < 0.5 ? 1 : -1), lado: (azar() - 0.5) * 0.4, esc: 0.94 + azar() * 0.12 }); }
-      });
-      // grupos quietos (esperando, platicando): en puntos de las mismas rutas, a la vista y en planta baja
-      for (let k = 0; k < 24; k++) {
-        const r = rutas[Math.floor(azar() * rutas.length)], i = Math.floor(azar() * (r.pts.length - 1)), a = r.pts[i], b = r.pts[i + 1];
-        if (a[3] < 1 || b[3] < 1 || Math.abs(a[1] - 0.25) > 0.01) continue;
-        rutas.push({ pts: [a, [a[0] + (b[0] - a[0]) * 0.05, a[1], a[2] + (b[2] - a[2]) * 0.05, 1]], p: 'quieta' });
-        personas.push({ ruta: rutas.length - 1, tipo: T[escoge(PERFIL.paseo.t)], s0: 0, vel: 0, lado: 0, esc: 0.94 + azar() * 0.12 });
-      }
-      flotaP = PERSONAS_MOD.flota(rutas, personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
+      const pob = PERSONAS_MOD.poblacion(PERSONAS_DAT, W, G.aleatorio(77));
+      flotaP = PERSONAS_MOD.flota(pob.rutas, pob.personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
       estiloPers = () => {
         const clay = estilo === ESTILOS.clay, k = conEsquema ? TENUE_ESQ : 1;
         if (clay) flotaP.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else flotaP.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());

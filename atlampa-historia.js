@@ -374,81 +374,48 @@ export async function crea(api) {
     carros.instanceMatrix.needsUpdate = true; aPos.needsUpdate = true; aGiro.needsUpdate = true;
   }
 
-  /* ---------- 2b. Personas en las banquetas ----------
-     Pictogramas claros (las figuras del visor, negras de contorno fino, no se
-     leen a esta escala), de un tamaño fijo en pantalla al alejarse y de tamaño
-     real al acercarse. 4 poses de caminar × 3 tipos. */
-  const FIG = (() => {
-    const T = 32, A = 64, N = 3, POSES = 4, c = document.createElement('canvas');
-    c.width = N * T; c.height = POSES * A;
-    const x = c.getContext('2d');
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    for (let f = 0; f < POSES; f++) for (let i = 0; i < N; i++) {
-      const s = Math.sin(f * Math.PI / 2), ox = i * T + 16, oy = f * A, bob = f % 2 ? 1 : 0;
-      x.fillStyle = x.strokeStyle = '#e9e7e1';
-      x.beginPath(); x.arc(ox, oy + 9 + bob, 5.2, 0, Math.PI * 2); x.fill();                    // cabeza
-      x.lineWidth = 7.5; x.beginPath(); x.moveTo(ox, oy + 19 + bob); x.lineTo(ox, oy + 35 + bob); x.stroke();   // torso
-      if (i === 1) { x.beginPath(); x.moveTo(ox - 6, oy + 44); x.lineTo(ox + 6, oy + 44); x.lineTo(ox + 3, oy + 28); x.lineTo(ox - 3, oy + 28); x.fill(); }   // falda
-      x.lineWidth = 4.2;
-      x.beginPath(); x.moveTo(ox, oy + 36 + bob); x.lineTo(ox + 9 * s, oy + 60); x.moveTo(ox, oy + 36 + bob); x.lineTo(ox - 9 * s, oy + 60); x.stroke();   // piernas
-      x.lineWidth = 3.4;
-      x.beginPath(); x.moveTo(ox, oy + 21 + bob); x.lineTo(ox - 7 * s, oy + 34); x.moveTo(ox, oy + 21 + bob); x.lineTo(ox + 7 * s, oy + 34); x.stroke();   // brazos
-      if (i === 2) { x.fillRect(ox + 3, oy + 26, 7, 9); }   // con bolsa
-    }
-    const tex = new THREE.CanvasTexture(c);
-    return { tex, N, POSES, alto: 1.72, ancho: 0.86, camina: [0, 1, 2] };
-  })();
-  const PX_PERSONA = 15, PESC = 1, PERS = [];
-  // alto en pantalla (px) de una persona: PX_PERSONA de lejos (algo menos si está muy lejos), el real de cerca
+  /* ---------- 2b. Personas ----------
+     (2026-11-30) Las mismas figuras 3D del visor (atlampa-personas.js: cabeza, torso, brazos y piernas articulados, relleno clay y
+     aristas finas), a escala real: se hacen chicas al alejarse y se funden por distancia (G.lodK('personas')), así que a escala colonia
+     no se ven (sin tamaño fijo en pantalla). Su recorrido y su caminata van en el shader. */
+  const PA = api.personas, PX_PERSONA = 15, PERS = [];
+  // alto en pantalla (px) de los tiradores de los rótulos (lo que mediría una persona de PX_PERSONA px; las personas ya no lo usan)
   function pxPersona() {
     const mpp = 2 * api.camaraEstado().h / Math.max(1, trabajo.clientHeight);
-    return { mpp, px: Math.max(Math.max(7, Math.min(PX_PERSONA, PX_PERSONA * Math.sqrt(0.9 / mpp))), FIG.alto / mpp) };
+    return { mpp, px: Math.max(Math.max(7, Math.min(PX_PERSONA, PX_PERSONA * Math.sqrt(0.9 / mpp))), 1.72 / mpp) };
   }
   let semP = 91;
   const azarP = () => { semP = (semP * 16807) % 2147483647; return (semP - 1) / 2147483646; };
-  H.calles.forEach(c => {
-    if (c.c === 'via') return;
-    fuera(pares(c.p), S).forEach(t => {
-      if (!dentro(t[Math.floor(t.length / 2)], LIM)) return;
-      const acc = [0];
-      for (let j = 1; j < t.length; j++) acc.push(acc[j - 1] + Math.hypot(t[j][0] - t[j - 1][0], t[j][1] - t[j - 1][1]));
-      const L = acc[acc.length - 1];
-      if (L < 30) return;
-      const off = c.c === 'mayor' ? 9 : 5.5, n = Math.max(1, Math.round(L / 60));
-      [-1, 1].forEach(lado => { for (let k = 0; k < n; k++) PERS.push({ p: t, acc, L, lado: lado * off * (0.85 + 0.3 * azarP()), s0: azarP() * L * 2,
-        vel: (1.1 + 0.5 * azarP()) * 2.2 * (azarP() < 0.5 ? 1 : -1), tile: FIG.camina[Math.floor(azarP() * FIG.camina.length)], esc: PESC * (0.9 + 0.2 * azarP()) }); });
+  const distEqH = () => PA.mod.distEq(api.camaraEstado().h), lodP = d => G.lodK('personas', d);
+  // defs: [{ p: [[u, v]…] o [[u, v, z]…], z, n, vel, lado: () => m, perfil }] → una flota (una ruta por def, n personas en ella)
+  function flotaHist(defs, padre, ro) {
+    if (!PA) return null;
+    const rutas = [], personas = [];
+    defs.forEach(d => {
+      const pts = d.p.map(q => { const w = W(q[0], q[1], q[2] != null ? q[2] : d.z); return [w[0], w[1], w[2], 1]; }), L = PA.mod.largo(pts);
+      rutas.push({ pts });
+      for (let k = 0; k < d.n; k++) { const q = PA.mod.persona(azarP, rutas.length - 1, L, d.perfil || 'paseo', d.lado ? d.lado() : 0); q.vel *= d.vel || 1; personas.push(q); }
     });
-  });
-  const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
-  const PM = api.mallaAtlas(Math.max(1, PERS.length), api.matAtlas(FIG.tex, FIG.N, FIG.POSES, DC_));
-  PERS.forEach((q, i) => { PM.aEsc.setXY(i, FIG.ancho * q.esc, FIG.alto * q.esc); PM.aTile.setX(i, q.tile); });
-  PM.malla.geometry.instanceCount = PERS.length;
-  gPer.add(PM.malla);
-  const derecha = new THREE.Vector3();
-  const caminan = ms => mueveGente(PERS, PM, ms);
-  function mueveGente(PERS, PM, ms) {
-    const t = ms / 1000;
-    derecha.setFromMatrixColumn(api.camara().matrixWorld, 0);
-    // tamaño: PX_PERSONA en pantalla de lejos, el real de cerca
-    const { mpp, px } = pxPersona(), k = Math.max(1, px * mpp / FIG.alto);
-    if (Math.abs(k - (PM.k || 0)) > 0.01) {
-      PM.k = k;
-      for (let i = 0; i < PERS.length; i++) PM.aEsc.setXY(i, FIG.ancho * PERS[i].esc * k, FIG.alto * PERS[i].esc * k);
-      PM.aEsc.needsUpdate = true;
-    }
-    for (let i = 0; i < PERS.length; i++) {
-      const q = PERS[i], s = q.s0 + q.vel * t, L = q.L, tt = ((s % (2 * L)) + 2 * L) % (2 * L), d = tt <= L ? tt : 2 * L - tt, va = tt <= L ? 1 : -1;
-      let j = 1; while (j < q.acc.length - 1 && q.acc[j] < d) j++;
-      const a = q.p[j - 1], b = q.p[j], f = (d - q.acc[j - 1]) / ((q.acc[j] - q.acc[j - 1]) || 1);
-      const du = (b[0] - a[0]) * va, dv = (b[1] - a[1]) * va, n = Math.hypot(du, dv) || 1;
-      const u = a[0] + (b[0] - a[0]) * f - dv / n * q.lado * va, v = a[1] + (b[1] - a[1]) * f + du / n * q.lado * va;
-      const w = W(u + du / n, v + dv / n, 0), o = W(u, v, q.z != null ? q.z : PM.z != null ? PM.z : 0.25);   // q.z o PM.z: a qué altura caminan
-      PM.aPos.setXYZ(i, o[0], o[1], o[2]);
-      PM.aVolt.setX(i, (w[0] - o[0]) * derecha.x + (w[2] - o[2]) * derecha.z >= 0 ? 1 : -1);
-      PM.aPose.setX(i, Math.floor(Math.abs(s) / (0.35 * q.esc * k)) % 4);
-    }
-    PM.aPos.needsUpdate = true; PM.aVolt.needsUpdate = true; PM.aPose.needsUpdate = true;
+    return PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 });
   }
+  const mueveFlota = (F, ms, op, vert, lod) => { if (F) F.actualiza(quieto.matches ? 0 : ms, distEqH(), op == null ? 1 : op, vert, lod || lodP); };
+  const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
+  let FP = null;
+  if (PA) {
+    const defs = [];
+    H.calles.forEach(c => {
+      if (c.c === 'via') return;
+      fuera(pares(c.p), S).forEach(t => {
+        if (!dentro(t[Math.floor(t.length / 2)], LIM)) return;
+        let L = 0; for (let j = 1; j < t.length; j++) L += Math.hypot(t[j][0] - t[j - 1][0], t[j][1] - t[j - 1][1]);
+        if (L < 30) return;
+        const off = c.c === 'mayor' ? 9 : 5.5, n = Math.max(1, Math.round(L / 60));
+        [-1, 1].forEach(lado => defs.push({ p: t, z: 0.25, n, lado: () => lado * off * (0.85 + 0.3 * azarP()), vel: 1.2 }));
+      });
+    });
+    FP = flotaHist(defs, gPer);
+  }
+  const caminan = ms => mueveFlota(FP, ms, 1, false);
 
   /* ---------- 3. Marcas ---------- */
   const matAm = op => new THREE.MeshBasicMaterial({ color: AMARILLO, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide });
@@ -819,14 +786,8 @@ export async function crea(api) {
     abre(0);
     piezas.push({ obj: toldo, mats: [[toldo.material, 1]] }, { obj: mostr, mats: [[mostr.material, 0.95]] });
     // la gente del mercado: el mismo pictograma, caminando despacio por el pasillo
-    const GENTE = [];
     const nG = Math.round(L / (d.gentePor || 5));
-    for (let k = 0; k < nG; k++) GENTE.push({ p: pts, acc, L, lado: (azarP() - 0.5) * 4.4, s0: azarP() * L * 2, vel: (0.5 + 0.6 * azarP()) * 2 * (azarP() < 0.5 ? 1 : -1),
-      tile: FIG.camina[Math.floor(azarP() * FIG.camina.length)], esc: 0.9 + 0.2 * azarP() });
-    const matG = api.matAtlas(FIG.tex, FIG.N, FIG.POSES, DC_), GM = api.mallaAtlas(Math.max(1, GENTE.length), matG);
-    GENTE.forEach((x, i) => { GM.aEsc.setXY(i, FIG.ancho * x.esc, FIG.alto * x.esc); GM.aTile.setX(i, x.tile); });
-    GM.malla.geometry.instanceCount = GENTE.length; GM.malla.renderOrder = 8; g.add(GM.malla);
-    const opG = matG.uniforms.uOpacidad;
+    const FM = flotaHist([{ p: pts, z: 0.25, n: nG, vel: 0.8, lado: () => (azarP() - 0.5) * 4.4, perfil: 'comprador' }], g, 8), opG = { value: 0 };
     let listoAbre = false;
     (d.rotulos || []).forEach((x, i) => rotulos.push(Object.assign({ tipo: 'marca mercado', retraso: 1200 + i * 300 }, x)));
     MARCA.mercado = { g, piezas, rotulos,
@@ -835,7 +796,7 @@ export async function crea(api) {
         if (!listoAbre) listoAbre = abre(performance.now());
         const t = t0 == null ? 0 : Math.max(0, performance.now() - t0);
         opG.value = Math.max(0, Math.min(1, (t - DUR * 0.4) / 900)) * k;
-        if (opG.value > 0 && !quieto.matches) mueveGente(GENTE, GM, ms);
+        if (FM) { if (opG.value > 0) mueveFlota(FM, ms, opG.value, false); else FM.grupo.visible = false; }
       } };
   }
 
@@ -979,18 +940,9 @@ export async function crea(api) {
     U.uDibO.value.copy(caja.min); U.uDibV.value.copy(w.multiplyScalar(1 / Math.max(1, w.dot(t))));
     const arma = a => { U.uDib.value.x = Math.min(1, a / 0.7); U.uDib.value.y = Math.max(0, Math.min(1, (a - 0.32) / 0.68)); };
     // la gente sobre el aro: tres carriles, en los dos sentidos
-    const GENTE = [], circ = r => { const c = []; for (let i = 0; i <= 180; i++) { const th = i / 180 * Math.PI * 2; c.push([A.u + r * Math.cos(th), A.v + r * Math.sin(th)]); } return c; };
-    [A.ri + 1.4, (A.ri + A.re) / 2, A.re - 1.4].forEach(r => {
-      const pts = circ(r), acc = [0];
-      for (let j = 1; j < pts.length; j++) acc.push(acc[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-      const L = acc[acc.length - 1];
-      for (let k = 0; k < 14; k++) GENTE.push({ p: pts, acc, L, lado: (azarP() - 0.5) * 1.2, s0: azarP() * L * 2, vel: (0.9 + 0.5 * azarP()) * 1.4 * (azarP() < 0.5 ? 1 : -1),
-        tile: FIG.camina[Math.floor(azarP() * FIG.camina.length)], esc: 0.9 + 0.2 * azarP() });
-    });
-    const matG = api.matAtlas(FIG.tex, FIG.N, FIG.POSES, DC_), GM = api.mallaAtlas(GENTE.length, matG);
-    GENTE.forEach((x, i) => { GM.aEsc.setXY(i, FIG.ancho * x.esc, FIG.alto * x.esc); GM.aTile.setX(i, x.tile); });
-    GM.malla.geometry.instanceCount = GENTE.length; GM.malla.renderOrder = 8; GM.z = A.z + 0.02; g.add(GM.malla);
-    const opG = matG.uniforms.uOpacidad; opG.value = 0;
+    const defsA = [], circ = r => { const c = []; for (let i = 0; i <= 180; i++) { const th = i / 180 * Math.PI * 2; c.push([A.u + r * Math.cos(th), A.v + r * Math.sin(th)]); } return c; };
+    [A.ri + 1.4, (A.ri + A.re) / 2, A.re - 1.4].forEach(r => defsA.push({ p: circ(r), z: A.z + 0.02, n: 14, vel: 1, lado: () => (azarP() - 0.5) * 1.2, perfil: 'paseo' }));
+    const FA = flotaHist(defsA, g, 8), opG = { value: 0 };
     Object.assign(CALCULADOS, { aroLargo: Math.round(Math.PI * (A.ri + A.re) / 10) * 10, aroAncho: (A.re - A.ri).toFixed(2), aroAlto: A.z.toFixed(2) });
     MARCA.aroReal = { g, piezas: [], rotulos: [], dur: 5200, durSale: 1200,
       aplica(k) {
@@ -999,9 +951,9 @@ export async function crea(api) {
         real.visible = k > 0.3;
         arma(tramo(k, 0.3, 0.86));
         opG.value = tramo(k, 0.84, 1);
-        GM.malla.visible = opG.value > 0;
+        if (FA && opG.value <= 0) FA.grupo.visible = false;
       },
-      latido(ms, k) { if (opG.value > 0 && !quieto.matches) mueveGente(GENTE, GM, ms); }
+      latido(ms, k) { if (FA && opG.value > 0) mueveFlota(FA, ms, opG.value, false); }
     };
   }
   function ponAro(c, retraso) {
@@ -2219,19 +2171,26 @@ export async function crea(api) {
       coches.push(R.entra.map(q => V3(q[0], q[1], Z_F)).concat(baja, sube, R.sale.map(q => V3(q[0], q[1], Z_F))));
     });
     const fC = flujo(coches, { color: '#fff0c4', px: 7, cada: 11, vel: 6.5, semilla: 5 });   // (claros: se leen sobre el ámbar)
-    // las personas: de los cajones de cada sótano al elevador más cercano, y arriba hasta el conjunto
-    const gente = [];
-    (E.elevadores || []).forEach(el => {
-      const pol = pares(el.pol), cu = pol.reduce((s, q) => s + q[0], 0) / 4, cv = pol.reduce((s, q) => s + q[1], 0) / 4;
-      const b = E.bloques.find(x => x.nombre === el.bloque) || E.bloques[0], pl = pares(b.planta);
-      const bu = pl.reduce((s, q) => s + q[0], 0) / pl.length, bv = pl.reduce((s, q) => s + q[1], 0) / pl.length, d = Math.hypot(bu - cu, bv - cv) || 1;
-      for (let k = 1; k <= N; k++) {
-        const z = -k * e + Z_F, du = (bu - cu) / d * 16, dv = (bv - cv) / d * 16;
-        gente.push([V3(cu + du, cv + dv, z), V3(cu, cv, z), V3(cu, cv, 0.2 + Z_F), V3(cu, cv, tope - 2)]);
-      }
-    });
-    const fP = flujo(gente, { color: '#e6fbff', px: 5.5, cada: 7, vel: 2.4, semilla: 9 });
-    g.add(fC.obj, fP.obj);
+    // las personas (3D, atlampa-personas.js): del cajón de cada sótano al elevador, y arriba hasta la planta baja; dentro del
+    // elevador sólo se ven si el elevador se está mostrando (se funden al entrar y reaparecen al salir). Datos: E.elevadores
+    // (el agente de vivienda los está reclasificando: este bloque es el único enlace; cambiar aquí cuáles elevadores usan las personas).
+    const elevadoresPeatonales = () => E.elevadores || [];
+    let FE = null, opE = 0;
+    if (PA) {
+      const rutasE = [], persE = [];
+      elevadoresPeatonales().forEach(el => {
+        const pol = pares(el.pol), cu = pol.reduce((s, q) => s + q[0], 0) / 4, cv = pol.reduce((s, q) => s + q[1], 0) / 4;
+        const b = E.bloques.find(x => x.nombre === el.bloque) || E.bloques[0], pl = pares(b.planta);
+        const bu = pl.reduce((s, q) => s + q[0], 0) / pl.length, bv = pl.reduce((s, q) => s + q[1], 0) / pl.length, d = Math.hypot(bu - cu, bv - cv) || 1;
+        const ux = (bu - cu) / d, uy = (bv - cv) / d, mk = (u, v, z, a) => { const w = W(u, v, z); return [w[0], w[1], w[2], a]; };
+        for (let k = 1; k <= N; k++) {
+          const z = -k * e + 0.1, pts = [mk(cu + ux * 16, cv + uy * 16, z, 1), mk(cu + ux * 2.4, cv + uy * 2.4, z, 1), mk(cu, cv, z, 0), mk(cu, cv, 0.25, 0), mk(cu + ux * 2.4, cv + uy * 2.4, 0.25, 1), mk(cu + ux * 8, cv + uy * 8, 0.25, 1)], L = PA.mod.largo(pts);
+          rutasE.push({ pts });
+          for (let q = 0; q < 2; q++) { const p = PA.mod.persona(azarP, rutasE.length - 1, L, 'residente', 0); p.vel = Math.abs(p.vel) * (q ? -1 : 1); persE.push(p); }
+        }
+      });
+      FE = PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 });
+    }
     MARCA.estacionamiento = { g, piezas: [], rotulos: [], dur: 15000, durSale: 1600,
       aplica(k) {
         const abre = k > 0.001;
@@ -2240,9 +2199,13 @@ export async function crea(api) {
         const s = tramo(k, 0.12, 0.44); sot.visible = caj.visible = s > 0; armaCanal(US, s);
         const r = tramo(k, 0.32, 0.6); ram.visible = r > 0; armaCanal(UR, r);
         const l = tramo(k, 0.48, 0.72); elev.visible = l > 0; armaCanal(UL, l);
-        const f = tramo(k, 0.7, 0.86); fC.mat.opacity = 0.95 * f; fP.mat.opacity = 0.95 * f; fC.obj.visible = fP.obj.visible = f > 0.002;
+        const f = tramo(k, 0.7, 0.86); fC.mat.opacity = 0.95 * f; opE = f; fC.obj.visible = f > 0.002;
+        if (FE && f <= 0) FE.grupo.visible = false;
       },
-      latido(ms) { if (fC.obj.visible && !quieto.matches) { fC.mueve(ms); fP.mueve(ms); } }
+      latido(ms) {
+        if (fC.obj.visible && !quieto.matches) fC.mueve(ms);
+        if (FE && opE > 0) mueveFlota(FE, ms, opE, elev.visible, d => G.lodK('personas', d / 1.6));   // SUPUESTO: aquí se ven desde un poco más lejos (la lámina enseña la circulación vertical)
+      }
     };
   }
 
@@ -2254,29 +2217,24 @@ export async function crea(api) {
   function armaGente() {
     const P = window.ATLAMPA_HISTORIA_PAISAJE;
     const g = marcaEn(gH, 'gente'), az = G.aleatorio(41);
-    const persona = (p, vel, z) => {
-      const acc = [0]; for (let j = 1; j < p.length; j++) acc.push(acc[j - 1] + Math.hypot(p[j][0] - p[j - 1][0], p[j][1] - p[j - 1][1]));
-      return { p, acc, L: acc[acc.length - 1], lado: (az() - 0.5) * (z ? 0.5 : 1.6), s0: az() * acc[acc.length - 1] * 2, vel: vel * (0.8 + 0.4 * az()) * (az() < 0.5 ? 1 : -1),
-        tile: FIG.camina[Math.floor(az() * FIG.camina.length)], esc: PESC * (0.9 + 0.2 * az()), z };
-    };
-    const lista = [];
-    if (P) P.rutas.forEach(r => { const n = 2 + (az() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) lista.push(persona([[r[0], r[1]], [r[2], r[3]]], 1.3)); });
-    if (P && P.rutasAlto) P.rutasAlto.forEach(r => { const n = 1 + (az() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) lista.push(persona([[r[0], r[1]], [r[2], r[3]]], 1.1, r[4] + 0.02)); });
+    const defs = [];
+    if (P) P.rutas.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 1.6 }));
+    if (P && P.rutasAlto) P.rutasAlto.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: r[4] + 0.02, n: 1 + (az() < 0.5 ? 1 : 0), vel: 0.9, lado: () => (az() - 0.5) * 0.5 }));
     const GU = G.GU, esq = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]], mitad = G.PRED.map((q, i) => [(q[0] + esq[i][0]) / 2, (q[1] + esq[i][1]) / 2]);
-    for (let k = 0; k < 26; k++) lista.push(persona(mitad.concat([mitad[0]]), 1.3));
-    const malla = (lista, z) => {
-      const mat = api.matAtlas(FIG.tex, FIG.N, FIG.POSES, canalNuevo()); mat.transparent = true; mat.uniforms.uOpacidad.value = 0;
-      const PMx = api.mallaAtlas(Math.max(1, lista.length), mat);
-      lista.forEach((q, i) => { PMx.aEsc.setXY(i, FIG.ancho * q.esc, FIG.alto * q.esc); PMx.aTile.setX(i, q.tile); });
-      PMx.malla.geometry.instanceCount = lista.length; PMx.z = z; PMx.malla.renderOrder = 14;
-      g.add(PMx.malla); return { PM: PMx, mat, lista };
-    };
-    const capas = [malla(lista, 0.25)];   // (cada persona con su z; las de la plaza, a 0.25)
+    defs.push({ p: mitad.concat([mitad[0]]), z: 0.25, n: 26, vel: 1, lado: () => (az() - 0.5) * 1.6 });
+    const F1 = flotaHist(defs, g, 14);
+    // por el predio: las rutas de la retícula de navegación (accesos, puertas de las naves, núcleos), a la vista (sólo planta baja)
+    let F2 = null;
+    if (PA) {
+      const pob = PA.mod.poblacion(PA.datos, W, G.aleatorio(53), perfil => perfil !== 'lamina' && perfil !== 'paseo');
+      F2 = PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 });
+    }
+    let opGente = 0;
     MARCA.gente = { g, piezas: [], rotulos: [], dur: 2600, durSale: 900,
-      aplica(k) { capas.forEach(c => { c.mat.uniforms.uOpacidad.value = k; }); },
-      latido(ms) { if (!quieto.matches) capas.forEach(c => mueveGente(c.lista, c.PM, ms)); }
+      aplica(k) { opGente = k; if (k <= 0) { if (F1) F1.grupo.visible = false; if (F2) F2.grupo.visible = false; } },
+      latido(ms) { if (opGente > 0) { mueveFlota(F1, ms, opGente, false); mueveFlota(F2, ms, opGente, false); } }
     };
-    capas.forEach(c => mueveGente(c.lista, c.PM, 0));
+    mueveFlota(F1, 0, 0, false);
   }
 
   /* ---------- 4. HTML: tarjeta, rótulos, navegación ---------- */
