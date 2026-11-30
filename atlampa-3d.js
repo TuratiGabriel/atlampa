@@ -27,8 +27,10 @@ import * as THREE from 'three';
 const G = window.AtlampaGeo;
 // Extras (fase 2: contexto urbano, árboles de banqueta, postes, flujos,
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
+const ESC_AUTO = 2.4;
 const VER = import.meta.url.split('?')[1] || '';
 const TEXTO_MOD = await import('./atlampa-texto.js' + (VER ? '?' + VER : '')).then(m => m, () => null);   // textos 3D hundidos (utilidad compartida)
+const AUTOS = await import('./atlampa-autos.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin autos:', e); return null; });
 const EXTRAS = await import('./atlampa-3d-ctx.js' + (VER ? '?' + VER : '')).then(m => m, () => null);
 const VIVIENDA4_MOD = await import('./atlampa-3d-vivienda4.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin detalle de vivienda 4:', e); return null; });
 // Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py):
@@ -178,6 +180,10 @@ const PISO_BANDA = { value: 0 };
 const DETALLE_MIN = { value: new THREE.Vector2(-1e5, -1e5) };
 const DETALLE_MAX = { value: new THREE.Vector2(1e5, 1e5) };
 const ELEV_ACT = { value: 0 };
+/* LOD (G.LOD/G.lodK): lo chico se funde con la distancia de la cámara. Se calcula una vez por cambio de cámara (ponCamara)
+   y se aplica en shader: auto = (fundido, realce de escala) de los autos; detalle = fundido de líneas finas (postes, flechas, calle CAD). */
+const LODU = { auto: { value: new THREE.Vector2(1, 1) }, detalle: { value: 1 }, lineasAuto: { value: 1 }, dist: 0 };
+const UNO = { value: 1 };
 const ELEV_ORIG = { value: new THREE.Vector3() };
 const ELEV_DIR = { value: new THREE.Vector3(0, 0, 1) };
 
@@ -215,15 +221,16 @@ const DIB_LINEA = /* glsl */`
 function dibujable(mat, U) {   // un LineBasicMaterial que se dibuja con el canal U
   mat._dibUniforms = U;
   mat.onBeforeCompile = sh => {
+    sh.uniforms.uLodK = mat._lod || UNO;
     Object.assign(sh.uniforms, { uPisoRango: PISO_RANGO, uPisoBanda: PISO_BANDA, uDetalleMin: DETALLE_MIN, uDetalleMax: DETALLE_MAX, uElevacion: ELEV_ACT, uElevOrigen: ELEV_ORIG, uElevDir: ELEV_DIR }, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOtro; attribute float aLado; varying vec3 vDetalleW; varying float vElevDist; uniform vec3 uElevOrigen, uElevDir;' + DIB_GLSL)
       .replace('#include <begin_vertex>', DIB_LINEA)
       .replace('#include <project_vertex>', '#include <project_vertex>\n vDetalleW = (modelMatrix * vec4(transformed, 1.0)).xyz; vElevDist = dot(vDetalleW - uElevOrigen, uElevDir);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDetalleW; varying float vElevDist; uniform vec2 uPisoRango; uniform float uPisoBanda; uniform vec2 uDetalleMin; uniform vec2 uDetalleMax; uniform float uElevacion;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLodK; varying vec3 vDetalleW; varying float vElevDist; uniform vec2 uPisoRango; uniform float uPisoBanda; uniform vec2 uDetalleMin; uniform vec2 uDetalleMax; uniform float uElevacion;')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (vDetalleW.y < uPisoRango.x || vDetalleW.y > uPisoRango.y || vDetalleW.x < uDetalleMin.x || vDetalleW.x > uDetalleMax.x || vDetalleW.z < uDetalleMin.y || vDetalleW.z > uDetalleMax.y) discard;\n if (uPisoBanda > 0.0 && vDetalleW.y > uPisoRango.y - uPisoBanda) { vec3 q = floor(vDetalleW * 1.7); if (fract(sin(dot(q.xz + q.y * 0.37, vec2(12.9898, 78.233))) * 43758.5453) > (uPisoRango.y - vDetalleW.y) / uPisoBanda) discard; }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif (uElevacion > 0.5) { diffuseColor.rgb = vec3(0.08); diffuseColor.a *= mix(0.95, 0.5, smoothstep(9.0, 11.0, vElevDist)); }');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= uLodK;\nif (uElevacion > 0.5) { diffuseColor.rgb = vec3(0.08); diffuseColor.a *= mix(0.95, 0.5, smoothstep(9.0, 11.0, vElevDist)); }');
   };
-  mat.customProgramCacheKey = () => 'dib-detail';
+  mat.customProgramCacheKey = () => 'dib-detail-lod';
   return mat;
 }
 function canalDib() { return { uDib: { value: new THREE.Vector4(1, 1, 1, 0) }, uDibO: { value: new THREE.Vector3() }, uDibV: { value: new THREE.Vector3(0, 300, 0) } }; }
@@ -254,19 +261,30 @@ function fijas(c) {   // marca (en todo lo que contenga) las geometrías de la C
 }
 const VERT = /* glsl */`
   varying vec3 vN; varying vec3 vW;
+  #ifdef FADE_INST
+    attribute vec3 iAtr; varying vec2 vIA; uniform vec2 uAuto;   // autos: iAtr (fundido, tono), uAuto (LOD, escala)
+  #endif
   void main() {
     mat4 m = modelMatrix;
     #ifdef USE_INSTANCING
       m = m * instanceMatrix;
     #endif
+    #ifdef FADE_INST
+      vIA = iAtr.xy * vec2(uAuto.x, 1.0);
+      vec4 w = m * vec4(position * uAuto.y, 1.0);
+    #else
     vec4 w = m * vec4(position, 1.0);
+    #endif
     vW = w.xyz; vN = normalize(mat3(m) * normal);
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 const FRAG = /* glsl */`
   uniform vec3 uFondo; uniform vec3 uTinta; uniform float uModo; uniform float uTono; uniform float uPaso; uniform float uMundo;
   uniform float uGris; uniform float uGrano; uniform float uOpacidad; uniform vec3 uLuz; uniform float uPx; uniform float uBrillo; uniform float uGrueso; uniform vec3 uCortePos; uniform vec3 uCorteAct; uniform vec3 uCorteDir; uniform vec2 uPisoRango; uniform float uPisoBanda; uniform vec2 uDetalleMin; uniform vec2 uDetalleMax; uniform float uElevacion; uniform vec3 uElevOrigen; uniform vec3 uElevDir;
-  varying vec3 vN; varying vec3 vW;` + DIB_GLSL + `
+  varying vec3 vN; varying vec3 vW;
+  #ifdef FADE_INST
+    varying vec2 vIA;
+  #endif` + DIB_GLSL + `
   // una raya cada periodo de c (antialias con fwidth; si es muy denso, el promedio)
   float raya(float c, float grueso) {
     float w = fwidth(c);
@@ -286,6 +304,11 @@ const FRAG = /* glsl */`
       }
     }
     if (vW.x < uDetalleMin.x || vW.x > uDetalleMax.x || vW.z < uDetalleMin.y || vW.z > uDetalleMax.y) discard;
+    #ifdef FADE_INST
+      // fundido por instancia sin transparencia: malla de puntos ordenada (Bayer 4x4)
+      { vec2 q = mod(floor(gl_FragCoord.xy), 4.0); float b = (mod(q.x * 2.0 + q.y * 5.0, 8.0) + mod(q.x * 3.0 + q.y, 4.0) * 0.25 + 0.5) / 9.0;
+        if (vIA.x < 0.999 && vIA.x <= b) discard; }
+    #endif
     if ((uCorteAct.x > 0.5 && (vW.x - uCortePos.x) * uCorteDir.x > 0.0) ||
         (uCorteAct.y > 0.5 && (vW.y - uCortePos.y) * uCorteDir.y > 0.0) ||
         (uCorteAct.z > 0.5 && (vW.z - uCortePos.z) * uCorteDir.z > 0.0)) discard;
@@ -335,6 +358,9 @@ const FRAG = /* glsl */`
       float ruido = fract(sin(dot(floor(gl_FragCoord.xy * 0.55), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       col += ruido * uGrano;
     }
+    #ifdef FADE_INST
+      col *= vIA.y;
+    #endif
     gl_FragColor = vec4(col, uOpacidad);
   }`;
 
@@ -565,13 +591,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   function material(papel) {
     if (MATS[papel]) return MATS[papel];
     const m = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
+      vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, defines: papel === 'carro' ? { FADE_INST: 1 } : {},
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
       uniforms: Object.assign({ uFondo: { value: new THREE.Color(0, 0, 0) }, uTinta: { value: new THREE.Color(1, 1, 1) }, uModo: { value: 0 }, uTono: { value: 0.5 },
         uPaso: { value: 3 }, uMundo: { value: 0 }, uGris: { value: 0.1 }, uGrano: { value: 0 }, uOpacidad: { value: 1 }, uLuz: { value: luz }, uPx: { value: renderer.getPixelRatio() },
         uBrillo: { value: 1 }, uGrueso: { value: 0.22 }, uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR,
         uPisoRango: PISO_RANGO, uPisoBanda: PISO_BANDA, uDetalleMin: DETALLE_MIN, uDetalleMax: DETALLE_MAX,
-        uElevacion: ELEV_ACT, uElevOrigen: ELEV_ORIG, uElevDir: ELEV_DIR }, canalDe(papel))
+        uElevacion: ELEV_ACT, uElevOrigen: ELEV_ORIG, uElevDir: ELEV_DIR }, papel === 'carro' ? { uAuto: LODU.auto } : {}, canalDe(papel))
     });
     m.userData.papel = papel;
     return (MATS[papel] = m);
@@ -3139,6 +3165,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     camO.left = -h * ASP; camO.right = h * ASP; camO.top = h; camO.bottom = -h;
     camO.position.copy(c).addScaledVector(d, -1500); camO.up.set(0, 1, 0); camO.lookAt(c); camO.updateProjectionMatrix();
     const dist = h / Math.tan(camP.fov / 2 * RAD);
+    // LOD: una vez por cambio de cámara. Realce de autos: real hasta 600 m, hasta ESC_AUTO a 2 km (SUPUESTO, para que el flujo se lea a escala colonia)
+    LODU.dist = dist; LODU.auto.value.set(G.lodK('autos', dist), 1 + (ESC_AUTO - 1) * Math.max(0, Math.min(1, (dist - 600) / 1400)));
+    LODU.detalle.value = G.lodK('detalle', dist); LODU.lineasAuto.value = G.lodK('autos', dist);
     camP.aspect = ASP; camP.position.copy(c).addScaledVector(d, -dist); camP.up.set(0, 1, 0); camP.lookAt(c);
     camP.near = dist < 100 ? Math.max(0.05, dist * 0.01) : Math.max(1, dist * 0.05);   // de cerca casi nada se recorta (se puede estar adentro)
     camP.far = Math.max(dist * 20, 3000); camP.updateProjectionMatrix();
@@ -3802,7 +3831,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     matAtlas, mallaAtlas, veg: VEG, matArbol, matArbusto, especieEn, dib: DIB.ctx,
     // pinta un cuadro ya (para que la tarjeta de video suba lo recién armado antes de usarlo)
     calienta: () => { if (!muerto) renderer.render(escena, cam); },
-    camara: () => cam, X: () => X, texto
+    camara: () => cam, X: () => X, texto, AUTOS, LODU
   }) || {} : {};
 
   /* ----- Modo historia (atlampa-historia.js): se carga al entrar -----
@@ -3834,7 +3863,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       HIST = await mod.crea({
         THREE, G, W, CEN, rect, ccw, Malla, Lineas, tapa, tapaHueco, muros, prisma, pon, ponLineas, material, linea, arista, canalPropio, copiaConCanal,
         raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, FIG, matAtlas, mallaAtlas, veg: VEG,
-        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto
+        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto, AUTOS, LODU
       });
     }
     return HIST;
@@ -3853,7 +3882,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
     muroEn: ev => etapaVivienda4 === 'departamento' ? detalle4.wallAt(ev) : null,
     aislaDepartamento, aislaMuro, explotaMuro, etapaDetalle: () => etapaVivienda4,
-    depura: () => ({ info: renderer.info.render, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
+    depura: () => ({ info: renderer.info.render, lod: LODU, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
     preparaContexto(listo) { if (ext.preparaContexto) ext.preparaContexto(listo); else if (listo) listo(); },
     contextoListo: () => !ext.listo || ext.listo(), separa, separaPisos, progresoPisos, aislaPiso4Sur,
     pisosVer, verPisos, subusosLeyenda, resaltaSubuso, subusoEn, subusoResaltado: () => resaltado,
