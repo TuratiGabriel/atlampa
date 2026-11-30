@@ -190,7 +190,7 @@ export default [
   {
     id: 'atlampa',
     titulo: 'Atlampa',
-    camara: { encuadre: 'colonia', az: 'norte', el: 89, aire: 1.12, lado: 0.26, dur: 3200 },
+    camara: { encuadre: 'colonia', az: 'norte', el: 89, aire: 1.18, lado: 0.26, dur: 3200 },
     capas: { colonia: true, coches: true, limite: true },
     marcas: [],
     tarjeta: {

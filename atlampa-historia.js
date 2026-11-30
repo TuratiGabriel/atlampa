@@ -112,7 +112,6 @@ export async function crea(api) {
      deja otra vez su hueco (lado). */
   const SIN_FICHAS = true;
   const T = api.texto;
-  const gTex = new THREE.Group(); gTex.name = 'historia-textos'; gH.add(gTex);
   // el tramo de la vía (H.calles por nombre, o 'tren') más cercano a un punto: punto sobre él y su dirección local
   function viaCerca(via, u, v) {
     const fs = via === 'tren' ? H.tren.map(p => ({ p })) : H.calles.filter(c => c.n.indexOf(via) >= 0);
@@ -141,6 +140,7 @@ export async function crea(api) {
   const gH = new THREE.Group(); gH.name = 'historia'; gH.visible = false; raizG.add(gH);
   const gCol = new THREE.Group(); gCol.name = 'historia-colonia'; gH.add(gCol);
   const gLim = new THREE.Group(); gLim.name = 'historia-limite'; gH.add(gLim);
+  const gTex = new THREE.Group(); gTex.name = 'historia-textos'; gH.add(gTex);
   const gAut = new THREE.Group(); gAut.name = 'historia-coches'; gAut.visible = false; gH.add(gAut);
   const gMar = {};
 
@@ -2501,7 +2501,7 @@ export async function crea(api) {
       const via = viaCerca(r.via, r.u, r.v), lim = limiteCerca(r.u, r.v);
       if (!via) return null;
       const afuera = r.fuera != null ? r.fuera : (lim && lim.dist < 60 && via.dist < 60);   // SUPUESTO: las vías pegadas al límite van por fuera de la línea
-      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 22, sepPx: 7, clave: r.texto };
+      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 18, sepPx: 7, clave: r.texto };
       if (afuera) o.fuera = dirMundo(lim.p[0], lim.p[1], lim.n[0], lim.n[1]);
       me = T.plano(tx, o, gTex, true);
     }
