@@ -590,6 +590,11 @@ function crea(svg, op) {
      aristas y líneas. grueso: factor sobre el rayado de las caras. WebGL dibuja las líneas a 1 px: más
      delgado que eso no se puede; lo que se baja es su peso (opacidad) y el del rayado. */
   const TRAZO = { aMano: false, opacidad: 0.6, grueso: 0.7 };
+  /* Sin líneas en Plano (2026-11-30, Gabriel: «quítalas»): los volúmenes son superficies cerradas con relleno y luz, sus
+     aristas no hacen falta. Se quedan donde sin ellas no se lee nada: Rayado (caras negras), Clay, inspeccionar la
+     estructura (lo demás va sólo en aristas), la elevación y el estacionamiento en rayos X. */
+  const sinLineas = () => estilo === ESTILOS.plano && !enEstr && !elevacionAct;
+  let lineasListas = false;
   // Inspeccionando la estructura (no sólo mostrándola): de lo demás sólo
   // quedan los contornos (las aristas; las caras no se dibujan, no tapan), y
   // la estructura se ve entera por dentro de los volúmenes. El aro, con su
@@ -679,6 +684,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return 1;
   }
   function aplicaEstilo() {
+    if (lineasListas) lineasRevit();   // (Rayado, Clay, estructura o elevación: las de Revit, en el fondo)
     escena.background = new THREE.Color(elevacionAct ? '#f2ffff' : estilo.cielo || estilo.fondo);
     const nada = !resalta && !espacioAct;
     Object.keys(MATS).forEach(k => {
@@ -705,7 +711,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       m.color.copy(tintaSub(m.userData, tinta(m.userData.papel)));
       m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr && m.userData.papel !== 'aro' && m.opacity > 0.001) m.opacity = 0.42;
-      m.visible = m.opacity > 0.001;
+      m.visible = m.opacity > 0.001 && !(sinLineas() && !/^est/.test(m.userData.papel || ''));
     });
     Object.keys(LINEAS).forEach(k => {
       const m = LINEAS[k], base = m.userData.nombre.split('-')[0];
@@ -1929,7 +1935,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* Revit sin líneas (2026-11-30, Gabriel: «si tienes pura superficie que se une de manera cerrada no hacen falta las
      líneas»): en Plano las caras ya tienen relleno y luz, y las líneas costaban ~5 s al abrir (1.3 millones de
      triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
-  const REVIT_SIN_LINEAS = [], CON_LINEAS = () => estilo === ESTILOS.rayado;
+  const REVIT_SIN_LINEAS = [], CON_LINEAS = () => !sinLineas();
   let reparteSub = null;   // (lo pone la sección de subusos: las líneas nuevas también se tiñen por subuso)
   function lineasRevit() {
     if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
@@ -2007,6 +2013,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       parte(ap, 'bim-' + cat, nombres[cat] || cat, grupos)));
   }
   lineasRevit();   // por si se abre ya en Rayado
+  lineasListas = true;
 
   // ventanas v7 + control solar (Rhino: forrevit 002 - ventanas v7 control solar.3dm → herramientas/prepara-ventanas.py)
   const VENT = window.ATLAMPA_VENTANAS ? (() => { const g = pieza('vivienda-ventanas-v7', 'vivienda', 0.62);
