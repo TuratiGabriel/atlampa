@@ -27,12 +27,17 @@ import * as THREE from 'three';
 const G = window.AtlampaGeo;
 // Extras (fase 2: contexto urbano, árboles de banqueta, postes, flujos,
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
+const ESC_AUTO = 1;   // Gabriel (2026-11-30): autos a escala estricta también de lejos
 const VER = import.meta.url.split('?')[1] || '';
+const TEXTO_MOD = await import('./atlampa-texto.js' + (VER ? '?' + VER : '')).then(m => m, () => null);   // textos 3D hundidos (utilidad compartida)
+const AUTOS = await import('./atlampa-autos.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin autos:', e); return null; });
 const EXTRAS = await import('./atlampa-3d-ctx.js' + (VER ? '?' + VER : '')).then(m => m, () => null);
 const VIVIENDA4_MOD = await import('./atlampa-3d-vivienda4.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin detalle de vivienda 4:', e); return null; });
 // Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py):
 // va en todas las escenas, en lugar de los pabellones simples.
 const CULTURA_DET = await import('./atlampa-3d-cultura.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin arte y cultura detallado:', e); return null; });
+const PERSONAS_MOD = await import('./atlampa-personas.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin personas 3D:', e); return null; });
+const PERSONAS_DAT = await import('./atlampa-personas-datos.js' + (VER ? '?' + VER : '')).then(m => m.default, e => { console.warn('Sin rutas de personas:', e); return null; });
 const { PB, GU, GF, S, HE, CEN, PIEZAS, ANILLO, CORTE, COLUMNAS, ESPUELA, ESP_FIN, CULTURA, PLAZA_C, GIRO, MOD, EST, PAI, MEX, MEY } = G;
 // El mercado de Gabriel (Rhino, por herramientas/prepara-mercado.py): sólo en el apartado Comercio
 const MERC = window.ATLAMPA_MERCADO || null;
@@ -177,6 +182,10 @@ const PISO_BANDA = { value: 0 };
 const DETALLE_MIN = { value: new THREE.Vector2(-1e5, -1e5) };
 const DETALLE_MAX = { value: new THREE.Vector2(1e5, 1e5) };
 const ELEV_ACT = { value: 0 };
+/* LOD (G.LOD/G.lodK): lo chico se funde con la distancia de la cámara. Se calcula una vez por cambio de cámara (ponCamara)
+   y se aplica en shader: auto = (fundido, realce de escala) de los autos; detalle = fundido de líneas finas (postes, flechas, calle CAD). */
+const LODU = { auto: { value: new THREE.Vector2(1, 1) }, detalle: { value: 1 }, lineasAuto: { value: 1 }, dist: 0 };
+const UNO = { value: 1 };
 const ELEV_ORIG = { value: new THREE.Vector3() };
 const ELEV_DIR = { value: new THREE.Vector3(0, 0, 1) };
 
@@ -214,15 +223,16 @@ const DIB_LINEA = /* glsl */`
 function dibujable(mat, U) {   // un LineBasicMaterial que se dibuja con el canal U
   mat._dibUniforms = U;
   mat.onBeforeCompile = sh => {
+    sh.uniforms.uLodK = mat._lod || UNO;
     Object.assign(sh.uniforms, { uPisoRango: PISO_RANGO, uPisoBanda: PISO_BANDA, uDetalleMin: DETALLE_MIN, uDetalleMax: DETALLE_MAX, uElevacion: ELEV_ACT, uElevOrigen: ELEV_ORIG, uElevDir: ELEV_DIR }, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOtro; attribute float aLado; varying vec3 vDetalleW; varying float vElevDist; uniform vec3 uElevOrigen, uElevDir;' + DIB_GLSL)
       .replace('#include <begin_vertex>', DIB_LINEA)
       .replace('#include <project_vertex>', '#include <project_vertex>\n vDetalleW = (modelMatrix * vec4(transformed, 1.0)).xyz; vElevDist = dot(vDetalleW - uElevOrigen, uElevDir);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDetalleW; varying float vElevDist; uniform vec2 uPisoRango; uniform float uPisoBanda; uniform vec2 uDetalleMin; uniform vec2 uDetalleMax; uniform float uElevacion;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLodK; varying vec3 vDetalleW; varying float vElevDist; uniform vec2 uPisoRango; uniform float uPisoBanda; uniform vec2 uDetalleMin; uniform vec2 uDetalleMax; uniform float uElevacion;')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (vDetalleW.y < uPisoRango.x || vDetalleW.y > uPisoRango.y || vDetalleW.x < uDetalleMin.x || vDetalleW.x > uDetalleMax.x || vDetalleW.z < uDetalleMin.y || vDetalleW.z > uDetalleMax.y) discard;\n if (uPisoBanda > 0.0 && vDetalleW.y > uPisoRango.y - uPisoBanda) { vec3 q = floor(vDetalleW * 1.7); if (fract(sin(dot(q.xz + q.y * 0.37, vec2(12.9898, 78.233))) * 43758.5453) > (uPisoRango.y - vDetalleW.y) / uPisoBanda) discard; }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif (uElevacion > 0.5) { diffuseColor.rgb = vec3(0.08); diffuseColor.a *= mix(0.95, 0.5, smoothstep(9.0, 11.0, vElevDist)); }');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= uLodK;\nif (uElevacion > 0.5) { diffuseColor.rgb = vec3(0.08); diffuseColor.a *= mix(0.95, 0.5, smoothstep(9.0, 11.0, vElevDist)); }');
   };
-  mat.customProgramCacheKey = () => 'dib-detail';
+  mat.customProgramCacheKey = () => 'dib-detail-lod';
   return mat;
 }
 function canalDib() { return { uDib: { value: new THREE.Vector4(1, 1, 1, 0) }, uDibO: { value: new THREE.Vector3() }, uDibV: { value: new THREE.Vector3(0, 300, 0) } }; }
@@ -253,19 +263,30 @@ function fijas(c) {   // marca (en todo lo que contenga) las geometrías de la C
 }
 const VERT = /* glsl */`
   varying vec3 vN; varying vec3 vW;
+  #ifdef FADE_INST
+    attribute vec3 iAtr; varying vec2 vIA; uniform vec2 uAuto;   // autos: iAtr (fundido, tono), uAuto (LOD, escala)
+  #endif
   void main() {
     mat4 m = modelMatrix;
     #ifdef USE_INSTANCING
       m = m * instanceMatrix;
     #endif
+    #ifdef FADE_INST
+      vIA = iAtr.xy * vec2(uAuto.x, 1.0);
+      vec4 w = m * vec4(position * uAuto.y, 1.0);
+    #else
     vec4 w = m * vec4(position, 1.0);
+    #endif
     vW = w.xyz; vN = normalize(mat3(m) * normal);
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 const FRAG = /* glsl */`
   uniform vec3 uFondo; uniform vec3 uTinta; uniform float uModo; uniform float uTono; uniform float uPaso; uniform float uMundo;
   uniform float uGris; uniform float uGrano; uniform float uOpacidad; uniform vec3 uLuz; uniform float uPx; uniform float uBrillo; uniform float uGrueso; uniform vec3 uCortePos; uniform vec3 uCorteAct; uniform vec3 uCorteDir; uniform vec2 uPisoRango; uniform float uPisoBanda; uniform vec2 uDetalleMin; uniform vec2 uDetalleMax; uniform float uElevacion; uniform vec3 uElevOrigen; uniform vec3 uElevDir;
-  varying vec3 vN; varying vec3 vW;` + DIB_GLSL + `
+  varying vec3 vN; varying vec3 vW;
+  #ifdef FADE_INST
+    varying vec2 vIA;
+  #endif` + DIB_GLSL + `
   // una raya cada periodo de c (antialias con fwidth; si es muy denso, el promedio)
   float raya(float c, float grueso) {
     float w = fwidth(c);
@@ -285,6 +306,11 @@ const FRAG = /* glsl */`
       }
     }
     if (vW.x < uDetalleMin.x || vW.x > uDetalleMax.x || vW.z < uDetalleMin.y || vW.z > uDetalleMax.y) discard;
+    #ifdef FADE_INST
+      // fundido por instancia sin transparencia: malla de puntos ordenada (Bayer 4x4)
+      { vec2 q = mod(floor(gl_FragCoord.xy), 4.0); float b = (mod(q.x * 2.0 + q.y * 5.0, 8.0) + mod(q.x * 3.0 + q.y, 4.0) * 0.25 + 0.5) / 9.0;
+        if (vIA.x < 0.999 && vIA.x <= b) discard; }
+    #endif
     if ((uCorteAct.x > 0.5 && (vW.x - uCortePos.x) * uCorteDir.x > 0.0) ||
         (uCorteAct.y > 0.5 && (vW.y - uCortePos.y) * uCorteDir.y > 0.0) ||
         (uCorteAct.z > 0.5 && (vW.z - uCortePos.z) * uCorteDir.z > 0.0)) discard;
@@ -334,6 +360,9 @@ const FRAG = /* glsl */`
       float ruido = fract(sin(dot(floor(gl_FragCoord.xy * 0.55), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       col += ruido * uGrano;
     }
+    #ifdef FADE_INST
+      col *= vIA.y;
+    #endif
     gl_FragColor = vec4(col, uOpacidad);
   }`;
 
@@ -433,84 +462,14 @@ function mallaAtlas(n, mat) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
   return Object.assign({ malla: m }, at);
 }
-/* Árboles de croquis, como la hoja de árboles de Gabriel: la copa hecha de
-   varios racimos de hojas encimados (cada uno una nube de borde dentado,
-   rellena de negro: no se ve a través; los de arriba primero, los de abajo
-   encima), un rayado diagonal de sombra bajo los racimos de arriba, y el
-   tronco con sus ramas que se asoman entre los racimos; pastos al pie. Cuatro
-   variantes en un cuadro de 160 × 200 (la base en y = 196). */
-const ARBOLES_TEX = (() => {
-  const T = 160, A = 200, S = 2, N = 4, c = document.createElement('canvas');
-  c.width = N * T * S; c.height = A * S;
-  const x = c.getContext('2d'), azar = window.AtlampaGeo.aleatorio(5);
-  x.lineJoin = 'round'; x.lineCap = 'round';
-  // un racimo: nube con el borde de hojitas (dientes y bucles chicos)
-  function racimo(cx, cy, rx, ry) {
-    const n = Math.max(10, Math.round(Math.PI * (rx + ry) / 3.6)), f1 = azar() * 6, f2 = azar() * 6, pts = [];
-    for (let i = 0; i < n; i++) {
-      const t = i / n * Math.PI * 2, r = 1 + 0.1 * Math.sin(3 * t + f1) + 0.06 * Math.sin(7 * t + f2), plano = Math.sin(t) > 0.55 ? 0.78 : 1;
-      pts.push([cx + Math.cos(t) * rx * r, cy + Math.sin(t) * ry * r * plano]);
-    }
-    x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 0; i < n; i++) {
-      const p = pts[i], q = pts[(i + 1) % n], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, dx = mx - cx, dy = my - cy, d = Math.hypot(dx, dy) || 1;
-      const b = 1 + azar() * 3.2;
-      if (azar() < 0.22) {   // un bucle: hojita enroscada
-        x.quadraticCurveTo(mx + dx / d * (b + 2.5) - dy / d * 2, my + dy / d * (b + 2.5) + dx / d * 2, mx + dx / d * 0.8, my + dy / d * 0.8);
-        x.quadraticCurveTo(mx + dx / d * (b + 1) + dy / d * 2, my + dy / d * (b + 1) - dx / d * 2, q[0], q[1]);
-      } else x.quadraticCurveTo(mx + dx / d * b, my + dy / d * b, q[0], q[1]);
-    }
-    x.closePath(); x.fill(); x.stroke();
-  }
-  // sombra: rayado diagonal apretado en una media luna bajo el racimo
-  function sombra(cx, cy, rx, ry) {
-    x.save();
-    x.beginPath(); x.ellipse(cx, cy + ry * 0.62, rx * 0.72, ry * 0.42, 0, 0, Math.PI * 2); x.clip();
-    x.lineWidth = 0.75;
-    for (let t = -rx - ry; t < rx + ry; t += 2.8) { const j = (azar() - 0.5) * 1.4; x.beginPath(); x.moveTo(cx + t + j, cy + ry * 1.1); x.lineTo(cx + t + ry * 0.9 + j, cy + ry * 0.1); x.stroke(); }
-    x.restore();
-  }
-  // tronco (dos trazos con rayitas) y ramas que suben entre los racimos
-  function tronco(bx, by, tx, ty, g, ramas) {
-    x.save(); x.lineWidth = 1.3;
-    x.beginPath(); x.moveTo(bx - g, by); x.quadraticCurveTo((bx + tx) / 2 - g * 0.8, (by + ty) / 2, tx - g * 0.5, ty);
-    x.lineTo(tx + g * 0.5, ty); x.quadraticCurveTo((bx + tx) / 2 + g * 0.8, (by + ty) / 2, bx + g, by); x.closePath(); x.fill(); x.stroke();
-    x.lineWidth = 0.8;
-    for (let k = 0; k < 5; k++) { const t = 0.15 + k * 0.17, px = bx + (tx - bx) * t, py = by + (ty - by) * t; x.beginPath(); x.moveTo(px - g * 0.5, py); x.lineTo(px + g * 0.3, py - 6); x.stroke(); }
-    x.lineWidth = 1.2;
-    ramas.forEach(r => { x.beginPath(); x.moveTo(tx, ty + 2); x.quadraticCurveTo(tx + r[0] * 0.3, ty - r[1] * 0.6, tx + r[0], ty - r[1]); x.stroke(); });
-    x.restore();
-  }
-  function pastos(bx, by) {
-    x.save(); x.lineWidth = 1;
-    x.beginPath(); x.moveTo(bx - 34, by); x.lineTo(bx + 34, by); x.stroke();
-    for (let i = 0; i < 9; i++) { const u = bx - 22 + i * 5 + azar() * 3; x.beginPath(); x.moveTo(u, by); x.lineTo(u + (azar() - 0.5) * 5, by - 3 - azar() * 6); x.stroke(); }
-    x.restore();
-  }
-  // racimos: [cx, cy, rx, ry] de arriba hacia abajo; con sombra los primeros
-  function arbol(racimos, sombras, troncos) {
-    troncos.forEach(t => tronco(...t));
-    // cada racimo y su sombra; los de abajo tapan parte de la sombra de los de arriba
-    racimos.forEach((r, i) => { racimo(...r); if (i < sombras) sombra(...r); });
-    // las ramas se asoman otra vez entre los racimos de abajo
-    x.save(); x.lineWidth = 1.2;
-    troncos.forEach(t => t[5].forEach(r => { x.beginPath(); x.moveTo(t[2], t[3] + 14); x.quadraticCurveTo(t[2] + r[0] * 0.2, t[3], t[2] + r[0] * 0.55, t[3] - r[1] * 0.5); x.stroke(); }));
-    x.restore();
-  }
-  const ARB = [
-    () => arbol([[80, 48, 26.9, 20.2], [56, 72, 29.1, 22.4], [104, 70, 29.1, 22.4], [80, 84, 31.4, 22.4], [42, 104, 29.1, 20.2], [118, 102, 29.1, 20.2], [80, 114, 33.6, 20.2]], 4,
-      [[80, 196, 80, 128, 4.5, [[-24, 30], [22, 34], [2, 44]]]]),                                                                                           // alto
-    () => arbol([[50, 66, 33.6, 22.4], [96, 58, 35.8, 24.6], [130, 76, 26.9, 20.2], [24, 90, 24.6, 20.2], [70, 94, 38.1, 22.4], [118, 100, 33.6, 20.2]], 4,
-      [[40, 196, 38, 138, 2.5, [[-8, 22]]], [62, 196, 66, 136, 2.6, [[8, 24]]], [86, 196, 84, 134, 2.4, [[-6, 22]]], [108, 196, 112, 138, 2.5, [[10, 20]]], [126, 196, 128, 142, 2.2, [[6, 18]]]]),   // ancho, de varios troncos
-    () => arbol([[94, 52, 29.1, 20.2], [70, 74, 31.4, 22.4], [118, 76, 29.1, 22.4], [92, 92, 33.6, 22.4], [56, 108, 26.9, 17.9], [124, 108, 26.9, 17.9]], 3,
-      [[62, 196, 84, 132, 4.5, [[-20, 30], [24, 34]]], [72, 196, 96, 144, 2.6, [[14, 24]]]]),                                                                  // inclinado, de dos troncos
-    () => arbol([[60, 58, 33.6, 20.2], [104, 56, 33.6, 20.2], [34, 80, 26.9, 17.9], [82, 78, 38.1, 22.4], [128, 80, 26.9, 17.9]], 3,
-      [[80, 196, 80, 124, 4.8, [[-34, 34], [32, 36], [-6, 46]]]])                                                                                            // sombrilla (acento)
-  ];
-  ARB.forEach((f, i) => { x.save(); x.scale(S, S); x.translate(i * T, 0); x.fillStyle = '#000'; x.strokeStyle = '#fff'; x.lineWidth = 1.3; f(); pastos(80, 196); x.restore(); });
-  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
-  return { tex, N, alto: A / 196, ancho: T / 196 };   // por metro de alto del árbol
-})();
+/* Vegetación 3D (atlampa-3d-veg.js): árboles por especie, arbustos y su LOD; estilo y variantes en PROPUESTA. */
+const VEGM = await import('./atlampa-3d-veg.js' + (VER ? '?' + VER : ''));
+const VEG = VEGM.construye({ THREE, G, DIB_GLSL, CORTE_POS, CORTE_ACT, CORTE_DIR, LUZ: new THREE.Vector3(-0.45, 0.8, 0.55).normalize() });
+// especie por lugar (reparto fijo, sin azar por carga): fresno, jacaranda, liquidámbar y trueno
+const ESCENAS_EST = new Set();   // (aplicaEstilo de cada escena viva: para cambiar de PROPUESTA en caliente)
+const ESP_URBANA = ['fresno', 'trueno', 'jacaranda', 'fresno', 'liquidambar', 'trueno', 'fresno', 'jacaranda'];
+const especieEn = (u, v, i) => ESP_URBANA[Math.floor((((u * 13.7 + v * 7.1 + (i || 0) * 0.37) % 8) + 8) % 8)];
+
 
 /* ============================================================ */
 function crea(svg, op) {
@@ -592,7 +551,7 @@ function crea(svg, op) {
       const c = o.clone(true); c.visible = true;
       c.traverse(x => {
         if (!x.material) return;
-        if (x.material.isShaderMaterial) { const m = x.material.clone(); Object.assign(m.uniforms, U); m.userData = Object.assign({}, x.material.userData); x.material = m; }
+        if (x.material.isShaderMaterial) { const m = x.material.clone(); Object.assign(m.uniforms, U); m.userData = Object.assign({}, x.material.userData); VEG.religa(m); x.material = m; }
         else if (x.material._dibUniforms) { const b = x.material, m = dibujable(b.clone(), Object.assign({}, b._dibUniforms, U)); m.userData = Object.assign({}, b.userData); x.material = m; }
       });
       g.add(c);
@@ -618,10 +577,16 @@ function crea(svg, op) {
   const MATS = {};      // clave → ShaderMaterial
   const ARISTAS = {};   // clave → LineBasicMaterial
   const LINEAS = {};    // nombre → LineBasicMaterial (plantas, columnas…)
-  let conColor = true, resalta = null, espacioAct = null, conEsquema = false, infraAct = null, matPersEsq = null;
+  let conColor = true, resalta = null, espacioAct = null, conEsquema = false, infraAct = null, estiloPers = null, ultimoPers = 0;
   let resaltado = null, techoFuera = null, verPiso = null, animPisos = null;   // subuso destacado y ver por pisos (ver transitaPisos)
   // con el esquema compositivo, el modelo entero queda muy tenue (pero se lee: no se va a negro)
   const TENUE_ESQ = 0.32;
+  /* PROPUESTA — todo editable (2026-11-30, Gabriel: «que las curvas no se pasen de los planos o de las
+     superficies, que tengan menor opacidad, menor grosor»). aMano: el trazo de croquis (se pasa de las
+     esquinas y va un poco chueco); apagado = aristas exactas, al paño. opacidad: factor sobre todas las
+     aristas y líneas. grueso: factor sobre el rayado de las caras. WebGL dibuja las líneas a 1 px: más
+     delgado que eso no se puede; lo que se baja es su peso (opacidad) y el del rayado. */
+  const TRAZO = { aMano: false, opacidad: 0.6, grueso: 0.7 };
   // Inspeccionando la estructura (no sólo mostrándola): de lo demás sólo
   // quedan los contornos (las aristas; las caras no se dibujan, no tapan), y
   // la estructura se ve entera por dentro de los volúmenes. El aro, con su
@@ -634,13 +599,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   function material(papel) {
     if (MATS[papel]) return MATS[papel];
     const m = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
+      vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, defines: papel === 'carro' ? { FADE_INST: 1 } : {},
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
       uniforms: Object.assign({ uFondo: { value: new THREE.Color(0, 0, 0) }, uTinta: { value: new THREE.Color(1, 1, 1) }, uModo: { value: 0 }, uTono: { value: 0.5 },
         uPaso: { value: 3 }, uMundo: { value: 0 }, uGris: { value: 0.1 }, uGrano: { value: 0 }, uOpacidad: { value: 1 }, uLuz: { value: luz }, uPx: { value: renderer.getPixelRatio() },
         uBrillo: { value: 1 }, uGrueso: { value: 0.22 }, uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR,
         uPisoRango: PISO_RANGO, uPisoBanda: PISO_BANDA, uDetalleMin: DETALLE_MIN, uDetalleMax: DETALLE_MAX,
-        uElevacion: ELEV_ACT, uElevOrigen: ELEV_ORIG, uElevDir: ELEV_DIR }, canalDe(papel))
+        uElevacion: ELEV_ACT, uElevOrigen: ELEV_ORIG, uElevDir: ELEV_DIR }, papel === 'carro' ? { uAuto: LODU.auto } : {}, canalDe(papel))
     });
     m.userData.papel = papel;
     return (MATS[papel] = m);
@@ -717,7 +682,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const m = MATS[k], e = estilo.papel[m.userData.papel] || estilo.papel.proyecto, u = m.uniforms;
       u.uModo.value = e.modo !== undefined ? e.modo : estilo === ESTILOS.plano ? 1 : 0;
       // con Color, más tinta: que contraste con el negro
-      u.uFondo.value.set(estilo.fondo); u.uTono.value = (e.tono || 0.4) * (conColor ? 1.35 : 1); u.uPaso.value = e.paso || 3; u.uGrueso.value = (e.grueso || 0.22) * (conColor ? 1.3 : 1); u.uMundo.value = e.mundo || 0; u.uGris.value = e.gris || 0.1; u.uGrano.value = e.grano || 0;
+      u.uFondo.value.set(estilo.fondo); u.uTono.value = (e.tono || 0.4) * (conColor ? 1.35 : 1); u.uPaso.value = e.paso || 3; u.uGrueso.value = (e.grueso || 0.22) * (conColor ? 1.3 : 1) * TRAZO.grueso; u.uMundo.value = e.mundo || 0; u.uGris.value = e.gris || 0.1; u.uGrano.value = e.grano || 0;
       u.uTinta.value = tintaSub(m.userData, tinta(m.userData.papel));
       // Público / privado: las áreas se llenan de su color (el croquis sólo tenía aristas)
       if (espacioAct && espacioDe(m.userData.papel)) {
@@ -735,14 +700,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     Object.keys(ARISTAS).forEach(k => {
       const m = ARISTAS[k], e = estilo.papel[m.userData.papel] || estilo.papel.proyecto;
       m.color.copy(tintaSub(m.userData, tinta(m.userData.papel)));
-      m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1);
+      m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr && m.userData.papel !== 'aro' && m.opacity > 0.001) m.opacity = 0.42;
       m.visible = m.opacity > 0.001;
     });
     Object.keys(LINEAS).forEach(k => {
       const m = LINEAS[k], base = m.userData.nombre.split('-')[0];
       const pb = nada && ['pasto', 'flor', 'junco', 'tronco', 'sendero', 'rayo'].indexOf(base) >= 0 ? 1.3 : 1;
-      m.opacity = Math.min(1, (elevacionAct ? 0.42 : estilo.lineas[base] !== undefined ? estilo.lineas[base] : 0.4) * (m.userData.ref ? REF : pb)) * (apagadaLinea(base) ? TENUE : 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1);
+      m.opacity = Math.min(1, (elevacionAct ? 0.42 : estilo.lineas[base] !== undefined ? estilo.lineas[base] : 0.4) * (m.userData.ref ? REF : pb)) * (apagadaLinea(base) ? TENUE : 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr) { const est = m.userData.nombre === 'columna'; m.opacity = est ? 1 : m.opacity * 0.6; m.depthTest = !est; m.renderOrder = est ? 5 : 0; }
       else { m.depthTest = true; m.renderOrder = 0; }
       if (espacioAct && LINEAS_PAISAJE.indexOf(base) >= 0) m.color.set(ESPACIO_COLOR.publico);
@@ -752,14 +717,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     });
     // árboles de croquis: con Color, verde claro; tenues como referencia o si se resalta otra cosa
     const refArb = !GENERAL && ESC !== 'paisajismo', apArb = apagadaLinea('pasto');
-    matArbol.uniforms.uTinta.value.set(espacioAct ? ESPACIO_COLOR.publico : conColor ? '#c6ec8f' : estilo === ESTILOS.clay ? '#8f9691' : '#ffffff').multiplyScalar((refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1));
-    matArbol.uniforms.uPlano.value = estilo === ESTILOS.clay ? 1 : 0;
-    if (matPersEsq) {
-      matPersEsq.uniforms.uTinta.value.set(estilo === ESTILOS.clay ? '#777d80' : '#ffffff').multiplyScalar(conEsquema ? TENUE_ESQ : 1);
-      matPersEsq.uniforms.uPlano.value = estilo === ESTILOS.clay ? 1 : 0;
-    }
-    matArbol.uniforms.uOpacidad.value = (apArb ? TENUE : 1) * (infraAct ? 0.09 : 1); matArbol.transparent = apArb || !!infraAct; matArbol.depthWrite = !apArb && !infraAct;
-    if (enEstr) { matArbol.uniforms.uOpacidad.value = 0.35; matArbol.transparent = true; matArbol.depthWrite = false; }
+    VEG.aplica(MATS_VEG, { clay: estilo === ESTILOS.clay, fondo: estilo.fondo, brillo: (refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1), espacio: espacioAct ? ESPACIO_COLOR.publico : null, color: conColor, tenue: apArb, infra: !!infraAct, estr: enEstr });
+    if (estiloPers) estiloPers();
+    ajustaLod(true);
     suelos.forEach(o => { o.visible = !elevacionAct; });
     escena.traverse(o => { if (o.userData.exceso) o.visible = !elevacionAct; });
     pide();
@@ -790,6 +750,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   // un quiebre a la mitad) que se pasan de las esquinas, como en un dibujo.
   const CROQUIS = ['nave', 'industria', 'cultura', 'aro', 'modulo', 'social', 'modcom', 'proyecto', 'vidrio'];
   function aristasCroquis(eg) {
+    if (!TRAZO.aMano) return eg;   // aristas exactas: no se pasan de las esquinas
     const p = eg.attributes.position.array, l = new Lineas(), azar = G.aleatorio(31);
     const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
     for (let i = 0; i < p.length; i += 6) {
@@ -978,7 +939,18 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return l;
   }
 
-  const matArbol = matAtlas(ARBOLES_TEX.tex, ARBOLES_TEX.N, 1, DIB.base);
+  const matArbol = VEG.matVeg(DIB.base), matArbusto = VEG.matVeg(DIB.base, { suave: 1, encoge: 1, lod: 'arbustos' }), MATS_VEG = [matArbol, matArbusto];
+  ESCENAS_EST.add(aplicaEstilo);
+  // LOD de lo que son líneas y puntos (pasto, flores, juncos): se funden con la distancia cámara–objetivo (G.LOD.pastos)
+  const LOD_LINEAS = ['pasto', 'flor', 'junco'];
+  function ajustaLod(fresco) {
+    const k = G.lodK('pastos', camP.position.distanceTo(base.c));
+    Object.keys(LINEAS).forEach(n => {
+      const m = LINEAS[n], b = m.userData.nombre.split('-')[0]; if (LOD_LINEAS.indexOf(b) < 0) return;
+      if (fresco || m.userData.op0 === undefined) m.userData.op0 = m.opacity;
+ m.opacity = m.userData.op0 * k; m.visible = k > 0.01;
+    });
+  }
   // Arte y cultura detallado: el paisaje sólo se quita donde estorba de verdad
   // (los módulos de planta baja; el foso del auditorio se quitó en la v35); los árboles, además,
   // bajo la losa del nivel 1. Lo demás del suelo sigue debajo del edificio.
@@ -1141,7 +1113,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
 
     // plantas: todo estático
     const pasto = new Lineas(), tallo = new Lineas(), junco = new Lineas(), flores = [[], [], []];
-    const domo = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), arb = [];
+    const arb = [];
     G.plantasDe(2).forEach(c => {   // completas en todas las vistas (antes, fuera de Paisajismo, un tercio)
       let a = c.pasto;
       for (let i = 0; i < a.length; i += 4) {
@@ -1180,22 +1152,11 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       LINEAS['flor-' + k] = m;
       gPlantas.add(new THREE.Points(g, m));
     });
-    // arbustos: domos instanciados
-    if (arb.length) {
-      const im = new THREE.InstancedMesh(domo, material('arbusto'), arb.length), M = new THREE.Matrix4();
-      arb.forEach((q, i) => { const p = W(q[0], q[1], Z); M.makeScale(q[2], q[3], q[2]).setPosition(p[0], p[1], p[2]); im.setMatrixAt(i, M); });
-      im.userData.ap = 'paisajismo'; gPlantas.add(im); picables.push(im);
-    }
-    // árboles: de croquis, mirando a la cámara (ver ARBOLES_TEX)
+    // arbustos: masas suaves instanciadas (atlampa-3d-veg.js)
+    if (arb.length) VEG.poblar(gPlantas, arb.map(q => ({ e: 'arbusto', p: W(q[0], q[1], Z), h: q[3], w: q[2] })), matArbusto).forEach(im => { im.userData.ap = 'paisajismo'; picables.push(im); });
+    // árboles 3D por especie (los de acento, en las manchas de tezontle, son jacarandas de copa ancha)
     const ar = G.arbolesPai().filter(t => !pisado(t[0], t[1]) && !bajoLosa(t[0], t[1]));
-    if (ar.length) {
-      const b = mallaAtlas(ar.length, matArbol);
-      ar.forEach((t, i) => {
-        const p = W(t[0], t[1], Z), H = (t[2] + t[3] * 0.25) * ARBOL_JOVEN, tile = t[4] ? 3 : Math.floor(((t[0] * 13.7 + t[1] * 7.1) % 3 + 3) % 3);
-        b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARBOLES_TEX.ancho * H, ARBOLES_TEX.alto * H); b.aTile.setX(i, tile); b.aVolt.setX(i, (i % 2) ? 1 : -1);
-      });
-      gPlantas.add(b.malla);
-    }
+    if (ar.length) VEG.poblar(gPlantas, ar.map((t, i) => ({ e: t[4] ? 'jacaranda' : especieEn(t[0], t[1], i), p: W(t[0], t[1], Z), h: (t[2] + t[3] * 0.25) * ARBOL_JOVEN * 1.25 })), matArbol);
   }
 
   /* ===== 3. Naves (cortadas por el aro) =====
@@ -1371,13 +1332,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const A = MERCADO.arboles || [];
       [[gV, A.filter(t => t[2] < 0.3)], [gA, A.filter(t => t[2] >= 0.3)]].forEach(([g, lista]) => {
         if (!lista.length) return;
-        const b = mallaAtlas(lista.length, matArbol);
-        lista.forEach((t, i) => {
-          const p = W(t[0], t[1], t[2]);
-          b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARBOLES_TEX.ancho * t[3] * 0.8, ARBOLES_TEX.alto * t[3]);
-          b.aTile.setX(i, i % 3); b.aVolt.setX(i, i % 2 ? 1 : -1);
-        });
-        g.add(b.malla);
+        VEG.poblar(g, lista.map((t, i) => ({ e: ['jacaranda', 'trueno', 'fresno'][i % 3], p: W(t[0], t[1], t[2]), h: t[3] * 0.9 })), matArbol);
       });
     }
     // aislando el mercado: sus partes (las que se desplazan, hacia dónde)
@@ -2016,6 +1971,11 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       parte(ap, 'bim-' + cat, nombres[cat] || cat, grupos)));
   }
 
+  // ventanas v7 + control solar (Rhino: forrevit 002 - ventanas v7 control solar.3dm → herramientas/prepara-ventanas.py)
+  const VENT = window.ATLAMPA_VENTANAS ? (() => { const g = pieza('vivienda-ventanas-v7', 'vivienda', 0.62);
+    const v = window.ATLAMPA_VENTANAS.monta(THREE, g, { CEN, corte: { uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR } });
+    (gBIM.vivienda ||= []).push(g); parte('vivienda', 'v7-ventanas', 'Ventanas v7', [v.ventanas]); parte('vivienda', 'v7-cs', 'Control solar', [v.controlSolar]); return v; })() : null;
+
   const detalle4 = VIVIENDA4_MOD && VIVIENDA4?.buffer ? VIVIENDA4_MOD.creaVivienda4({
     THREE, data: VIVIENDA4, CEN, pieza, geos, ponGeos, pide, ray, cam: () => cam, lienzo
   }) : null;
@@ -2506,159 +2466,31 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
 
   /* ===== 11. Personas =====
-     Siluetas como la hoja de referencia de Gabriel: cuerpo alargado y
-     cerrado, cabeza ovalada, sin cara ni detalle; parejas, adulto con niño,
-     con bolsa o maleta, con carrito, al teléfono, sentado. Cada figura se
-     arma con piezas (torso, cabeza, piernas y brazos) y se dibuja en cuatro
-     poses de la caminata (juntas, zancada, juntas, la otra zancada): al
-     caminar cambia de pose cada 35 cm. Todo va en un atlas (relleno negro,
-     trazo blanco: tapan lo de atrás) y cada persona es una instancia de un
-     cuadro que mira a la cámara y queda derecho en pantalla: una sola llamada
-     de dibujo para todas.
-     Dónde: sólo en la banqueta y dentro del predio. El doble que antes como
-     mínimo (banquetas, senderos, la plaza) y el doble de densidad sobre las
-     circulaciones peatonales de la lámina (que no se dibujan); grupos quietos
-     en los accesos peatonales. */
+     (2026-11-30) Figuras humanas 3D low-poly a escala real, estilo CAD (atlampa-personas.js: una geometría fusionada por
+     tipología, caminata y recorrido en el shader). Las rutas salen de la retícula de navegación de la simulación de
+     circulación (atlampa-personas-datos.js, por herramientas/prepara-personas.py): entran por los accesos y las puertas, esquivan
+     columnas, núcleos, laguna y muros, y suben por los núcleos (escalera o elevador: sólo se ven si el núcleo se muestra).
+     LOD: escala real y fundido por G.lodK('personas'): desde la vista general del predio ya no se ven. */
   const gPers = new THREE.Group(); gPers.visible = false; escena.add(gPers);
-  const FIG = (() => {
-    const T = 100, A = 160, S = 2, POSES = 4;
-    // tipo → función de dibujo (x: el contexto 2D, p: la pose)
-    const pierna = (x, hx, hy, ang, L, g0, g1) => {   // pierna afilada de la cadera al tobillo, con su pie
-      const s = Math.sin(ang), c = Math.cos(ang), fx = hx + s * L, fy = hy + c * L, nx = c, ny = -s;
-      x.beginPath();
-      x.moveTo(hx - nx * g0, hy - ny * g0); x.lineTo(fx - nx * g1, fy - ny * g1); x.lineTo(fx + 6, fy); x.lineTo(fx + nx * g1, fy + ny * g1); x.lineTo(hx + nx * g0, hy + ny * g0);
-      x.closePath(); x.fill(); x.stroke();
-    };
-    const brazo = (x, sx, sy, ang, L, g) => {
-      const s = Math.sin(ang), c = Math.cos(ang), ex = sx + s * L, ey = sy + c * L, nx = c, ny = -s;
-      x.beginPath();
-      x.moveTo(sx - nx * g, sy - ny * g); x.quadraticCurveTo(ex - nx * g * 0.6, ey - ny * g * 0.6, ex, ey + 1.5); x.quadraticCurveTo(ex + nx * g * 0.6, ey + ny * g * 0.6, sx + nx * g, sy + ny * g);
-      x.closePath(); x.fill(); x.stroke();
-      return [ex, ey];
-    };
-    const ovalo = (x, cx, cy, rx, ry) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); x.fill(); x.stroke(); };
-    // una persona: cx (centro), k (escala: 1 adulto, 0.6 niño), p (pose), o: { abrigo, ancho, sinBrazos, brazo: ang fijo }
-    function persona(x, cx, k, p, o = {}) {
-      const sueloY = 156, H = (y) => sueloY - (156 - y) * k, X = (d) => cx + d * k, a = p.pierna, b = p.brazo, bob = p.bob * k;
-      const cadera = H(88) + bob, hombro = H(38) + bob, w = (o.ancho || 1);
-      x.save();
-      // atrás: brazo y pierna del otro lado
-      if (!o.sinBrazos) brazo(x, X(-3), hombro + 3 * k, o.brazoFijo !== undefined ? -o.brazoFijo : -b, 44 * k, 3.2 * k);
-      pierna(x, X(-2), cadera, -a, (sueloY - cadera) / Math.cos(a), 5 * k, 2.4 * k);
-      // torso alargado (o abrigo hasta abajo)
-      const baja = o.abrigo ? H(128) + bob : cadera + 4 * k;
-      x.beginPath();
-      x.moveTo(X(0), H(30) + bob);
-      x.bezierCurveTo(X(-9 * w), H(31) + bob, X(-14 * w), H(42) + bob, X(-14 * w), H(58) + bob);
-      x.bezierCurveTo(X(-14 * w), (H(70) + baja) / 2, X((o.abrigo ? -17 : -11) * w), baja - 6 * k, X((o.abrigo ? -15 : -9) * w), baja);
-      x.lineTo(X((o.abrigo ? 15 : 9) * w), baja);
-      x.bezierCurveTo(X((o.abrigo ? 17 : 11) * w), baja - 6 * k, X(14 * w), (H(70) + baja) / 2, X(14 * w), H(58) + bob);
-      x.bezierCurveTo(X(14 * w), H(42) + bob, X(9 * w), H(31) + bob, X(0), H(30) + bob);
-      x.closePath(); x.fill(); x.stroke();
-      pierna(x, X(2), cadera, a, (sueloY - cadera) / Math.cos(a), 5 * k, 2.4 * k);
-      ovalo(x, X(1), H(20) + bob, 6.2 * k, 8.8 * k);
-      let mano = null;
-      if (!o.sinBrazos) mano = brazo(x, X(4), hombro + 3 * k, o.brazoFijo !== undefined ? o.brazoFijo : b, (o.brazoLargo || 44) * k, 3.2 * k);
-      x.restore();
-      return mano;
-    }
-    const TIPOS = [
-      (x, p) => persona(x, 50, 1, p),                                                          // 0 alargado
-      (x, p) => persona(x, 50, 1, p, { abrigo: true, ancho: 1.05 }),                           // 1 de abrigo
-      (x, p) => { const m = persona(x, 48, 1, p, { ancho: 0.95 }); ovalo(x, m[0] + 2, m[1] + 7, 6.5, 7.5); },   // 2 con bolsa
-      (x, p) => { const m = persona(x, 46, 1, p, { abrigo: true }); x.beginPath(); x.rect(m[0] - 2, m[1], 12, 15); x.fill(); x.stroke(); },   // 3 con maleta
-      (x, p) => persona(x, 50, 0.62, p),                                                       // 4 niño
-      (x, p) => {                                                                               // 5 adulto con niño de la mano
-        persona(x, 64, 1, p, { brazoFijo: -0.25 });
-        const m = persona(x, 30, 0.6, { pierna: p.pierna, brazo: 0, bob: p.bob }, { brazoFijo: 0.9, brazoLargo: 30 });
-        x.beginPath(); x.moveTo(m[0], m[1]); x.lineTo(56, 110); x.stroke();
-      },
-      (x, p) => { persona(x, 60, 1.02, p); persona(x, 40, 0.95, { pierna: -p.pierna, brazo: -p.brazo, bob: p.bob }, { abrigo: true }); },   // 6 pareja
-      (x, p) => persona(x, 50, 1, p, { ancho: 0.85, brazoFijo: Math.PI - 0.5, brazoLargo: 30 }), // 7 al teléfono (la mano a la cabeza)
-      (x, p) => {                                                                               // 8 con carrito
-        x.beginPath(); x.rect(62, 126, 34, 12); x.fill(); x.stroke();
-        [[67, 112, 18], [75, 108, 22], [83, 114, 16]].forEach(q => { x.beginPath(); x.rect(q[0], q[1], 5, q[2]); x.fill(); x.stroke(); });
-        ovalo(x, 68, 146, 5.5, 5.5); ovalo(x, 90, 146, 5.5, 5.5);
-        persona(x, 36, 1, p, { brazoFijo: 0.95, brazoLargo: 34 });
-        x.beginPath(); x.moveTo(56, 122); x.lineTo(62, 128); x.stroke();
-      },
-      (x) => {                                                                                  // 9 sentado en una banca
-        x.beginPath(); x.moveTo(16, 118); x.lineTo(86, 118); x.moveTo(20, 118); x.lineTo(20, 156); x.moveTo(82, 118); x.lineTo(82, 156); x.stroke();
-        x.beginPath(); x.moveTo(44, 72); x.bezierCurveTo(35, 74, 33, 86, 35, 100); x.lineTo(37, 116); x.lineTo(64, 116); x.lineTo(66, 154); x.lineTo(73, 156); x.lineTo(72, 108);
-        x.lineTo(51, 106); x.lineTo(51, 88); x.bezierCurveTo(51, 78, 50, 72, 44, 72); x.closePath(); x.fill(); x.stroke();
-        ovalo(x, 44, 61, 6, 8.5);
-        brazo(x, 46, 80, 0.6, 26, 3);
-      },
-      (x, p) => persona(x, 50, 1.04, p, { ancho: 0.8 })                                          // 10 alto y delgado
-    ];
-    const N = TIPOS.length, c = document.createElement('canvas');
-    c.width = N * T * S; c.height = POSES * A * S;
-    const x = c.getContext('2d');
-    x.lineJoin = 'round'; x.lineCap = 'round';
-    for (let f = 0; f < POSES; f++) {
-      const s = Math.sin(f * Math.PI / 2), pose = { pierna: s * 0.36, brazo: -s * 0.42, bob: f % 2 ? 1.5 : 0 };
-      TIPOS.forEach((t, i) => {
-        x.save(); x.scale(S, S); x.translate(i * T, f * A);
-        x.fillStyle = '#000'; x.strokeStyle = '#fff'; x.lineWidth = 2.1;
-        t(x, pose);
-        x.restore();
-      });
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.anisotropy = 4;
-    return { tex, N, POSES, alto: A / 145 * 1.72, ancho: T / 145 * 1.72, camina: [0, 1, 2, 3, 4, 5, 6, 7, 8, 10] };   // m: la figura (y 11 → 156) mide 1.72 m
-  })();
-  const matPers = matAtlas(FIG.tex, FIG.N, FIG.POSES);
-  matPersEsq = matPers;
-  const PERS = [], RUTAS_PEAT = [];   // { u, v, tile, esc, ruta, acc, largo, vel, s0, lado } o quieto { u, v, tile, esc, flip }
+  const RUTAS_PEAT = [];   // las circulaciones peatonales de la lámina (sólo las flechas; la gente va por la retícula)
+  let flotaP = null;
   {
-    const azar = G.aleatorio(77), img = (r, x, y) => [PB.u0 + (x - r[0]) / (r[2] - r[0]) * (PB.u1 - PB.u0), PB.v1 - (y - r[1]) / (r[3] - r[1]) * (PB.v1 - PB.v0)];
-    // sólo banqueta y predio: de guarnición a guarnición
+    const img = (r, x, y) => [PB.u0 + (x - r[0]) / (r[2] - r[0]) * (PB.u1 - PB.u0), PB.v1 - (y - r[1]) / (r[3] - r[1]) * (PB.v1 - PB.v0)];
     const dentro = q => [Math.max(GU.o + 0.6, Math.min(GU.e - 0.6, q[0])), Math.max(GU.s + 0.6, Math.min(GU.n - 0.6, q[1]))];
-    const tipo = () => FIG.camina[Math.floor(azar() * FIG.camina.length)];
-    function ruta(pts, n, vel) {   // n personas repartidas en la ruta, de ida y vuelta
-      pts = pts.map(dentro);
-      const acc = [0];
-      for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-      const L = acc[acc.length - 1];
-      for (let k = 0; k < n; k++) PERS.push({ ruta: pts, acc, largo: L, vel: (vel || 1.25) * (0.8 + azar() * 0.4) * (azar() < 0.5 ? 1 : -1), s0: azar() * L * 2,
-        tile: tipo(), esc: 0.92 + azar() * 0.16, lado: (azar() - 0.5) * 2 });
-    }
-    function quieto(u, v, tile) { const q = dentro([u, v]); PERS.push({ u: q[0], v: q[1], tile, esc: 0.92 + azar() * 0.16, flip: azar() < 0.5 ? 1 : -1 }); }
-    // circulaciones peatonales de la lámina (marco del predio: x 543–677, y 121–322): doble densidad
-    const R3 = [543, 121, 677, 322], dens = 2 * 0.055;
+    const R3 = [543, 121, 677, 322];
     [[[527, 140], [548, 138], [575, 140], [600, 150], [622, 165], [640, 185], [658, 205], [678, 216], [702, 219]],
       [[625, 106], [624, 130], [622, 160], [616, 200], [612, 230], [610, 255], [600, 280], [580, 295], [560, 308], [552, 330], [551, 355]],
-      [[556, 210], [575, 205], [592, 190], [605, 170], [620, 160], [632, 158]]].forEach(p => {
-      const pts = p.map(q => dentro(img(R3, q[0], q[1])));
-      RUTAS_PEAT.push(pts);
-      let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-      ruta(pts, Math.round(L * dens));
-    });
-    // el resto: el doble que antes (16 → 32) en las banquetas y los senderos
-    // (por la mitad de la banqueta del predio)
-    const esquinas = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]];
-    const mitad = G.PRED.map((q, i) => [(q[0] + esquinas[i][0]) / 2, (q[1] + esquinas[i][1]) / 2]);
-    ruta(mitad.concat([mitad[0]]), 22, 1.3);
-    if (PAI) PAI.senderos.forEach((s, i) => { if (i % 2 === 0) ruta([[s[0], s[1]], [s[2], s[3]]], 1, 0.9); });
-    // grupos quietos en los accesos peatonales (lámina 1: x 76–210, y 115–316) y en la plaza
-    const R1 = [76, 115, 210, 316];
-    [[150, 99, 0, -1], [229, 155, -1, 0], [229, 215, -1, 0], [50, 220, 1, 0], [106, 328, 0, 1]].forEach(a => {
-      const q = img(R1, a[0], a[1]);
-      for (let k = 0; k < 3; k++) quieto(q[0] - a[2] * (1 + azar() * 3) + (azar() - 0.5) * 3, q[1] + a[3] * (1 + azar() * 3) + (azar() - 0.5) * 3, tipo());
-    });
-    for (let k = 0; k < 8; k++) quieto(PLAZA_C.u0 + 6 + azar() * (PLAZA_C.u1 - PLAZA_C.u0 - 18), PLAZA_C.v0 + 14 + azar() * (PLAZA_C.v1 - PLAZA_C.v0 - 20), k < 3 ? 9 : tipo());
+      [[556, 210], [575, 205], [592, 190], [605, 170], [620, 160], [632, 158]]].forEach(p => RUTAS_PEAT.push(p.map(q => dentro(img(R3, q[0], q[1])))));
+    if (PERSONAS_MOD && PERSONAS_DAT) {
+      const pob = PERSONAS_MOD.poblacion(PERSONAS_DAT, W, G.aleatorio(77));
+      flotaP = PERSONAS_MOD.flota(pob.rutas, pob.personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
+      estiloPers = () => {
+        const clay = estilo === ESTILOS.clay, k = conEsquema ? TENUE_ESQ : 1;
+        if (clay) flotaP.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else flotaP.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
+      };
+      estiloPers();
+    }
   }
-  const nP = PERS.length;
-  const geoP = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0));
-  geoP.instanceCount = nP;
-  const aPos = new THREE.InstancedBufferAttribute(new Float32Array(nP * 3), 3), aEsc = new THREE.InstancedBufferAttribute(new Float32Array(nP * 2), 2);
-  const aTile = new THREE.InstancedBufferAttribute(new Float32Array(nP), 1), aVolt = new THREE.InstancedBufferAttribute(new Float32Array(nP), 1);
-  const aPose = new THREE.InstancedBufferAttribute(new Float32Array(nP), 1);
-  aPos.setUsage(THREE.DynamicDrawUsage); aVolt.setUsage(THREE.DynamicDrawUsage); aPose.setUsage(THREE.DynamicDrawUsage);
-  PERS.forEach((p, i) => { aEsc.setXY(i, FIG.ancho * p.esc, FIG.alto * p.esc); aTile.setX(i, p.tile); aVolt.setX(i, p.flip || 1); });
-  geoP.setAttribute('aPos', aPos); geoP.setAttribute('aEsc', aEsc); geoP.setAttribute('aTile', aTile); geoP.setAttribute('aVolt', aVolt); geoP.setAttribute('aPose', aPose);
-  const mallaP = new THREE.Mesh(geoP, matPers); mallaP.frustumCulled = false; gPers.add(mallaP);
   // el flujo de personas de la lámina: flechas dobles (cinta y punta abierta) en
   // los dos sentidos; la tercera es un ramal: sólo la punta de afuera
   {
@@ -2667,32 +2499,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     gPers.add(new THREE.Mesh(m.geo(), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
     gPers.add(new THREE.LineSegments(l.geo(), new THREE.LineBasicMaterial({ color: 0xffffff })));
   }
-  const derecha = new THREE.Vector3();
-  function enRuta(p, s) {   // posición y dirección a la distancia s (ida y vuelta)
-    const L = p.largo, t = ((s % (2 * L)) + 2 * L) % (2 * L), d = t <= L ? t : 2 * L - t, va = t <= L ? 1 : -1;
-    let i = 1; while (i < p.acc.length - 1 && p.acc[i] < d) i++;
-    const a = p.ruta[i - 1], b = p.ruta[i], f = (d - p.acc[i - 1]) / ((p.acc[i] - p.acc[i - 1]) || 1);
-    const du = (b[0] - a[0]) * va, dv = (b[1] - a[1]) * va, n = Math.hypot(du, dv) || 1;
-    return [a[0] + (b[0] - a[0]) * f - dv / n * p.lado * va, a[1] + (b[1] - a[1]) * f + du / n * p.lado * va, du / n, dv / n];
-  }
+  // ¿se están mostrando los núcleos / elevadores por donde suben? (si no, la persona que los usa se funde al entrar)
+  const nucleosVisibles = () => (capas.modulos && !ocultos.has('vivienda')) || gEst.visible;
   function camina(ms) {
-    if (!capas.personas) return;
-    const t = ms / 1000;
-    derecha.setFromMatrixColumn(cam.matrixWorld, 0);
-    PERS.forEach((p, i) => {
-      let u = p.u, v = p.v, volt = p.flip || 1, pose = 0;
-      if (p.ruta) {
-        const s = p.s0 + p.vel * t, r = enRuta(p, s);
-        pose = Math.floor(Math.abs(s) / 0.35) % 4;   // un paso cada 35 cm
-        u = r[0]; v = r[1];
-        const w = W(r[0] + r[2], r[1] + r[3], 0), o = W(r[0], r[1], 0);
-        volt = (w[0] - o[0]) * derecha.x + (w[2] - o[2]) * derecha.z >= 0 ? 1 : -1;
-      }
-      const q = W(u, v, 0.25);
-      aPos.setXYZ(i, q[0], q[1], q[2]); aVolt.setX(i, volt); aPose.setX(i, pose);
-    });
-    aPos.needsUpdate = true; aVolt.needsUpdate = true; aPose.needsUpdate = true;
-    pide();
+    if (!capas.personas || !flotaP) return;
+    ultimoPers = ms;
+    if (flotaP.actualiza(ms, PERSONAS_MOD.distEq(base.h), conEsquema ? 0.5 : 1, nucleosVisibles(), d => G.lodK('personas', d))) pide();
   }
 
   /* ===== 12. Accesos (lámina): peatonales en rojo, vehiculares en azul =====
@@ -3099,6 +2911,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (BIM && gBIM.vivienda) gBIM.vivienda.forEach(g => {
       g.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda');
     });
+    if (VENT) { VENT.ventanas.visible = capas.ventanas !== false; VENT.controlSolar.visible = capas['control-solar'] !== false; }
     gPai.visible = gPlantas.visible = !n && capas.paisaje && !gPai.userData.oculto;
     gCol.visible = gEstr.visible = !n && capas.estructura;
     gEst.visible = !n && (ESC === 'estacionamiento' || elevacionAct) && !ocultos.has('estacionamiento');
@@ -3210,9 +3023,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     camO.left = -h * ASP; camO.right = h * ASP; camO.top = h; camO.bottom = -h;
     camO.position.copy(c).addScaledVector(d, -1500); camO.up.set(0, 1, 0); camO.lookAt(c); camO.updateProjectionMatrix();
     const dist = h / Math.tan(camP.fov / 2 * RAD);
+    // LOD: una vez por cambio de cámara. Realce de autos: real hasta 600 m, hasta ESC_AUTO a 2 km (SUPUESTO, para que el flujo se lea a escala colonia)
+    LODU.dist = dist; LODU.auto.value.set(G.lodK('autos', dist), 1 + (ESC_AUTO - 1) * Math.max(0, Math.min(1, (dist - 600) / 1400)));
+    LODU.detalle.value = G.lodK('detalle', dist); LODU.lineasAuto.value = G.lodK('autos', dist);
     camP.aspect = ASP; camP.position.copy(c).addScaledVector(d, -dist); camP.up.set(0, 1, 0); camP.lookAt(c);
     camP.near = dist < 100 ? Math.max(0.05, dist * 0.01) : Math.max(1, dist * 0.05);   // de cerca casi nada se recorta (se puede estar adentro)
     camP.far = Math.max(dist * 20, 3000); camP.updateProjectionMatrix();
+    VEG.ponLod(camP.position); ajustaLod();
     pide();
   }
 
@@ -3294,6 +3111,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   function pinta() {
     pedido = false;
     if (muerto) return;
+    if (VENT) VENT.lod(base.h);
     renderer.render(escena, cam);
     dibujaSeccion();
     if (ext.pinta) ext.pinta(cam);
@@ -3829,8 +3647,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return false;
   }
   function destruye() {
-    muerto = true;
+    muerto = true; ESCENAS_EST.delete(aplicaEstilo);
     if (ext.destruye) ext.destruye();
+    if (texto) texto.destruye();
     // (las geometrías de la CACHE se quedan para la próxima escena; el lienzo y el renderer, también)
     escena.traverse(o => {
       if (o.geometry && !o.geometry.userData.fija) o.geometry.dispose();
@@ -3863,13 +3682,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      contexto). Devuelve, si quiere:
        capa(nombre, si)  · vista(x) (0 sitio → 1 contexto) · fluye(ms)
        preparaContexto(listo) · listo() · pinta(cam) (rótulos HTML) · destruye() */
+  const texto = TEXTO_MOD ? TEXTO_MOD.creaTexto({ THREE, trabajo, pide }) : null;
   const ext = EXTRAS && EXTRAS.crea ? EXTRAS.crea({
     THREE, G, W, rect, circ, ccw, Malla, Lineas, tapa, muros, prisma, pieza, pon, ponLineas, material, arista, linea,
     escena, raizG, capaRot, trabajo, capas, pide, aplicaEstilo, ESTILOS, PROGRAMA, GENERAL, ESC,
-    matAtlas, mallaAtlas, ARBOLES_TEX, matArbol, dib: DIB.ctx,
+    matAtlas, mallaAtlas, veg: VEG, matArbol, matArbusto, especieEn, dib: DIB.ctx,
     // pinta un cuadro ya (para que la tarjeta de video suba lo recién armado antes de usarlo)
     calienta: () => { if (!muerto) renderer.render(escena, cam); },
-    camara: () => cam, X: () => X
+    camara: () => cam, X: () => X, texto, AUTOS, LODU
   }) || {} : {};
 
   /* ----- Modo historia (atlampa-historia.js): se carga al entrar -----
@@ -3900,8 +3720,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const mod = await import('./atlampa-historia.js' + (VER ? '?' + VER : ''));
       HIST = await mod.crea({
         THREE, G, W, CEN, rect, ccw, Malla, Lineas, tapa, tapaHueco, muros, prisma, pon, ponLineas, material, linea, arista, canalPropio, copiaConCanal,
-        raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, FIG, matAtlas, mallaAtlas,
-        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }
+        raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, personas: PERSONAS_MOD && PERSONAS_DAT ? { mod: PERSONAS_MOD, datos: PERSONAS_DAT } : null, matAtlas, mallaAtlas, veg: VEG,
+        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto, AUTOS, LODU
       });
     }
     return HIST;
@@ -3920,7 +3740,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
     muroEn: ev => etapaVivienda4 === 'departamento' ? detalle4.wallAt(ev) : null,
     aislaDepartamento, aislaMuro, explotaMuro, etapaDetalle: () => etapaVivienda4,
-    depura: () => ({ escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
+    depura: () => ({ info: renderer.info.render, lod: LODU, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
     preparaContexto(listo) { if (ext.preparaContexto) ext.preparaContexto(listo); else if (listo) listo(); },
     contextoListo: () => !ext.listo || ext.listo(), separa, separaPisos, progresoPisos, aislaPiso4Sur,
     pisosVer, verPisos, subusosLeyenda, resaltaSubuso, subusoEn, subusoResaltado: () => resaltado,
@@ -3932,4 +3752,4 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   };
 }
 
-window.Atlampa3D = { crea, ESTILOS, ARBOLES_TEX };   // (ARBOLES_TEX: para revisar el atlas desde la consola)
+window.Atlampa3D = { crea, ESTILOS, VEG, vegPropuesta: k => { VEGM.ponActiva(k); ESCENAS_EST.forEach(f => f()); return VEGM.PROPUESTA[VEGM.activa()].nombre; } };   // (VEG: para revisar la vegetación desde la consola)

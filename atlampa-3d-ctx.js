@@ -8,7 +8,7 @@
    Contenido: el que tenía el motor SVG (ya retirado); el método, otro.
    ============================================================ */
 export function crea(api) {
-  const { THREE, G, W, rect, Malla, Lineas, tapa, prisma, pieza, pon, ponLineas, material, raizG, trabajo, capas, pide, aplicaEstilo, ESTILOS, GENERAL, mallaAtlas, matArbol, ARBOLES_TEX } = api;
+  const { THREE, G, W, rect, Malla, Lineas, tapa, prisma, pieza, pon, ponLineas, material, raizG, trabajo, capas, pide, aplicaEstilo, ESTILOS, GENERAL, veg, matArbol, especieEn } = api;
   const D = G.D, { PB, GU, GF, S, HE, CEN, ESPUELA } = G;
   const pares = (a, desde) => { const r = []; for (let i = desde || 0; i < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; };
 
@@ -29,9 +29,9 @@ export function crea(api) {
     ctxsuelo: { modo: 1, gris: 0.5, grano: 0.012, arista: 0.1 },
     carro: { modo: 1, gris: 0.72, arista: 0.14 }
   });
-  Object.assign(ESTILOS.rayado.lineas, { ctxresalta: 0.9, ctxcalle: 0.22, ctxavenida: 0.32, ctxtren: 0.3, flecha: 0.5, poste: 0.5 });
-  Object.assign(ESTILOS.plano.lineas, { ctxresalta: 0.85, ctxcalle: 0.2, ctxavenida: 0.3, ctxtren: 0.28, flecha: 0.45, poste: 0.45 });
-  Object.assign(ESTILOS.clay.lineas, { ctxresalta: 0.72, ctxcalle: 0.2, ctxavenida: 0.28, ctxtren: 0.26, flecha: 0.42, poste: 0.42 });
+  Object.assign(ESTILOS.rayado.lineas, { guarnicion: 0.5, cebra: 0.42, marca: 0.35, ctxresalta: 0.9, ctxcalle: 0.22, ctxavenida: 0.32, ctxtren: 0.3, flecha: 0.5, poste: 0.5 });
+  Object.assign(ESTILOS.plano.lineas, { guarnicion: 0.45, cebra: 0.38, marca: 0.32, ctxresalta: 0.85, ctxcalle: 0.2, ctxavenida: 0.3, ctxtren: 0.28, flecha: 0.45, poste: 0.45 });
+  Object.assign(ESTILOS.clay.lineas, { guarnicion: 0.42, cebra: 0.36, marca: 0.3, ctxresalta: 0.72, ctxcalle: 0.2, ctxavenida: 0.28, ctxtren: 0.26, flecha: 0.42, poste: 0.42 });
 
   /* ---------- Geometría ---------- */
   // partes de una polilínea fuera del rectángulo r (Liang-Barsky por tramo)
@@ -96,68 +96,52 @@ export function crea(api) {
       po.seg(W(u1 - hv * 0.3, v1 + hu * 0.3, Z + 7.5), W(u1 + hv * 0.3, v1 - hu * 0.3, Z + 7.5));
       po.seg(W(u1, v1, Z + 7.6), W(u1, v1, Z + 7.45));
     });
-    ponLineas(gPos, po, 'poste', 0xffffff);
+    ponLineas(gPos, po, 'poste', 0xffffff, undefined, undefined, { _lod: api.LODU.detalle });   // LOD: se funde al alejarse
     // árboles: ninguno a menos de 3 m de otro (al pasarlos a la banqueta varios caen juntos)
     const ar = [];
     (D.arboles || []).forEach(a => {
       const { hu, hv, x, y } = aBanqueta(a), u = x - hu, v = y - hv;
       if (!ar.some(t => Math.hypot(t[0] - u, t[1] - v) < 3)) ar.push([u, v, a[2]]);
     });
-    if (ar.length && mallaAtlas) {
-      const b = mallaAtlas(ar.length, matArbol);
-      ar.forEach((t, i) => {
-        const p = W(t[0], t[1], Z);
-        b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARBOLES_TEX.ancho * t[2], ARBOLES_TEX.alto * t[2]);
-        b.aTile.setX(i, Math.floor(((t[0] * 13.7 + t[1] * 7.1) % 3 + 3) % 3)); b.aVolt.setX(i, i % 2 ? 1 : -1);
-      });
-      gArb.add(b.malla);
-    }
+    if (ar.length && veg) veg.poblar(gArb, ar.map((t, i) => ({ e: especieEn(t[0], t[1], i), p: W(t[0], t[1], Z), h: t[2] })), matArbol);
   }
-
-  /* ===== 2. Flujos: carriles (los del SVG) ===== */
-  const CARRO_SITIO = 170, CARRO_CTX = 110, ESC_CTX = 1.6;   // m de calle por carro; los del contexto, más grandes
+  /* ===== 2. Flujos: carriles (los del SVG) =====
+     Autos de varios tipos (atlampa-autos.js), a escala real: el motor los realza y los funde con la distancia (G.LOD).
+     Cada carril se muestrea y se corta donde el auto caería en un edificio, en el predio o fuera de lo dibujado. */
+  const AUT = api.AUTOS, LODU = api.LODU;
+  const CARRO_SITIO = 110, CARRO_CTX = 110;   // m de calle por carro
   const cf = (GU.o + GF.o) / 2, cs = (GU.e + GF.e) / 2, cc = (GU.s + GF.s) / 2, ce = (GU.n + GF.n) / 2, VH = (HE[0] + HE[1]) / 2;
   const TRAMOS_SITIO = [
-    [[[cf, S.v0], [cf, VH]], [1.8], 0],               // Fresno al sur de Heliotropo: doble
-    [[[cf, VH], [cf, S.v1]], [0], 1],                 // Fresno al norte: hacia el norte
-    [[[cs, S.v1], [cs, S.v0]], [0], 1],               // Sabino: hacia el sur
-    [[[S.u0, cc], [S.u1, cc]], [1.6], 0],             // Clavel: doble
-    [[[S.u1, ce], [S.u0, ce]], [-3.6, 0, 3.6], 1]     // Eulalia Guzmán: al poniente, 3 carriles
+    [[[cf, S.v0], [cf, VH]], [1.8], 0, 'menor'],               // Fresno al sur de Heliotropo: doble
+    [[[cf, VH], [cf, S.v1]], [0], 1, 'menor'],                 // Fresno al norte: hacia el norte
+    [[[cs, S.v1], [cs, S.v0]], [0], 1, 'menor'],               // Sabino: hacia el sur
+    [[[S.u0, cc], [S.u1, cc]], [1.6], 0, 'menor'],             // Clavel: doble
+    [[[S.u1, ce], [S.u0, ce]], [-3.6, 0, 3.6], 1, 'mayor']     // Eulalia Guzmán: al poniente, 3 carriles
   ];
   const CARRILES = [];
-  function carril(pts, off, dir, ctx, semilla) {
-    const acc = [0];
-    for (let j = 1; j < pts.length; j++) acc.push(acc[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-    const L = acc[acc.length - 1];
-    if (L < 12) return;
-    const n = Math.max(1, Math.round(L / (ctx ? CARRO_CTX : CARRO_SITIO))), autos = [];
-    for (let a = 0; a < n; a++) {
-      let r = Math.sin(semilla * 12.9898 + (a + 1) * 78.233) * 43758.5453; r -= Math.floor(r);
-      autos.push({ s0: (a + 0.4 * r) * L / n, vel: 6 + 4 * r });
-    }
-    CARRILES.push({ p: pts, acc, L, dir, off, autos, ctx });
+  const RD = D.rect, EST_AUTOS = { m: 0, malas: 0, cortes: 0, perdidos: 0, tramos: 0 };
+  const EDIFS = D.edificios.map(f => pares(f, 1));
+  const ocSitio = AUT ? AUT.indiceOcupado(EDIFS, null) : null, ocCtx = AUT ? AUT.indiceOcupado(EDIFS, G.PRED) : null;
+  const okSitio = (u, v) => !ocSitio(u, v);
+  const okCtx = (u, v) => u > RD.u0 + 2 && u < RD.u1 - 2 && v > RD.v0 + 2 && v < RD.v1 - 2 && !ocCtx(u, v);   // sólo lo dibujado, y calle
+  const cualClase = n => /^(Av|Calz|Eje|Circuito|Viaducto|Blvd|Boulevard)/i.test(n) ? 'mayor' : 'media';   // SUPUESTO: los ejes de OSM no traen clase; por el nombre
+  function carril(pts, off, dir, cls, semilla, ctx) {
+    AUT.armaCarriles(pts, off, dir, cls, semilla, ctx ? CARRO_CTX : CARRO_SITIO, ctx ? okCtx : okSitio, EST_AUTOS, ctx).forEach(c => CARRILES.push(c));
   }
-  TRAMOS_SITIO.forEach((t, i) => t[1].forEach((o, k) => { carril(t[0], o, 1, false, i * 7 + k + 1); if (!t[2]) carril(t[0], o, -1, false, i * 7 + k + 4); }));
   const MARGEN = { u0: S.u0 - 4, u1: S.u1 + 4, v0: S.v0 - 4, v1: S.v1 + 4 };
-  if (GENERAL) (D.flujos || []).forEach((f, i) => fuera(pares(f[2]), MARGEN).forEach((t, k) => {
-    if (f[1]) carril(t, 0, 1, true, 100 + i * 5 + k);
-    else { carril(t, 2.4, 1, true, 100 + i * 5 + k); carril(t, 2.4, -1, true, 200 + i * 5 + k); }
-  }));
-  // [u, v, du, dv] a la distancia s del carril (con su sentido y desfase)
-  function enCarril(c, s) {
-    const acc = c.acc, L = c.L;
-    s = ((s % L) + L) % L;
-    if (c.dir < 0) s = L - s;
-    let j = 1;
-    while (j < acc.length - 1 && acc[j] < s) j++;
-    const a = c.p[j - 1], b = c.p[j], t = (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1);
-    let dx = (b[0] - a[0]) * c.dir, dy = (b[1] - a[1]) * c.dir;
-    const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    return [a[0] + (b[0] - a[0]) * t + dy * c.off, a[1] + (b[1] - a[1]) * t - dx * c.off, dx, dy];
+  if (AUT) {
+    TRAMOS_SITIO.forEach((t, i) => t[1].forEach((o, k) => { carril(t[0], o, 1, t[3], i * 7 + k + 1, false); if (!t[2]) carril(t[0], o, -1, t[3], i * 7 + k + 4, false); }));
+    if (GENERAL) (D.flujos || []).forEach((f, i) => fuera(pares(f[2]), MARGEN).forEach((t, k) => {
+      const cls = cualClase(f[0]);
+      if (f[1]) carril(t, 0, 1, cls, 100 + i * 5 + k, true);
+      else { carril(t, 2.4, 1, cls, 100 + i * 5 + k, true); carril(t, 2.4, -1, cls, 200 + i * 5 + k, true); }
+    }));
+    window.__autosEst = EST_AUTOS;   // para medir (cuántos tramos se cortaron o descartaron)
   }
+  const enCarril = AUT ? AUT.enCarril : null;
 
   const gFlu = new THREE.Group(); gFlu.name = 'flujos'; raizG.add(gFlu);
-  // flechas en el piso (chevrones): las del sitio y las del contexto, aparte
+  // flechas en el piso (chevrones): las del sitio y las del contexto, aparte (LOD: se funden al alejarse)
   const flechas = { s: new Lineas(), c: new Lineas() };
   CARRILES.forEach(c => {
     const esc = c.ctx ? 2.6 : 1, paso = c.ctx ? 70 : 24, z = c.ctx ? 0.1 : 0.06, l = c.ctx ? flechas.c : flechas.s;
@@ -166,52 +150,56 @@ export function crea(api) {
       l.poli([W(r[0] - du * a + nu * b, r[1] - dv * a + nv * b, z), W(r[0] + du * a, r[1] + dv * a, z), W(r[0] - du * a - nu * b, r[1] - dv * a - nv * b, z)]);
     }
   });
-  ponLineas(gFlu, flechas.s, 'flecha', 0xffffff);
-  const flechasCtx = ponLineas(gFlu, flechas.c, 'flecha-ctx', 0xffffff);
+  ponLineas(gFlu, flechas.s, 'flecha', 0xffffff, undefined, undefined, { _lod: LODU.detalle });
+  const flechasCtx = ponLineas(gFlu, flechas.c, 'flecha-ctx', 0xffffff, undefined, undefined, { _lod: LODU.lineasAuto });
   if (flechasCtx) flechasCtx.visible = false;
-  // carros: caja y cabina, a lo largo de +x local (prisma de W: se quita CEN)
-  const carro = new Malla(), L0 = (x0, y0, x1, y1) => rect(CEN[0] + x0, CEN[1] + y0, CEN[0] + x1, CEN[1] + y1);
-  prisma(carro, L0(-2.1, -0.9, 2.1, 0.9), 0.3, 1.0);
-  prisma(carro, L0(-1.3, -0.75, 0.8, 0.75), 1.0, 1.45);
-  const autos = [];
-  CARRILES.forEach(c => c.autos.forEach(au => autos.push([c, au])));   // los del sitio primero
-  const nSitio = autos.filter(x => !x[0].ctx).length;
-  const carros = new THREE.InstancedMesh(carro.geo(), material('carro'), Math.max(1, autos.length));
-  carros.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  carros.frustumCulled = false;
-  gFlu.add(carros);
-  // sus aristas: las mismas instancias (posición, giro y escala por atributo)
-  const NA = Math.max(1, autos.length), ar = new THREE.InstancedBufferGeometry();
-  ar.setAttribute('position', new THREE.EdgesGeometry(carros.geometry, 25).getAttribute('position'));
-  const aPos = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3), aGiro = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3);
-  aPos.setUsage(THREE.DynamicDrawUsage); aGiro.setUsage(THREE.DynamicDrawUsage);
-  ar.setAttribute('iPos', aPos); ar.setAttribute('iGiro', aGiro);   // iGiro: cos, sen, escala
-  const matAr = new THREE.ShaderMaterial({
-    transparent: true,   // las del contexto, más tenues
-    vertexShader: /* glsl */`attribute vec3 iPos; attribute vec3 iGiro;
-      varying float vOp;
-      void main() { vOp = iGiro.z > 1.0 ? 0.35 : 0.75; vec3 p = position * iGiro.z; p = vec3(p.x * iGiro.x + p.z * iGiro.y, p.y, -p.x * iGiro.y + p.z * iGiro.x);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p + iPos, 1.0); }`,
-    fragmentShader: /* glsl */`varying float vOp; void main() { gl_FragColor = vec4(vec3(0.42), vOp); }`
-  });
-  const carrosAr = new THREE.LineSegments(ar, matAr);
-  carrosAr.frustumCulled = false;
-  gFlu.add(carrosAr);
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), E = new THREE.Vector3(1, 1, 1), EC = new THREE.Vector3(ESC_CTX, ESC_CTX, ESC_CTX), EJE = new THREE.Vector3(0, 1, 0);
-  let ultimoMs = 0;
+  /* Calle en estilo CAD (línea fina, LOD 'detalle': sólo se ve de cerca). SUPUESTO: medidas de croquis, no de levantamiento:
+     guarnición con canto (línea a 0.20 m y a nivel de calle, unidas cada 6 m), cebras de 0.6 x 3 m cada 1.2 m a 1.5–4.5 m de las
+     esquinas del predio (en las 4 esquinas, a las dos calles), eje punteado de 3 m (3 sí, 3 no) en las calles de doble sentido y
+     separadores de carril en Eulalia Guzmán, con 10 m libres en los cruces. */
+  {
+    const gCad = pieza('calle-cad', null, 0.3), X = { _lod: LODU.detalle };
+    const gu = new Lineas(), GUP = G.GUP;
+    gu.poli(GUP.map(q => W(q[0], q[1], 0.2)), true);
+    gu.poli(GUP.map(q => W(q[0], q[1], 0.03)), true);
+    GUP.forEach((p, i) => {
+      const q = GUP[(i + 1) % GUP.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      for (let d = 0; d < L; d += 6) { const t = d / L, u = p[0] + (q[0] - p[0]) * t, v = p[1] + (q[1] - p[1]) * t; gu.seg(W(u, v, 0.03), W(u, v, 0.2)); }
+    });
+    ponLineas(gCad, gu, 'guarnicion', 0xffffff, undefined, undefined, X);
+    const ce2 = new Lineas(), b = (a, c) => [Math.min(a, c), Math.max(a, c)];
+    const bFresno = [b(GU.o, GF.o), b(GU.e, GF.e)], bCalle = [b(GU.s, GF.s), b(GU.n, GF.n)];
+    const franja = (u0, v0, u1, v1) => ce2.poli([W(u0, v0, 0.07), W(u1, v0, 0.07), W(u1, v1, 0.07), W(u0, v1, 0.07)], true);
+    [[GU.o, 1, 0], [GU.e, -1, 1]].forEach(([uc, du, ib]) => [[GU.s, 1, 0], [GU.n, -1, 1]].forEach(([vc, dv, jb]) => {
+      // a lo largo de la calle norte-sur (Fresno o Sabino): franjas en v, repartidas a lo ancho (u)
+      const [a0, a1] = bFresno[ib], va = vc + dv * 1.5, vb = vc + dv * 4.5;
+      for (let u = a0 + 0.9; u < a1 - 0.5; u += 1.2) franja(u, Math.min(va, vb), u + 0.6, Math.max(va, vb));
+      // y a lo largo de la calle este-oeste (Clavel o Eulalia): franjas en u, repartidas en v
+      const [c0, c1] = bCalle[jb], ua = uc + du * 1.5, ub = uc + du * 4.5;
+      for (let v = c0 + 0.9; v < c1 - 0.5; v += 1.2) franja(Math.min(ua, ub), v, Math.max(ua, ub), v + 0.6);
+    }));
+    ponLineas(gCad, ce2, 'cebra', 0xffffff, undefined, undefined, X);
+    const ma = new Lineas(), eje = (pts, o) => {
+      const a = pts[0], z = pts[1], L = Math.hypot(z[0] - a[0], z[1] - a[1]), du = (z[0] - a[0]) / L, dv = (z[1] - a[1]) / L;
+      for (let d = 10; d + 3 < L - 10; d += 6) ma.seg(W(a[0] + du * d - dv * o, a[1] + dv * d + du * o, 0.06), W(a[0] + du * (d + 3) - dv * o, a[1] + dv * (d + 3) + du * o, 0.06));
+    };
+    TRAMOS_SITIO.forEach(t => { if (!t[2]) eje(t[0], 0); else if (t[1].length > 1) { eje(t[0], 1.8); eje(t[0], -1.8); } });
+    ponLineas(gCad, ma, 'marca', 0xffffff, undefined, undefined, X);
+  }
+  // los autos: un InstancedMesh (y sus aristas) por tipo
+  const flota = AUT ? AUT.creaFlota({ THREE, W, Malla, prisma, CEN, material, LOD: LODU }, CARRILES, { z: 0, gris: 0.42, alfa: [0.75, 0.5] }) : null;
+  if (flota) gFlu.add(flota.grupo);
+  let ultimoMs = 0, lodVivo = true;
   function mueveCarros(ms) {
     ultimoMs = ms;
-    const t = ms / 1000, n = ctxVisible ? autos.length : nSitio;
-    for (let i = 0; i < n; i++) {
-      const c = autos[i][0], au = autos[i][1], r = enCarril(c, au.s0 + au.vel * 1.6 * t), p = W(r[0], r[1], c.ctx ? 0 : 0.02), a = Math.atan2(r[3], r[2]), k = c.ctx ? ESC_CTX : 1;
-      Q.setFromAxisAngle(EJE, a);
-      M.compose(V.set(p[0], p[1], p[2]), Q, c.ctx ? EC : E);
-      carros.setMatrixAt(i, M);
-      aPos.setXYZ(i, p[0], p[1], p[2]); aGiro.setXYZ(i, Math.cos(a), Math.sin(a), k);
-    }
-    carros.count = n; ar.instanceCount = n;
-    carros.instanceMatrix.needsUpdate = true; aPos.needsUpdate = true; aGiro.needsUpdate = true;
+    if (!flota || !lodVivo) return;
+    flota.mueve(ms, ctxVisible);
     pide();
+  }
+  // LOD: con todo fundido no se dibuja ni se mueve nada (una vez por cuadro)
+  function lod() {
+    const v = LODU.auto.value.x > 0.002;
+    if (flota && flota.grupo.visible !== v) { flota.grupo.visible = v; lodVivo = v; if (v) mueveCarros(ultimoMs); pide(); }
   }
 
   /* ===== 3. Contexto urbano (sólo la general) =====
@@ -292,66 +280,13 @@ export function crea(api) {
      Se orienta al pintar (onBeforeRender) para leerse siempre de izquierda a
      derecha; los del contexto, además, a un tamaño fijo en pantalla. */
   const gNom = new THREE.Group(); gNom.name = 'nombres'; raizG.add(gNom);
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const FAM = () => css('--font-display') || 'sans-serif';
-  const PLANO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const texturas = [];
-  function textura(t, color) {
-    const cv = document.createElement('canvas'), tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const r = { cv, tex, t, color, asp: 1 };
-    dibuja(r); texturas.push(r);
-    return r;
-  }
-  function dibuja(r) {
-    const x = r.cv.getContext('2d'), f = '56px ' + FAM();
-    x.font = f;
-    const w = Math.ceil(x.measureText(r.t).width) + 24;
-    r.cv.width = Math.max(4, w); r.cv.height = 84;
-    x.font = f; x.fillStyle = x.strokeStyle = css(r.color) || '#9a9a9a'; x.textBaseline = 'middle'; x.textAlign = 'center';
-    x.lineWidth = 3; x.lineJoin = 'round';   // un poco más grueso: chico, se sigue leyendo
-    x.strokeText(r.t, r.cv.width / 2, 44); x.fillText(r.t, r.cv.width / 2, 44);
-    r.asp = r.cv.width / r.cv.height;
-    r.tex.dispose(); r.tex.needsUpdate = true;
-  }
-  // con la fuente propia: redibuja cuando cargue
-  if (document.fonts && document.fonts.load) document.fonts.load('56px ' + FAM()).then(() => { texturas.forEach(dibuja); pide(); }, () => {});
-  function materialTexto(tx) {
-    return new THREE.MeshBasicMaterial({ map: tx.tex, alphaTest: 0.12, alphaToCoverage: true, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  }
-  const pv0 = new THREE.Vector3(), pv1 = new THREE.Vector3(), dd = new THREE.Vector3(), pr = new THREE.Vector3();
+  const T = api.texto;   // atlampa-texto.js: textura, orientación (gira sobre el eje de la calle e inclina hacia la cámara), voltear
+  const textura = (t, color) => T.textura(t, { color });
+  const dibuja = r => T.dibuja(r);
   /* nombre: o = { p (ancla), d (dirección de la calle, unitaria, en el piso),
      h (alto en m) y/o px (alto mínimo en pantalla), punta (va después de una
      punta, sobre el eje, hacia afuera del tramo: d apunta hacia adentro) } */
-  function nombre(tx, o) {
-    const me = new THREE.Mesh(PLANO, materialTexto(tx));
-    me.frustumCulled = false; me.matrixAutoUpdate = false; me.userData = o; o.tx = tx;
-    me.onBeforeRender = (r, sc, cam) => orienta(me, cam);
-    gNom.add(me);
-    return me;
-  }
-  function orienta(me, cam) {
-    const o = me.userData, h = trabajo.clientHeight || 1;
-    let hm = o.h || 0;
-    if (o.px) {   // metros por pixel en el ancla; tendido, se acorta con la altura de la cámara
-      const dist = cam.position.distanceTo(o.p);
-      const mpp = cam.isPerspectiveCamera ? 2 * dist * Math.tan(cam.fov / 2 * Math.PI / 180) / h : (cam.top - cam.bottom) / cam.zoom / h;
-      cam.getWorldDirection(pr);
-      hm = Math.max(hm, o.px * mpp / Math.max(0.45, Math.abs(pr.y)));   // con h: el alto real, pero nunca menos de px
-    }
-    const w = hm * o.tx.asp;
-    // que se lea de izquierda a derecha en pantalla
-    pv0.copy(o.p).project(cam); pv1.copy(o.p).add(o.d).project(cam);
-    dd.copy(o.d); if (pv1.x < pv0.x) dd.negate();
-    me.position.copy(o.p);
-    if (o.punta) me.position.addScaledVector(o.d, -(w / 2 + hm * 0.8));   // justo después de la punta, siguiendo la calle
-    me.rotation.set(0, Math.atan2(-dd.z, dd.x), 0);
-    me.scale.set(w, 1, hm);
-    me.updateMatrix(); me.matrixWorld.multiplyMatrices(me.parent.matrixWorld, me.matrix);
-    me.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, me.matrixWorld);
-    me.normalMatrix.getNormalMatrix(me.modelViewMatrix);
-  }
+  const nombre = (tx, o) => T.plano(tx, o, gNom);
   // las cuatro calles del predio, al centro de su arroyo
   const um = (PB.u0 + PB.u1) / 2;
   const gSitioNom = [['Calle del Fresno', cf, 440, 0, 1], ['Calle Sabino', cs, 440, 0, 1], ['Calle Clavel', um - 25, cc, 1, 0], ['Av. Profra. Eulalia Guzmán', um, ce, 1, 0]].map(c =>
@@ -465,10 +400,10 @@ export function crea(api) {
   function destruye() {
     vivo = false;
     trabajo.removeEventListener('pointermove', alMover); trabajo.removeEventListener('pointerleave', alSalir);
-    texturas.forEach(r => r.tex.dispose()); gNom.children.forEach(me => me.material.dispose());
+    gNom.children.slice().forEach(me => T.quita(me));
   }
 
   visibles();
   mueveCarros(0);
-  return { capa, vista, fluye, preparaContexto, destruye, listo: () => !!ctx, grupoContexto: gCtx };
+  return { capa, vista, fluye, pinta: () => lod(), preparaContexto, destruye, listo: () => !!ctx, grupoContexto: gCtx };
 }

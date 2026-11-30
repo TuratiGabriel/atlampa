@@ -107,10 +107,40 @@ export async function crea(api) {
   }
   const V3 = (u, v, z) => new THREE.Vector3(...W(u, v, z || 0));
 
+  /* ---------- Textos 3D «hundidos» (atlampa-texto.js) ----------
+     SIN_FICHAS: las láminas de la etapa 1 ya no llevan la ficha de texto (.hist-tarjeta); en false vuelven, y la cámara
+     deja otra vez su hueco (lado). */
+  const SIN_FICHAS = true;
+  const T = api.texto;
+  // el tramo de la vía (H.calles por nombre, o 'tren') más cercano a un punto: punto sobre él y su dirección local
+  function viaCerca(via, u, v) {
+    const fs = via === 'tren' ? H.tren.map(p => ({ p })) : H.calles.filter(c => c.n.indexOf(via) >= 0);
+    let mej = null, dm = Infinity;
+    fs.forEach(f => { const q = pares(f.p); for (let i = 1; i < q.length; i++) {
+      const a = q[i - 1], b = q[i], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / L2));
+      const d = Math.hypot(a[0] + dx * k - u, a[1] + dy * k - v);
+      if (d < dm) { dm = d; const L = Math.sqrt(L2); mej = { p: [a[0] + dx * k, a[1] + dy * k], d: [dx / L, dy / L], dist: d }; }
+    } });
+    return mej;
+  }
+  // el punto del límite punteado más cercano y la normal hacia afuera de la colonia
+  function limiteCerca(u, v) {
+    let mej = null, dm = Infinity;
+    for (let i = 0; i < LIM.length; i++) {
+      const a = LIM[i], b = LIM[(i + 1) % LIM.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / L2));
+      const q = [a[0] + dx * k, a[1] + dy * k], d = Math.hypot(q[0] - u, q[1] - v);
+      if (d < dm) { dm = d; const L = Math.sqrt(L2); let n = [dy / L, -dx / L]; if (dentro([q[0] + n[0] * 3, q[1] + n[1] * 3], LIM)) n = [-n[0], -n[1]]; mej = { p: q, n, dist: d }; }
+    }
+    return mej;
+  }
+  // un vector en el plano (u, v) → vector unitario del mundo, en el piso
+  const dirMundo = (u, v, du, dv) => V3(u + du, v + dv, 0).sub(V3(u, v, 0)).setY(0).normalize();
+
   /* ---------- Grupos ---------- */
   const gH = new THREE.Group(); gH.name = 'historia'; gH.visible = false; raizG.add(gH);
   const gCol = new THREE.Group(); gCol.name = 'historia-colonia'; gH.add(gCol);
   const gLim = new THREE.Group(); gLim.name = 'historia-limite'; gH.add(gLim);
+  const gTex = new THREE.Group(); gTex.name = 'historia-textos'; gH.add(gTex);
   const gAut = new THREE.Group(); gAut.name = 'historia-coches'; gAut.visible = false; gH.add(gAut);
   const gMar = {};
 
@@ -292,21 +322,12 @@ export async function crea(api) {
     const velo = new THREE.Mesh(m.geo(), matVelo); velo.renderOrder = 2; gLim.add(velo);
   }
 
-  /* ---------- 2. Coches en todas las calles ---------- */
-  const ESC = 2.4, CARRILES = [];
+  /* ---------- 2. Coches en todas las calles ----------
+     Los tipos, las rutas (cortadas donde no es calle) y la flota vienen de atlampa-autos.js; a escala real, el motor los
+     realza y los funde con la distancia (G.LOD): desde la lámina «Áreas verdes» ya no se ven. */
+  const AUT = api.AUTOS, LODU = api.LODU, CARRILES = [];
   const DENS = { via: 55, mayor: 75, media: 110, menor: 150 }, OFF = { via: [1.8, 5.4], mayor: [2.2, 5.6], media: [2.4], menor: [2.2] };
-  function carril(pts, off, dir, cada, semilla) {
-    const acc = [0];
-    for (let j = 1; j < pts.length; j++) acc.push(acc[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-    const L = acc[acc.length - 1];
-    if (L < 25) return;
-    const n = Math.max(1, Math.round(L / cada)), autos = [];
-    for (let a = 0; a < n; a++) {
-      let r = Math.sin(semilla * 12.9898 + (a + 1) * 78.233) * 43758.5453; r -= Math.floor(r);
-      autos.push({ s0: (a + 0.5 * r) * L / n, vel: 7 + 6 * r });
-    }
-    CARRILES.push({ p: pts, acc, L, dir, off, autos });
-  }
+  const EST_AUTOS = { m: 0, malas: 0, cortes: 0, perdidos: 0, tramos: 0 };
   // sólo en la colonia y en las avenidas que la rodean (afuera serían ruido)
   function aLim(p) {
     let m = Infinity;
@@ -317,138 +338,72 @@ export async function crea(api) {
     }
     return m;
   }
-  H.calles.forEach((c, i) => fuera(pares(c.p), S).forEach((t, k) => {
-    const mid = t[Math.floor(t.length / 2)];
-    if (!dentro(mid, LIM) && aLim(mid) > 45) return;
-    const cada = DENS[c.c] || 150;
-    OFF[c.c].forEach((o, j) => {
-      const sem = i * 13 + k * 5 + j;
-      if (c.s) carril(t, o, 1, cada, sem);
-      else { carril(t, o, 1, cada, sem + 1); carril(t, o, -1, cada, sem + 2); }
-    });
-  }));
-  function enCarril(c, s) {
-    const acc = c.acc, L = c.L;
-    s = ((s % L) + L) % L;
-    if (c.dir < 0) s = L - s;
-    let j = 1;
-    while (j < acc.length - 1 && acc[j] < s) j++;
-    const a = c.p[j - 1], b = c.p[j], t = (s - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1);
-    let dx = (b[0] - a[0]) * c.dir, dy = (b[1] - a[1]) * c.dir;
-    const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    return [a[0] + (b[0] - a[0]) * t + dy * c.off, a[1] + (b[1] - a[1]) * t - dx * c.off, dx, dy];
+  let flota = null, ultimoCarros = 0;
+  if (AUT) {
+    const ocupado = AUT.indiceOcupado(EDIF.map(e => e.q), G.PRED), ok = (u, v) => !ocupado(u, v);   // ni sobre edificios ni sobre el predio
+    H.calles.forEach((c, i) => fuera(pares(c.p), S).forEach((t, k) => {
+      const mid = t[Math.floor(t.length / 2)];
+      if (!dentro(mid, LIM) && aLim(mid) > 45) return;
+      const cada = DENS[c.c] || 150;
+      OFF[c.c].forEach((o, j) => {
+        const sem = i * 13 + k * 5 + j, cr = (dir, s) => AUT.armaCarriles(t, o, dir, c.c, s, cada, ok, EST_AUTOS, true).forEach(x => CARRILES.push(x));
+        if (c.s) cr(1, sem); else { cr(1, sem + 1); cr(-1, sem + 2); }
+      });
+    }));
+    window.__autosEstH = EST_AUTOS;
   }
-  const AUTOS = [];
-  CARRILES.forEach(c => c.autos.forEach(au => AUTOS.push([c, au])));
-  const carro = new Malla(), L0 = (x0, y0, x1, y1) => [[CEN[0] + x0, CEN[1] + y0], [CEN[0] + x1, CEN[1] + y0], [CEN[0] + x1, CEN[1] + y1], [CEN[0] + x0, CEN[1] + y1]];
-  prisma(carro, L0(-2.1, -0.9, 2.1, 0.9), 0.3, 1.0);
-  prisma(carro, L0(-1.3, -0.75, 0.8, 0.75), 1.0, 1.45);
-  const NA = Math.max(1, AUTOS.length);
-  const carros = new THREE.InstancedMesh(carro.geo(), material('carro'), NA);
-  carros.instanceMatrix.setUsage(THREE.DynamicDrawUsage); carros.frustumCulled = false; gAut.add(carros);
-  const ar = new THREE.InstancedBufferGeometry();
-  ar.setAttribute('position', new THREE.EdgesGeometry(carros.geometry, 25).getAttribute('position'));
-  const aPos = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3), aGiro = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3);
-  aPos.setUsage(THREE.DynamicDrawUsage); aGiro.setUsage(THREE.DynamicDrawUsage);
-  ar.setAttribute('iPos', aPos); ar.setAttribute('iGiro', aGiro);
   const opCarros = { value: 0 };
-  const matAr = new THREE.ShaderMaterial({
-    transparent: true, uniforms: { uOp: opCarros },
-    vertexShader: /* glsl */`attribute vec3 iPos; attribute vec3 iGiro;
-      void main() { vec3 p = position * iGiro.z; p = vec3(p.x * iGiro.x + p.z * iGiro.y, p.y, -p.x * iGiro.y + p.z * iGiro.x);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p + iPos, 1.0); }`,
-    fragmentShader: /* glsl */`uniform float uOp; void main() { gl_FragColor = vec4(vec3(0.58), 0.42 * uOp); }`
-  });
-  const carrosAr = new THREE.LineSegments(ar, matAr); carrosAr.frustumCulled = false; gAut.add(carrosAr);
-  const MM = new THREE.Matrix4(), Q = new THREE.Quaternion(), VV = new THREE.Vector3(), EE = new THREE.Vector3(ESC, ESC, ESC), EJE = new THREE.Vector3(0, 1, 0);
+  if (AUT) { flota = AUT.creaFlota({ THREE, W, Malla, prisma, CEN, material, LOD: LODU }, CARRILES, { z: 0.05, gris: 0.58, alfa: [0.42, 0.42], uAlfa: opCarros }); gAut.add(flota.grupo); }
+  const EJE = new THREE.Vector3(0, 1, 0);   // (eje de giro que usan también los pulsos y otros)
   function mueveCarros(ms) {
-    const t = ms / 1000;
-    for (let i = 0; i < AUTOS.length; i++) {
-      const c = AUTOS[i][0], au = AUTOS[i][1], r = enCarril(c, au.s0 + au.vel * 1.8 * t), p = W(r[0], r[1], 0.05), a = Math.atan2(r[3], r[2]);
-      Q.setFromAxisAngle(EJE, a);
-      MM.compose(VV.set(p[0], p[1], p[2]), Q, EE);
-      carros.setMatrixAt(i, MM);
-      aPos.setXYZ(i, p[0], p[1], p[2]); aGiro.setXYZ(i, Math.cos(a), Math.sin(a), ESC);
-    }
-    carros.count = AUTOS.length; ar.instanceCount = AUTOS.length;
-    carros.instanceMatrix.needsUpdate = true; aPos.needsUpdate = true; aGiro.needsUpdate = true;
+    ultimoCarros = ms;
+    if (!flota || LODU.auto.value.x < 0.002) { if (flota) flota.grupo.visible = false; return; }   // LOD: todo fundido, nada se mueve ni se dibuja
+    flota.grupo.visible = true;
+    flota.mueve(ms, true);
   }
 
-  /* ---------- 2b. Personas en las banquetas ----------
-     Pictogramas claros (las figuras del visor, negras de contorno fino, no se
-     leen a esta escala), de un tamaño fijo en pantalla al alejarse y de tamaño
-     real al acercarse. 4 poses de caminar × 3 tipos. */
-  const FIG = (() => {
-    const T = 32, A = 64, N = 3, POSES = 4, c = document.createElement('canvas');
-    c.width = N * T; c.height = POSES * A;
-    const x = c.getContext('2d');
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    for (let f = 0; f < POSES; f++) for (let i = 0; i < N; i++) {
-      const s = Math.sin(f * Math.PI / 2), ox = i * T + 16, oy = f * A, bob = f % 2 ? 1 : 0;
-      x.fillStyle = x.strokeStyle = '#e9e7e1';
-      x.beginPath(); x.arc(ox, oy + 9 + bob, 5.2, 0, Math.PI * 2); x.fill();                    // cabeza
-      x.lineWidth = 7.5; x.beginPath(); x.moveTo(ox, oy + 19 + bob); x.lineTo(ox, oy + 35 + bob); x.stroke();   // torso
-      if (i === 1) { x.beginPath(); x.moveTo(ox - 6, oy + 44); x.lineTo(ox + 6, oy + 44); x.lineTo(ox + 3, oy + 28); x.lineTo(ox - 3, oy + 28); x.fill(); }   // falda
-      x.lineWidth = 4.2;
-      x.beginPath(); x.moveTo(ox, oy + 36 + bob); x.lineTo(ox + 9 * s, oy + 60); x.moveTo(ox, oy + 36 + bob); x.lineTo(ox - 9 * s, oy + 60); x.stroke();   // piernas
-      x.lineWidth = 3.4;
-      x.beginPath(); x.moveTo(ox, oy + 21 + bob); x.lineTo(ox - 7 * s, oy + 34); x.moveTo(ox, oy + 21 + bob); x.lineTo(ox + 7 * s, oy + 34); x.stroke();   // brazos
-      if (i === 2) { x.fillRect(ox + 3, oy + 26, 7, 9); }   // con bolsa
-    }
-    const tex = new THREE.CanvasTexture(c);
-    return { tex, N, POSES, alto: 1.72, ancho: 0.86, camina: [0, 1, 2] };
-  })();
-  const PX_PERSONA = 15, PESC = 1, PERS = [];
-  // alto en pantalla (px) de una persona: PX_PERSONA de lejos (algo menos si está muy lejos), el real de cerca
+  /* ---------- 2b. Personas ----------
+     (2026-11-30) Las mismas figuras 3D del visor (atlampa-personas.js: cabeza, torso, brazos y piernas articulados, relleno clay y
+     aristas finas), a escala real: se hacen chicas al alejarse y se funden por distancia (G.lodK('personas')), así que a escala colonia
+     no se ven (sin tamaño fijo en pantalla). Su recorrido y su caminata van en el shader. */
+  const PA = api.personas, PX_PERSONA = 15, PERS = [];
+  // alto en pantalla (px) de los tiradores de los rótulos (lo que mediría una persona de PX_PERSONA px; las personas ya no lo usan)
   function pxPersona() {
     const mpp = 2 * api.camaraEstado().h / Math.max(1, trabajo.clientHeight);
-    return { mpp, px: Math.max(Math.max(7, Math.min(PX_PERSONA, PX_PERSONA * Math.sqrt(0.9 / mpp))), FIG.alto / mpp) };
+    return { mpp, px: Math.max(Math.max(7, Math.min(PX_PERSONA, PX_PERSONA * Math.sqrt(0.9 / mpp))), 1.72 / mpp) };
   }
   let semP = 91;
   const azarP = () => { semP = (semP * 16807) % 2147483647; return (semP - 1) / 2147483646; };
-  H.calles.forEach(c => {
-    if (c.c === 'via') return;
-    fuera(pares(c.p), S).forEach(t => {
-      if (!dentro(t[Math.floor(t.length / 2)], LIM)) return;
-      const acc = [0];
-      for (let j = 1; j < t.length; j++) acc.push(acc[j - 1] + Math.hypot(t[j][0] - t[j - 1][0], t[j][1] - t[j - 1][1]));
-      const L = acc[acc.length - 1];
-      if (L < 30) return;
-      const off = c.c === 'mayor' ? 9 : 5.5, n = Math.max(1, Math.round(L / 60));
-      [-1, 1].forEach(lado => { for (let k = 0; k < n; k++) PERS.push({ p: t, acc, L, lado: lado * off * (0.85 + 0.3 * azarP()), s0: azarP() * L * 2,
-        vel: (1.1 + 0.5 * azarP()) * 2.2 * (azarP() < 0.5 ? 1 : -1), tile: FIG.camina[Math.floor(azarP() * FIG.camina.length)], esc: PESC * (0.9 + 0.2 * azarP()) }); });
+  const distEqH = () => PA.mod.distEq(api.camaraEstado().h), lodP = d => G.lodK('personas', d);
+  // defs: [{ p: [[u, v]…] o [[u, v, z]…], z, n, vel, lado: () => m, perfil }] → una flota (una ruta por def, n personas en ella)
+  function flotaHist(defs, padre, ro) {
+    if (!PA) return null;
+    const rutas = [], personas = [];
+    defs.forEach(d => {
+      const pts = d.p.map(q => { const w = W(q[0], q[1], q[2] != null ? q[2] : d.z); return [w[0], w[1], w[2], 1]; }), L = PA.mod.largo(pts);
+      rutas.push({ pts });
+      for (let k = 0; k < d.n; k++) { const q = PA.mod.persona(azarP, rutas.length - 1, L, d.perfil || 'paseo', d.lado ? d.lado() : 0); q.vel *= d.vel || 1; personas.push(q); }
     });
-  });
-  const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
-  const PM = api.mallaAtlas(Math.max(1, PERS.length), api.matAtlas(FIG.tex, FIG.N, FIG.POSES, DC_));
-  PERS.forEach((q, i) => { PM.aEsc.setXY(i, FIG.ancho * q.esc, FIG.alto * q.esc); PM.aTile.setX(i, q.tile); });
-  PM.malla.geometry.instanceCount = PERS.length;
-  gPer.add(PM.malla);
-  const derecha = new THREE.Vector3();
-  const caminan = ms => mueveGente(PERS, PM, ms);
-  function mueveGente(PERS, PM, ms) {
-    const t = ms / 1000;
-    derecha.setFromMatrixColumn(api.camara().matrixWorld, 0);
-    // tamaño: PX_PERSONA en pantalla de lejos, el real de cerca
-    const { mpp, px } = pxPersona(), k = Math.max(1, px * mpp / FIG.alto);
-    if (Math.abs(k - (PM.k || 0)) > 0.01) {
-      PM.k = k;
-      for (let i = 0; i < PERS.length; i++) PM.aEsc.setXY(i, FIG.ancho * PERS[i].esc * k, FIG.alto * PERS[i].esc * k);
-      PM.aEsc.needsUpdate = true;
-    }
-    for (let i = 0; i < PERS.length; i++) {
-      const q = PERS[i], s = q.s0 + q.vel * t, L = q.L, tt = ((s % (2 * L)) + 2 * L) % (2 * L), d = tt <= L ? tt : 2 * L - tt, va = tt <= L ? 1 : -1;
-      let j = 1; while (j < q.acc.length - 1 && q.acc[j] < d) j++;
-      const a = q.p[j - 1], b = q.p[j], f = (d - q.acc[j - 1]) / ((q.acc[j] - q.acc[j - 1]) || 1);
-      const du = (b[0] - a[0]) * va, dv = (b[1] - a[1]) * va, n = Math.hypot(du, dv) || 1;
-      const u = a[0] + (b[0] - a[0]) * f - dv / n * q.lado * va, v = a[1] + (b[1] - a[1]) * f + du / n * q.lado * va;
-      const w = W(u + du / n, v + dv / n, 0), o = W(u, v, q.z != null ? q.z : PM.z != null ? PM.z : 0.25);   // q.z o PM.z: a qué altura caminan
-      PM.aPos.setXYZ(i, o[0], o[1], o[2]);
-      PM.aVolt.setX(i, (w[0] - o[0]) * derecha.x + (w[2] - o[2]) * derecha.z >= 0 ? 1 : -1);
-      PM.aPose.setX(i, Math.floor(Math.abs(s) / (0.35 * q.esc * k)) % 4);
-    }
-    PM.aPos.needsUpdate = true; PM.aVolt.needsUpdate = true; PM.aPose.needsUpdate = true;
+    return PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 });
   }
+  const mueveFlota = (F, ms, op, vert, lod) => { if (F) F.actualiza(quieto.matches ? 0 : ms, distEqH(), op == null ? 1 : op, vert, lod || lodP); };
+  const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
+  let FP = null;
+  if (PA) {
+    const defs = [];
+    H.calles.forEach(c => {
+      if (c.c === 'via') return;
+      fuera(pares(c.p), S).forEach(t => {
+        if (!dentro(t[Math.floor(t.length / 2)], LIM)) return;
+        let L = 0; for (let j = 1; j < t.length; j++) L += Math.hypot(t[j][0] - t[j - 1][0], t[j][1] - t[j - 1][1]);
+        if (L < 30) return;
+        const off = c.c === 'mayor' ? 9 : 5.5, n = Math.max(1, Math.round(L / 60));
+        [-1, 1].forEach(lado => defs.push({ p: t, z: 0.25, n, lado: () => lado * off * (0.85 + 0.3 * azarP()), vel: 1.2 }));
+      });
+    });
+    FP = flotaHist(defs, gPer);
+  }
+  const caminan = ms => mueveFlota(FP, ms, 1, false);
 
   /* ---------- 3. Marcas ---------- */
   const matAm = op => new THREE.MeshBasicMaterial({ color: AMARILLO, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide });
@@ -670,7 +625,7 @@ export async function crea(api) {
     const mCi = new THREE.LineDashedMaterial({ color: VERDE, dashSize: 34, gapSize: 20, transparent: true, opacity: 0.9 });
     const ci = new THREE.Line(new THREE.BufferGeometry().setFromPoints(circ), mCi); ci.computeLineDistances(); ci.renderOrder = 6; g.add(ci);
     piezas.push({ obj: ci, mats: [[mCi, 0.9]], retraso: 500 });
-    rotulos.push({ u: C[0], v: C[1] + d.radio, z: 1, texto: d.textoRadio || '1.5 km', tipo: 'calle', retraso: 800 });
+    rotulos.push({ u: C[0], v: C[1] + d.radio, texto: d.textoRadio || '1.5 km', tipo: 'calle', arco: { c: C, radio: d.radio }, retraso: 800 });   // el texto va sobre el perímetro, por fuera, del color de la línea
     (d.parques || []).forEach((x, i) => {
       const v = H.verdes.find(y => y.n === x.nombre); if (!v) return;
       const c = centro(pares(v.p));
@@ -819,14 +774,8 @@ export async function crea(api) {
     abre(0);
     piezas.push({ obj: toldo, mats: [[toldo.material, 1]] }, { obj: mostr, mats: [[mostr.material, 0.95]] });
     // la gente del mercado: el mismo pictograma, caminando despacio por el pasillo
-    const GENTE = [];
     const nG = Math.round(L / (d.gentePor || 5));
-    for (let k = 0; k < nG; k++) GENTE.push({ p: pts, acc, L, lado: (azarP() - 0.5) * 4.4, s0: azarP() * L * 2, vel: (0.5 + 0.6 * azarP()) * 2 * (azarP() < 0.5 ? 1 : -1),
-      tile: FIG.camina[Math.floor(azarP() * FIG.camina.length)], esc: 0.9 + 0.2 * azarP() });
-    const matG = api.matAtlas(FIG.tex, FIG.N, FIG.POSES, DC_), GM = api.mallaAtlas(Math.max(1, GENTE.length), matG);
-    GENTE.forEach((x, i) => { GM.aEsc.setXY(i, FIG.ancho * x.esc, FIG.alto * x.esc); GM.aTile.setX(i, x.tile); });
-    GM.malla.geometry.instanceCount = GENTE.length; GM.malla.renderOrder = 8; g.add(GM.malla);
-    const opG = matG.uniforms.uOpacidad;
+    const FM = flotaHist([{ p: pts, z: 0.25, n: nG, vel: 0.8, lado: () => (azarP() - 0.5) * 4.4, perfil: 'comprador' }], g, 8), opG = { value: 0 };
     let listoAbre = false;
     (d.rotulos || []).forEach((x, i) => rotulos.push(Object.assign({ tipo: 'marca mercado', retraso: 1200 + i * 300 }, x)));
     MARCA.mercado = { g, piezas, rotulos,
@@ -835,7 +784,7 @@ export async function crea(api) {
         if (!listoAbre) listoAbre = abre(performance.now());
         const t = t0 == null ? 0 : Math.max(0, performance.now() - t0);
         opG.value = Math.max(0, Math.min(1, (t - DUR * 0.4) / 900)) * k;
-        if (opG.value > 0 && !quieto.matches) mueveGente(GENTE, GM, ms);
+        if (FM) { if (opG.value > 0) mueveFlota(FM, ms, opG.value, false); else FM.grupo.visible = false; }
       } };
   }
 
@@ -979,18 +928,9 @@ export async function crea(api) {
     U.uDibO.value.copy(caja.min); U.uDibV.value.copy(w.multiplyScalar(1 / Math.max(1, w.dot(t))));
     const arma = a => { U.uDib.value.x = Math.min(1, a / 0.7); U.uDib.value.y = Math.max(0, Math.min(1, (a - 0.32) / 0.68)); };
     // la gente sobre el aro: tres carriles, en los dos sentidos
-    const GENTE = [], circ = r => { const c = []; for (let i = 0; i <= 180; i++) { const th = i / 180 * Math.PI * 2; c.push([A.u + r * Math.cos(th), A.v + r * Math.sin(th)]); } return c; };
-    [A.ri + 1.4, (A.ri + A.re) / 2, A.re - 1.4].forEach(r => {
-      const pts = circ(r), acc = [0];
-      for (let j = 1; j < pts.length; j++) acc.push(acc[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-      const L = acc[acc.length - 1];
-      for (let k = 0; k < 14; k++) GENTE.push({ p: pts, acc, L, lado: (azarP() - 0.5) * 1.2, s0: azarP() * L * 2, vel: (0.9 + 0.5 * azarP()) * 1.4 * (azarP() < 0.5 ? 1 : -1),
-        tile: FIG.camina[Math.floor(azarP() * FIG.camina.length)], esc: 0.9 + 0.2 * azarP() });
-    });
-    const matG = api.matAtlas(FIG.tex, FIG.N, FIG.POSES, DC_), GM = api.mallaAtlas(GENTE.length, matG);
-    GENTE.forEach((x, i) => { GM.aEsc.setXY(i, FIG.ancho * x.esc, FIG.alto * x.esc); GM.aTile.setX(i, x.tile); });
-    GM.malla.geometry.instanceCount = GENTE.length; GM.malla.renderOrder = 8; GM.z = A.z + 0.02; g.add(GM.malla);
-    const opG = matG.uniforms.uOpacidad; opG.value = 0;
+    const defsA = [], circ = r => { const c = []; for (let i = 0; i <= 180; i++) { const th = i / 180 * Math.PI * 2; c.push([A.u + r * Math.cos(th), A.v + r * Math.sin(th)]); } return c; };
+    [A.ri + 1.4, (A.ri + A.re) / 2, A.re - 1.4].forEach(r => defsA.push({ p: circ(r), z: A.z + 0.02, n: 14, vel: 1, lado: () => (azarP() - 0.5) * 1.2, perfil: 'paseo' }));
+    const FA = flotaHist(defsA, g, 8), opG = { value: 0 };
     Object.assign(CALCULADOS, { aroLargo: Math.round(Math.PI * (A.ri + A.re) / 10) * 10, aroAncho: (A.re - A.ri).toFixed(2), aroAlto: A.z.toFixed(2) });
     MARCA.aroReal = { g, piezas: [], rotulos: [], dur: 5200, durSale: 1200,
       aplica(k) {
@@ -999,9 +939,9 @@ export async function crea(api) {
         real.visible = k > 0.3;
         arma(tramo(k, 0.3, 0.86));
         opG.value = tramo(k, 0.84, 1);
-        GM.malla.visible = opG.value > 0;
+        if (FA && opG.value <= 0) FA.grupo.visible = false;
       },
-      latido(ms, k) { if (opG.value > 0 && !quieto.matches) mueveGente(GENTE, GM, ms); }
+      latido(ms, k) { if (FA && opG.value > 0) mueveFlota(FA, ms, opG.value, false); }
     };
   }
   function ponAro(c, retraso) {
@@ -1562,19 +1502,134 @@ export async function crea(api) {
       col = mix(col, col * 0.42, max(raya(g.x), raya(g.y)) * uRej);
       gl_FragColor = vec4(col, uOp);
     }`;
+  /* Los elevadores, de dos tipos (atlampa-historia-vivienda.js, herramientas/prepara-vivienda-historia.py, bloque PROPUESTA):
+     A, del estacionamiento a la planta baja y al piso del aro (+10.03), sin llegar a los departamentos: color del aro;
+     B, siempre al departamento (planta baja y cada nivel de vivienda): color de la vivienda. Cada caja trae un disco
+     delgado en cada nivel donde para (y sólo ahí). Los datos de A se anotan también en E.elevadores (id, tipo, paradas) y
+     los de B quedan en E.elevadoresB. */
+  function datosElevadores() {
+    const E = window.ATLAMPA_ESTACIONAMIENTO, D = window.ATLAMPA_HISTORIA_VIVIENDA, L = (D && D.elevadores) || [];
+    const A = L.filter(x => x.tipo === 'A'), B = L.filter(x => x.tipo === 'B');
+    if (E && E.elevadores) A.forEach(a => { const el = E.elevadores[a.i]; if (el) { el.id = a.id; el.tipo = 'A'; el.paradas = a.paradas; } });
+    if (E) E.elevadoresB = B.map(b => Object.assign({}, b));
+    return { A, B };
+  }
+  function armaElevadores(lista, o) {   // o: { e (entrepiso), desde (z más baja que se dibuja), c: canal }
+    const D = window.ATLAMPA_HISTORIA_VIVIENDA, CABINA = 2.8, g = new THREE.Group(); g.name = 'elevadores';
+    const zDe = p => {
+      if (p[0] === 'S') return -(+p.slice(1)) * o.e;
+      if (p === 'PB') return 0.2;
+      if (p === 'ARO') return 10.03;
+      const n = +p.slice(1), L = D.losas.find(l => l.n === n); return L ? L.z[1] : 10.64 + 3.3 * n;
+    };
+    const disco = (c, r) => Array.from({ length: 20 }, (_, i) => [c[0] + Math.cos(i / 20 * 2 * Math.PI) * r, c[1] + Math.sin(i / 20 * 2 * Math.PI) * r]);
+    let zMin = Infinity, zMax = -Infinity;
+    [['A', '#f2c14e', '#fbe2a0'], ['B', '#ff5cb0', '#ffc0e0']].forEach(([tipo, cara, linea]) => {
+      const sub = lista.filter(el => el.tipo === tipo); if (!sub.length) return;
+      const m = new Malla(), l = new Lineas();
+      sub.forEach(el => {
+        const pol = pares(el.pol), cu = pol.reduce((s, q) => s + q[0], 0) / 4, cv = pol.reduce((s, q) => s + q[1], 0) / 4;
+        const zs = el.paradas.map(zDe).filter(z => z >= o.desde - 1e-6);
+        const z0 = Math.min(...zs), z1 = Math.max(...zs) + CABINA;
+        zMin = Math.min(zMin, z0); zMax = Math.max(zMax, z1);
+        prisma(m, pol, z0, z1);
+        pol.forEach(q => l.seg(W(q[0], q[1], z0), W(q[0], q[1], z1)));
+        [z0, z1].forEach(z => l.poli(pol.map(q => W(q[0], q[1], z)), true));
+        zs.forEach(z => { const d = disco([cu, cv], 2.1); prisma(m, d, z - 0.07, z + 0.07); l.poli(d.map(q => W(q[0], q[1], z + 0.075)), true); });
+      });
+      const gt = new THREE.Group(); pon(gt, m, 'est', null, false, l);
+      const c = conCanal(gt, o.c); pinta(c, cara, linea, 0.75, 1);
+      c.traverse(x => { const mt = x.material; if (mt && mt.uniforms && mt.uniforms.uOpacidad) { mt.uniforms.uOpacidad.value = 0.7; mt.transparent = true; mt.depthWrite = false; } });
+      g.add(c);
+    });
+    o.c.uDib.value.z = 0; o.c.uDibO.value.set(0, zMin, 0); o.c.uDibV.value.set(0, 1 / Math.max(1, zMax - zMin), 0);
+    return g;
+  }
+  /* El corte longitudinal de una volumetría (a lo largo de su eje, por la mitad de su ancho): la mitad que queda del lado
+     «lado» (+1 o -1 de la normal del corte), con su tapa (los lazos del corte, triangulados) y sus curvas de nivel
+     recortadas. Todo en uvz (el espacio de los datos); devuelve la geometría ya en el mundo y las líneas. */
+  function mitadTorre(uvz, F, segs, ang, lado, W, Lineas) {
+    const px = -Math.sin(ang), py = Math.cos(ang), ex = Math.cos(ang), ey = Math.sin(ang), n = uvz.length / 3;
+    const sv = new Float32Array(n); let s0 = Infinity, s1 = -Infinity;
+    for (let i = 0; i < n; i++) { sv[i] = uvz[3 * i] * px + uvz[3 * i + 1] * py; s0 = Math.min(s0, sv[i]); s1 = Math.max(s1, sv[i]); }
+    const sm = (s0 + s1) / 2, sd = i => lado * (sv[i] - sm), dentro = i => sd(i) >= 0;
+    const pos = Array.from(uvz), nuevos = new Map(), idx = [], sale = new Map();
+    const cruce = (i, j) => {
+      const a = Math.min(i, j), b = Math.max(i, j), k = a + '_' + b; let r = nuevos.get(k); if (r != null) return r;
+      const da = sd(a), db = sd(b), q = da / (da - db); r = pos.length / 3;
+      for (let c = 0; c < 3; c++) pos.push(uvz[3 * a + c] + (uvz[3 * b + c] - uvz[3 * a + c]) * q);
+      nuevos.set(k, r); return r;
+    };
+    for (let t = 0; t < F.length; t += 3) {
+      const poli = []; let xo = -1, xi = -1;
+      for (let e = 0; e < 3; e++) {
+        const a = F[t + e], b = F[t + (e + 1) % 3];
+        if (dentro(a)) poli.push(a);
+        if (dentro(a) !== dentro(b)) { const c = cruce(a, b); poli.push(c); if (dentro(a)) xo = c; else xi = c; }
+      }
+      for (let j = 1; j + 1 < poli.length; j++) idx.push(poli[0], poli[j], poli[j + 1]);
+      if (xo >= 0 && xi >= 0 && xo !== xi) sale.set(xo, xi);
+    }
+    // los lazos del corte (cada uno en el plano a × z) y su tapa
+    const A = i => pos[3 * i] * ex + pos[3 * i + 1] * ey, Z = i => pos[3 * i + 2], lazos = [], vistos = new Set();
+    sale.forEach((_, ini) => {
+      if (vistos.has(ini)) return;
+      const l = []; let c = ini;
+      while (c != null && !vistos.has(c)) { vistos.add(c); l.push(c); c = sale.get(c); }
+      if (c === ini && l.length >= 3) lazos.push(l);
+    });
+    const area = l => { let s = 0; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; s += A(a) * Z(b) - A(b) * Z(a); } return s / 2; };
+    const sg = lazos.length ? Math.sign(area(lazos.reduce((m, l) => Math.abs(area(l)) > Math.abs(area(m)) ? l : m))) : 1;
+    const v2 = l => l.map(i => new THREE.Vector2(A(i), Z(i)));
+    const dentroDe = (q, l) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = [A(l[i]), Z(l[i])], b = [A(l[j]), Z(l[j])]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    const fuera = lazos.filter(l => Math.sign(area(l)) === sg), huecos = lazos.filter(l => Math.sign(area(l)) !== sg);
+    const capaPos = [], capaIdx = [], nx = -lado * px, ny = -lado * py;   // la normal de la tapa: hacia el otro lado
+    fuera.forEach(o => {
+      const hs = huecos.filter(h => dentroDe([A(h[0]), Z(h[0])], o)), todos = o.concat(...hs);
+      THREE.ShapeUtils.triangulateShape(v2(o), hs.map(v2)).forEach(tr => {
+        const q = tr.map(k => todos[k]), b = capaPos.length / 3;
+        q.forEach(i => capaPos.push(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]));
+        const u = [0, 1, 2].map(c => pos[3 * q[1] + c] - pos[3 * q[0] + c]), w = [0, 1, 2].map(c => pos[3 * q[2] + c] - pos[3 * q[0] + c]);
+        const nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2]];   // (u, v) de la normal
+        capaIdx.push(...((nn[0] * nx + nn[1] * ny) >= 0 ? [b, b + 1, b + 2] : [b, b + 2, b + 1]));
+      });
+    });
+    // al mundo: los lados con normales suaves y la tapa con la suya
+    const np = pos.length / 3, wp = new Float32Array(pos.length);
+    for (let i = 0; i < np; i++) wp.set(W(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]), 3 * i);
+    const g1 = new THREE.BufferGeometry(); g1.setAttribute('position', new THREE.BufferAttribute(wp, 3)); g1.setIndex(idx); g1.computeVertexNormals();
+    const nc = capaPos.length / 3, P = new Float32Array((np + nc) * 3), N = new Float32Array((np + nc) * 3), nw = W(nx, ny, 0), n0 = W(0, 0, 0);
+    P.set(wp); N.set(g1.attributes.normal.array);
+    for (let i = 0; i < nc; i++) { P.set(W(capaPos[3 * i], capaPos[3 * i + 1], capaPos[3 * i + 2]), 3 * (np + i)); N.set([nw[0] - n0[0], nw[1] - n0[1], nw[2] - n0[2]], 3 * (np + i)); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    geo.setIndex(idx.concat(capaIdx.map(i => i + np)));
+    // las curvas de nivel recortadas al lado, y el contorno de la tapa
+    const lin = new Lineas(), P3 = i => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+    segs.forEach(([a, b]) => {
+      const sa = lado * (a[0] * px + a[1] * py - sm), sb = lado * (b[0] * px + b[1] * py - sm);
+      if (sa < 0 && sb < 0) return;
+      let p = a, q = b; const cr = (u, v, su, sv2) => { const k = su / (su - sv2); return [u[0] + (v[0] - u[0]) * k, u[1] + (v[1] - u[1]) * k, u[2] + (v[2] - u[2]) * k]; };
+      if (sa < 0) p = cr(a, b, sa, sb); else if (sb < 0) q = cr(a, b, sa, sb);
+      lin.seg(W(...p), W(...q));
+    });
+    lazos.forEach(l => { for (let i = 0; i < l.length; i++) lin.seg(W(...P3(l[i])), W(...P3(l[(i + 1) % l.length]))); });
+    let cu = 0, cv = 0; for (let i = 0; i < n; i++) { cu += uvz[3 * i]; cv += uvz[3 * i + 1]; } cu /= n; cv /= n;
+    const d0 = sm - (cu * px + cv * py);
+    return { geo, lin, ancho: (s1 - s0) / 2, dir: [px, py], plano: { px, py, sm, c: [cu, cv], p: [cu + d0 * px, cv + d0 * py] } };
+  }
   function armaVivienda() {
     const D = window.ATLAMPA_HISTORIA_VIVIENDA; if (!D) return;
     const gV = new THREE.Group(); gV.name = 'vivienda'; gH.add(gV); FOCO.vivienda = [gV];
     const ZB = D.modulos.z0, PASO = D.modulos.paso;
     // un canal que entra de abajo hacia arriba y sale de abajo hacia arriba (lo de abajo se va primero)
-    const dosBarridos = (U, obj) => {
+    const dosBarridos = (U, obj, ent) => {   // ent: [O, V] de la entrada, si no es de abajo hacia arriba
       barridoSube(U, obj); const sube = [U.uDibO.value.clone(), U.uDibV.value.clone()];
       const B = canalNuevo(); barridoBaja(B, U); const baja = [B.uDibO.value.clone(), B.uDibV.value.clone()];
-      return entra => { const [o, v] = entra ? sube : baja; U.uDib.value.z = 0; U.uDibO.value.copy(o); U.uDibV.value.copy(v); };
+      return entra => { const [o, v] = entra ? (ent || sube) : baja; U.uDib.value.z = 0; U.uDibO.value.copy(o); U.uDibV.value.copy(v); };
     };
 
     // 1 · las volumetrías orgánicas, con sus curvas de nivel (una por nivel de la vivienda)
-    const g1 = marcaEn(gV, 'viviendaVolumen'), UO = canalNuevo(), orgs = new THREE.Group();
+    const g1 = marcaEn(gV, 'viviendaVolumen'), UO = canalNuevo(), orgs = new THREE.Group(), cortadas = new THREE.Group(); cortadas.visible = false;
     const torres = D.torres.map(T => {
       const o = T.o, n = T.v.length / 3, pos = new Float32Array(T.v.length), uvz = new Float32Array(T.v.length);
       for (let i = 0; i < n; i++) {
@@ -1583,21 +1638,32 @@ export async function crea(api) {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(T.f); geo.computeVertexNormals();
-      const lin = new Lineas(), F = T.f;
+      const lin = new Lineas(), F = T.f, segs = [];
       let zMax = -Infinity; for (let i = 2; i < uvz.length; i += 3) zMax = Math.max(zMax, uvz[i]);
       for (let c = ZB + PASO; c < zMax; c += PASO) for (let t = 0; t < F.length; t += 3) {
         const q = [];
         for (let j = 0; j < 3; j++) {
           const a = 3 * F[t + j], b = 3 * F[t + (j + 1) % 3], za = uvz[a + 2], zb = uvz[b + 2];
-          if ((za - c) * (zb - c) < 0) { const s = (c - za) / (zb - za); q.push(W(uvz[a] + (uvz[b] - uvz[a]) * s, uvz[a + 1] + (uvz[b + 1] - uvz[a + 1]) * s, c)); }
+          if ((za - c) * (zb - c) < 0) { const s = (c - za) / (zb - za); q.push([uvz[a] + (uvz[b] - uvz[a]) * s, uvz[a + 1] + (uvz[b + 1] - uvz[a + 1]) * s, c]); }
         }
-        if (q.length === 2) lin.seg(q[0], q[1]);
+        if (q.length === 2) { lin.seg(W(...q[0]), W(...q[1])); segs.push(q); }
       }
       const g = new THREE.Group(); g.name = 'vivienda-organica'; pon(g, geo, 'modulo', null, false, lin);
       orgs.add(conCanal(g, UO));
-      return { T, geo };
+      // el corte longitudinal: las dos mitades, cada una en su grupo (que se mueve a lo ancho)
+      const mitades = [1, -1].map(lado => {
+        const m = mitadTorre(uvz, T.f, segs, T.marco.ang, lado, W, Lineas), gm = new THREE.Group(); gm.name = 'vivienda-mitad';
+        pon(gm, m.geo, 'modulo', null, false, m.lin);
+        // cada mitad se borra desde el corte hacia afuera con su propio canal (lo cercano al plano se va primero)
+        const UH = canalNuevo(), pl = m.plano, Lh = m.ancho * 2.6;
+        UH.uDib.value.z = 0; UH.uDibO.value.copy(V3(pl.p[0], pl.p[1], 0)); UH.uDibV.value.set(lado * pl.px / Lh, 0, -lado * pl.py / Lh);
+        const B = canalNuevo(); barridoBaja(B, UH); UH.uDibO.value.copy(B.uDibO.value); UH.uDibV.value.copy(B.uDibV.value);
+        const gr = new THREE.Group(); gr.add(conCanal(gm, UH)); cortadas.add(gr);
+        return { gr, lado, ancho: m.ancho, dir: m.dir, U: UH, plano: pl };
+      });
+      return { T, geo, mitades, plano: mitades[0].plano };
     });
-    g1.add(orgs);
+    g1.add(orgs, cortadas);
     const barreO = dosBarridos(UO, orgs);
 
     // 2 · el sol del 21 de diciembre y las horas de sol de cada cuadro
@@ -1659,11 +1725,30 @@ export async function crea(api) {
       lista.forEach(([u, v, n]) => { const z0 = ZB + n * PASO; prisma(m, huella(u, v), z0 + E, z0 + Md.alto - E); });
       const o = new THREE.Group(); o.name = 'vivienda-modulos'; pon(o, m, 'modulo', null, 25); return o;
     };
-    const g3 = marcaEn(gV, 'viviendaModulos'), UQ = canalNuevo(), UX = canalNuevo();
-    const gQueda = conCanal(cajas(Md.quedan), UQ), gQuita = conCanal(cajas(Md.quitan), UX);
+    const g3 = marcaEn(gV, 'viviendaModulos');
+    // los módulos salen del corte: cada uno cae en la mitad (y la torre) más cercana y entra por su distancia al plano,
+    // de adentro hacia afuera, siguiendo a las mitades que se separan; salen como antes (los que quedan, de abajo hacia
+    // arriba al llegar el edificio; los que se quitan, de arriba hacia abajo)
+    const dePlano = lista => {
+      const g = new Map();
+      lista.forEach(f => {
+        let ti = 0, dm = Infinity; torres.forEach(({ plano: pl }, i) => { const d = Math.hypot(f[0] - pl.c[0], f[1] - pl.c[1]); if (d < dm) { dm = d; ti = i; } });
+        const pl = torres[ti].plano, s = f[0] * pl.px + f[1] * pl.py - pl.sm, lado = s >= 0 ? 1 : -1, k = ti * 2 + (lado > 0 ? 0 : 1);
+        if (!g.has(k)) g.set(k, { ti, lado, l: [], ext: 0 }); const r = g.get(k); r.l.push(f); r.ext = Math.max(r.ext, Math.abs(s));
+      });
+      return [...g.values()].map(r => {
+        const pl = torres[r.ti].plano, L = r.ext + Md.a, U = canalNuevo(), obj = conCanal(cajas(r.l), U);
+        const ent = [V3(pl.p[0], pl.p[1], 0), new THREE.Vector3(r.lado * pl.px / L, 0, -r.lado * pl.py / L)];
+        return { U, obj, ent };
+      });
+    };
+    const sQ = dePlano(Md.quedan), sX = dePlano(Md.quitan), gQueda = new THREE.Group(), gQuita = new THREE.Group();
+    sQ.forEach(s => gQueda.add(s.obj)); sX.forEach(s => gQuita.add(s.obj));
     g3.add(gQueda, gQuita);
-    const barreQ = dosBarridos(UQ, gQueda);
-    barridoSube(UX, gQueda);   // (entran junto con los que quedan; se quitan de arriba hacia abajo)
+    sQ.forEach(s => { s.barre = dosBarridos(s.U, gQueda, s.ent); });
+    sX.forEach(s => { s.sube = (barridoSube(s.U, gQueda), [s.U.uDibO.value.clone(), s.U.uDibV.value.clone()]); });
+    const entraX = ent => sX.forEach(s => { const [o, v] = ent ? s.ent : s.sube; s.U.uDib.value.z = 0; s.U.uDibO.value.copy(o); s.U.uDibV.value.copy(v); });
+    const canalQ = (f, a, b) => sQ.forEach(s => { s.U.uDib.value.x = a; s.U.uDib.value.y = b; });
     const tq = tintes(gQuita), rojoC = new THREE.Color(ROJO);
     let pulso = 1;
 
@@ -1690,7 +1775,10 @@ export async function crea(api) {
     const pasillos = conCanal(losas('pasillo'), UP);
     const nucleos = filtraTri(copiaRevit(/^revit-vivienda-walls-/, UN), (u, v) => enNucleo(u, v));
     tapas.visible = vidrio.visible = nucleos.visible = true;
-    g4.add(edif, tapas, vidrio, pasillos, nucleos);
+    // los elevadores (sólo de planta baja hacia arriba): A al aro, B a los departamentos
+    const ED = datosElevadores(), UEl = canalNuevo(), EST_E = (window.ATLAMPA_ESTACIONAMIENTO && window.ATLAMPA_ESTACIONAMIENTO.entrepiso) || 3.5;
+    const elevs = armaElevadores(ED.A.concat(ED.B), { e: EST_E, desde: 0, c: UEl }); elevs.visible = false;
+    g4.add(edif, tapas, vidrio, pasillos, nucleos, elevs);
     barridoSube(UE, edif); barridoSube(UG, vidrio); barridoSube(UP, pasillos); barridoSube(UN, nucleos);
     const CV = V3(C0[0], C0[1], 0);
 
@@ -1698,24 +1786,33 @@ export async function crea(api) {
     function viviendaEn() {
       const k1 = marcaK.viviendaVolumen || 0, k2 = marcaK.viviendaSol || 0, k3 = marcaK.viviendaModulos || 0, k4 = marcaK.viviendaEdificio || 0;
       // la volumetría: se dibuja (1) y se borra cuando los módulos ya la envuelven (3), lo de abajo primero
-      const fuera = tramo(k3, 0.3, 0.46);
-      barreO(fuera <= 0); armaCanal(UO, fuera > 0 ? 1 - fuera : tramo(k1, 0, 1)); orgs.visible = k1 > 0.001 && fuera < 1;
+      const kC = marcaK.viviendaCorte || 0, fuera = tramo(k3, 0.3, 0.46);
+      barreO(fuera <= 0); armaCanal(UO, fuera > 0 ? 1 - fuera : tramo(k1, 0, 1));
+      // el corte: la volumetría se parte a lo largo (el diagrama de horas se va primero), las mitades se separan con su tapa
+      // y, ya con los módulos, se van un poco más lejos y se borran con la volumetría
+      orgs.visible = k1 > 0.001 && fuera < 1 && kC <= 0.001; const sale = tramo(k3, 0.12, 0.5); cortadas.visible = kC > 0.001 && sale < 1;
+      torres.forEach(({ mitades }) => mitades.forEach(m => armaCanal(m.U, 1 - sale)));
+      const sep = SEP * (suave(tramo(kC, 0.2, 0.85)) + 0.4 * suave(tramo(k3, 0.1, 0.46)));
+      torres.forEach(({ mitades }) => mitades.forEach(m => m.gr.position.set(m.lado * m.dir[0] * m.ancho * sep, 0, -m.lado * m.dir[1] * m.ancho * sep)));
       // el diagrama de horas: entra en azul claro con su cuadrícula y se llena mientras el sol avanza; se va con los módulos
-      uOp.value = tramo(k2, 0, 0.12) * (1 - tramo(k3, 0.26, 0.4)); uRej.value = tramo(k2, 0.05, 0.16);
+      uOp.value = tramo(k2, 0, 0.12) * (1 - tramo(kC, 0, 0.2)) * (1 - tramo(k3, 0.26, 0.4)); uRej.value = tramo(k2, 0.05, 0.16);
       horas.visible = uOp.value > 0.002;
       horasHasta(tramo(k2, 0.2, 0.86));
       // los módulos: entran todos alrededor de la volumetría (primero sus líneas, que dejan verla; luego sus caras, de
       // abajo hacia arriba); los que no convenían se ponen rojos y se quitan (de arriba hacia abajo); los que quedan
       // dejan paso al edificio (4), lo de abajo primero
       const lq = tramo(k3, 0, 0.26), cq = tramo(k3, 0.2, 0.46);
-      barreQ(k4 <= 0.001);
-      if (k4 > 0.001) armaCanal(UQ, 1 - tramo(k4, 0.04, 0.3)); else { UQ.uDib.value.x = lq; UQ.uDib.value.y = cq; }
+      sQ.forEach(s => s.barre(k4 <= 0.001));
+      if (k4 > 0.001) sQ.forEach(s => armaCanal(s.U, 1 - tramo(k4, 0.04, 0.3))); else canalQ(null, lq, cq);
       gQueda.visible = lq > 0 && k4 < 0.3;
-      if (k3 < 0.6) { UX.uDib.value.x = lq; UX.uDib.value.y = cq; } else armaCanal(UX, 1 - tramo(k3, 0.6, 0.92));
+      if (k3 < 0.6) { entraX(true); sX.forEach(s => { s.U.uDib.value.x = lq; s.U.uDib.value.y = cq; }); } else { entraX(false); sX.forEach(s => armaCanal(s.U, 1 - tramo(k3, 0.6, 0.92))); }
       gQuita.visible = lq > 0 && k3 < 0.92;
       const r = suave(tramo(k3, 0.48, 0.58)) * (k3 > 0.48 && k3 < 0.6 ? pulso : 1);
       tq.forEach(t => { t.c.copy(t.base).lerp(rojoC, r); if (t.g != null) t.m.uniforms.uGris.value = t.g + (0.42 - t.g) * r; });
     }
+    // SUPUESTO: cada mitad se aparta SEP × su semiancho (1.05: queda un hueco del ancho de la volumetría, donde entran los módulos)
+    const SEP = 1.05, gCorte = marcaEn(gV, 'viviendaCorte');
+    MARCA.viviendaCorte = { g: gCorte, piezas: [], rotulos: [], dur: 7000, durSale: 1400, aplica: viviendaEn, latido() {} };
     MARCA.viviendaVolumen = { g: g1, piezas: [], rotulos: [], dur: 6500, durSale: 1400, aplica: viviendaEn, latido() {} };
     let solK = 0;
     MARCA.viviendaSol = { g: g2, piezas: [], rotulos: [], dur: 16000, durSale: 1600,
@@ -1743,6 +1840,7 @@ export async function crea(api) {
         const v = tramo(k, 0.54, 0.68); vidrio.visible = v > 0; armaCanal(UG, v);
         const p = tramo(k, 0.62, 0.8); pasillos.visible = p > 0; armaCanal(UP, p);
         const n = tramo(k, 0.72, 0.92); nucleos.visible = n > 0; armaCanal(UN, n);
+        const q = tramo(k, 0.8, 0.98); elevs.visible = q > 0; armaCanal(UEl, q);
       },
       latido() {}
     };
@@ -1871,7 +1969,7 @@ export async function crea(api) {
     // 3 · la vegetación: cada especie en su franja, con su forma, y sus flores
     const g3 = marcaEn(gP, 'paisajeVegetacion'), UV = canalNuevo(), UT = canalNuevo();
     radial(UV, CP, 0, 100); radial(UT, CP, 0, 100);
-    const geoDomo = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+    const geoDomo = api.veg ? api.veg.ESPECIES.arbusto : new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);   // (la masa suave del visor)
     const hojas = (n, alto, ancho, abre) => {   // n hojas que salen del centro (alto, ancho y apertura relativos a 1)
       const p = [];
       for (let i = 0; i < n; i++) {
@@ -1938,18 +2036,16 @@ export async function crea(api) {
         lq.frustumCulled = false; g3.add(lq); V.quiote = mq;
       }
     });
-    // los árboles: de croquis (los del visor), uno por especie, que se tiñen con su flor
-    const ARB = window.Atlampa3D && window.Atlampa3D.ARBOLES_TEX, TILE = { 'E-046': 0, 'E-047': 1, 'E-052': 2 }, arboles = {};
-    if (ARB) Object.keys(TILE).forEach(id => {
+    // los árboles: 3D por especie (los del visor, atlampa-3d-veg.js), uno por especie, que se tiñen con su flor
+    const VG = api.veg, TIPO = { 'E-046': 'tepozan', 'E-047': 'capulin', 'E-052': 'tejocote' }, arboles = {};
+    if (VG) Object.keys(TIPO).forEach(id => {
       const L = P.arboles.filter(a => a.id === id); if (!L.length) return;
-      const mat = api.matAtlas(ARB.tex, ARB.N, 1, UT), b = api.mallaAtlas(L.length, mat);
-      L.forEach((t, i) => {
-        const p = W(t.c[0], t.c[1], ZQ), H = ESP[id].alto * (0.9 + 0.2 * azarV());
-        b.aPos.setXYZ(i, p[0], p[1], p[2]); b.aEsc.setXY(i, ARB.ancho * H, ARB.alto * H); b.aTile.setX(i, TILE[id]); b.aVolt.setX(i, i % 2 ? 1 : -1);
-      });
-      ['aPos', 'aEsc', 'aTile', 'aVolt'].forEach(k => { b[k].needsUpdate = true; });
-      mat.uniforms.uTinta.value.set(ESP[id].follaje || '#a8e063');   // (como en el visor: el croquis con el trazo de su verde)
-      b.malla.renderOrder = 7; g3.add(b.malla); arboles[id] = { mat, base: mat.uniforms.uTinta.value.clone() };
+      const mat = VG.matVeg(UT, { propio: true });   // (el color lo llevan la especie y el año, no el estilo del visor)
+      VG.aplica([mat], { clay: false, fondo: '#000000', brillo: 1, color: true });
+      mat.uniforms.uTinta.value.set(ESP[id].follaje || '#a8e063'); mat.uniforms.uGris.value = 0.22;
+      const ms = VG.poblar(g3, L.map(t => ({ e: TIPO[id], p: W(t.c[0], t.c[1], ZQ), h: ESP[id].alto * (0.9 + 0.2 * azarV()) })), mat);
+      ms.forEach(m => { m.renderOrder = 7; });
+      arboles[id] = { mat, base: mat.uniforms.uTinta.value.clone() };
     });
 
     // 4 · el año: el aroma de las aromáticas en flor (puntitos de su color que suben despacio sobre su franja, muy
@@ -2101,7 +2197,8 @@ export async function crea(api) {
   /* ---------- 3k. Etapa 2: el estacionamiento ----------
      Una slide (Diego, 2026-11-28): el suelo del predio se abre (se borra desde el centro) y queda sólo el
      estacionamiento; lo demás, en el foco, muy tenue. Los cuatro sótanos (losas, contorno y cajones), en gris; las
-     entradas y las helicoidales, en ámbar; los elevadores que bajan hasta el último sótano, en cian. Luego los flujos:
+     entradas y las helicoidales, en ámbar; los elevadores en dos tipos: los del estacionamiento al aro, en el color del aro, y los de los departamentos, en el de la
+     vivienda (con un disco en cada nivel donde paran). Luego los flujos:
      los coches entran por la calle, bajan por un carril de la helicoidal y suben por el otro; las personas van de los
      cajones a los elevadores y suben al conjunto. Datos: atlampa-estacionamiento.js (los del visor). */
   function armaEstacionamiento() {
@@ -2173,20 +2270,10 @@ export async function crea(api) {
     const gR = new THREE.Group(); pon(gR, mr, 'rampa', null, false, lr);
     const ram = conCanal(gR, UR); pinta(ram, AMBAR, '#ffd88a', 0.8, 1);
     g.add(ram);
-    // los elevadores: del último sótano a lo más alto, con cada nivel
+    // los elevadores, de dos tipos: A (estacionamiento → PB y piso del aro) y B (siempre al departamento), con sus paradas
     const tope = (window.ATLAMPA_REVIT && window.ATLAMPA_REVIT.viviendaMaxZ) || 46.9;
-    const UL = canalNuevo(); UL.uDib.value.z = 0; UL.uDibO.value.set(0, FONDO, 0); UL.uDibV.value.set(0, 1 / (tope - FONDO), 0);
-    const me = new Malla(), le = new Lineas(), niveles = [];
-    for (let k = N; k >= 1; k--) niveles.push(-k * e);
-    niveles.push(0.2); for (let k = 0; k < 12; k++) niveles.push(10.6431 + k * 3.3);
-    (E.elevadores || []).forEach(el => {
-      const pol = pares(el.pol); prisma(me, pol, FONDO, tope);
-      niveles.filter(z => z < tope).forEach(z => le.poli(pol.map(q => W(q[0], q[1], z)), true));
-      pol.forEach(q => le.seg(W(q[0], q[1], FONDO), W(q[0], q[1], tope)));
-    });
-    const gL = new THREE.Group(); pon(gL, me, 'est', null, false, le);
-    const elev = conCanal(gL, UL); pinta(elev, CIAN, '#bff1ff', 0.75, 1);
-    elev.traverse(x => { const m = x.material; if (m && m.uniforms && m.uniforms.uOpacidad) { m.uniforms.uOpacidad.value = 0.5; m.transparent = true; m.depthWrite = false; } });
+    const ED = datosElevadores(), UL = canalNuevo();
+    const elev = armaElevadores(ED.A.concat(ED.B), { e, desde: FONDO - 1, c: UL });
     g.add(elev);
     // los flujos: puntos que recorren caminos 3D
     function flujo(caminos, o) {
@@ -2219,19 +2306,26 @@ export async function crea(api) {
       coches.push(R.entra.map(q => V3(q[0], q[1], Z_F)).concat(baja, sube, R.sale.map(q => V3(q[0], q[1], Z_F))));
     });
     const fC = flujo(coches, { color: '#fff0c4', px: 7, cada: 11, vel: 6.5, semilla: 5 });   // (claros: se leen sobre el ámbar)
-    // las personas: de los cajones de cada sótano al elevador más cercano, y arriba hasta el conjunto
-    const gente = [];
-    (E.elevadores || []).forEach(el => {
-      const pol = pares(el.pol), cu = pol.reduce((s, q) => s + q[0], 0) / 4, cv = pol.reduce((s, q) => s + q[1], 0) / 4;
-      const b = E.bloques.find(x => x.nombre === el.bloque) || E.bloques[0], pl = pares(b.planta);
-      const bu = pl.reduce((s, q) => s + q[0], 0) / pl.length, bv = pl.reduce((s, q) => s + q[1], 0) / pl.length, d = Math.hypot(bu - cu, bv - cv) || 1;
-      for (let k = 1; k <= N; k++) {
-        const z = -k * e + Z_F, du = (bu - cu) / d * 16, dv = (bv - cv) / d * 16;
-        gente.push([V3(cu + du, cv + dv, z), V3(cu, cv, z), V3(cu, cv, 0.2 + Z_F), V3(cu, cv, tope - 2)]);
-      }
-    });
-    const fP = flujo(gente, { color: '#e6fbff', px: 5.5, cada: 7, vel: 2.4, semilla: 9 });
-    g.add(fC.obj, fP.obj);
+    // las personas (3D, atlampa-personas.js): del cajón de cada sótano al elevador, y arriba hasta la planta baja; dentro del
+    // elevador sólo se ven si el elevador se está mostrando (se funden al entrar y reaparecen al salir). Datos: E.elevadores
+    // (el agente de vivienda los está reclasificando: este bloque es el único enlace; cambiar aquí cuáles elevadores usan las personas).
+    const Z_ARO_E = 10.03, elevadoresPeatonales = () => (E.elevadores || []).filter(el => !el.tipo || el.tipo === 'A');   // sólo los tipo A (los B: E.elevadoresB) suben hasta el aro (+10.03)
+    let FE = null, opE = 0;
+    if (PA) {
+      const rutasE = [], persE = [];
+      elevadoresPeatonales().forEach(el => {
+        const pol = pares(el.pol), cu = pol.reduce((s, q) => s + q[0], 0) / 4, cv = pol.reduce((s, q) => s + q[1], 0) / 4;
+        const b = E.bloques.find(x => x.nombre === el.bloque) || E.bloques[0], pl = pares(b.planta);
+        const bu = pl.reduce((s, q) => s + q[0], 0) / pl.length, bv = pl.reduce((s, q) => s + q[1], 0) / pl.length, d = Math.hypot(bu - cu, bv - cv) || 1;
+        const ux = (bu - cu) / d, uy = (bv - cv) / d, mk = (u, v, z, a) => { const w = W(u, v, z); return [w[0], w[1], w[2], a]; };
+        for (let k = 1; k <= N; k++) {
+          const z = -k * e + 0.1, pts = [mk(cu + ux * 16, cv + uy * 16, z, 1), mk(cu + ux * 2.4, cv + uy * 2.4, z, 1), mk(cu, cv, z, 0), mk(cu, cv, 0.25, 0), mk(cu, cv, Z_ARO_E, 0)], L = PA.mod.largo(pts);
+          rutasE.push({ pts });
+          for (let q = 0; q < 2; q++) { const p = PA.mod.persona(azarP, rutasE.length - 1, L, 'residente', 0); p.vel = Math.abs(p.vel) * (q ? -1 : 1); persE.push(p); }
+        }
+      });
+      FE = PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 });
+    }
     MARCA.estacionamiento = { g, piezas: [], rotulos: [], dur: 15000, durSale: 1600,
       aplica(k) {
         const abre = k > 0.001;
@@ -2240,9 +2334,13 @@ export async function crea(api) {
         const s = tramo(k, 0.12, 0.44); sot.visible = caj.visible = s > 0; armaCanal(US, s);
         const r = tramo(k, 0.32, 0.6); ram.visible = r > 0; armaCanal(UR, r);
         const l = tramo(k, 0.48, 0.72); elev.visible = l > 0; armaCanal(UL, l);
-        const f = tramo(k, 0.7, 0.86); fC.mat.opacity = 0.95 * f; fP.mat.opacity = 0.95 * f; fC.obj.visible = fP.obj.visible = f > 0.002;
+        const f = tramo(k, 0.7, 0.86); fC.mat.opacity = 0.95 * f; opE = f; fC.obj.visible = f > 0.002;
+        if (FE && f <= 0) FE.grupo.visible = false;
       },
-      latido(ms) { if (fC.obj.visible && !quieto.matches) { fC.mueve(ms); fP.mueve(ms); } }
+      latido(ms) {
+        if (fC.obj.visible && !quieto.matches) fC.mueve(ms);
+        if (FE && opE > 0) mueveFlota(FE, ms, opE, elev.visible, d => G.lodK('personas', d / 1.6));   // SUPUESTO: aquí se ven desde un poco más lejos (la lámina enseña la circulación vertical)
+      }
     };
   }
 
@@ -2254,29 +2352,24 @@ export async function crea(api) {
   function armaGente() {
     const P = window.ATLAMPA_HISTORIA_PAISAJE;
     const g = marcaEn(gH, 'gente'), az = G.aleatorio(41);
-    const persona = (p, vel, z) => {
-      const acc = [0]; for (let j = 1; j < p.length; j++) acc.push(acc[j - 1] + Math.hypot(p[j][0] - p[j - 1][0], p[j][1] - p[j - 1][1]));
-      return { p, acc, L: acc[acc.length - 1], lado: (az() - 0.5) * (z ? 0.5 : 1.6), s0: az() * acc[acc.length - 1] * 2, vel: vel * (0.8 + 0.4 * az()) * (az() < 0.5 ? 1 : -1),
-        tile: FIG.camina[Math.floor(az() * FIG.camina.length)], esc: PESC * (0.9 + 0.2 * az()), z };
-    };
-    const lista = [];
-    if (P) P.rutas.forEach(r => { const n = 2 + (az() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) lista.push(persona([[r[0], r[1]], [r[2], r[3]]], 1.3)); });
-    if (P && P.rutasAlto) P.rutasAlto.forEach(r => { const n = 1 + (az() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) lista.push(persona([[r[0], r[1]], [r[2], r[3]]], 1.1, r[4] + 0.02)); });
+    const defs = [];
+    if (P) P.rutas.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 1.6 }));
+    if (P && P.rutasAlto) P.rutasAlto.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: r[4] + 0.02, n: 1 + (az() < 0.5 ? 1 : 0), vel: 0.9, lado: () => (az() - 0.5) * 0.5 }));
     const GU = G.GU, esq = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]], mitad = G.PRED.map((q, i) => [(q[0] + esq[i][0]) / 2, (q[1] + esq[i][1]) / 2]);
-    for (let k = 0; k < 26; k++) lista.push(persona(mitad.concat([mitad[0]]), 1.3));
-    const malla = (lista, z) => {
-      const mat = api.matAtlas(FIG.tex, FIG.N, FIG.POSES, canalNuevo()); mat.transparent = true; mat.uniforms.uOpacidad.value = 0;
-      const PMx = api.mallaAtlas(Math.max(1, lista.length), mat);
-      lista.forEach((q, i) => { PMx.aEsc.setXY(i, FIG.ancho * q.esc, FIG.alto * q.esc); PMx.aTile.setX(i, q.tile); });
-      PMx.malla.geometry.instanceCount = lista.length; PMx.z = z; PMx.malla.renderOrder = 14;
-      g.add(PMx.malla); return { PM: PMx, mat, lista };
-    };
-    const capas = [malla(lista, 0.25)];   // (cada persona con su z; las de la plaza, a 0.25)
+    defs.push({ p: mitad.concat([mitad[0]]), z: 0.25, n: 26, vel: 1, lado: () => (az() - 0.5) * 1.6 });
+    const F1 = flotaHist(defs, g, 14);
+    // por el predio: las rutas de la retícula de navegación (accesos, puertas de las naves, núcleos), a la vista (sólo planta baja)
+    let F2 = null;
+    if (PA) {
+      const pob = PA.mod.poblacion(PA.datos, W, G.aleatorio(53), perfil => perfil !== 'lamina' && perfil !== 'paseo');
+      F2 = PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 });
+    }
+    let opGente = 0;
     MARCA.gente = { g, piezas: [], rotulos: [], dur: 2600, durSale: 900,
-      aplica(k) { capas.forEach(c => { c.mat.uniforms.uOpacidad.value = k; }); },
-      latido(ms) { if (!quieto.matches) capas.forEach(c => mueveGente(c.lista, c.PM, ms)); }
+      aplica(k) { opGente = k; if (k <= 0) { if (F1) F1.grupo.visible = false; if (F2) F2.grupo.visible = false; } },
+      latido(ms) { if (opGente > 0) { mueveFlota(F1, ms, opGente, false); mueveFlota(F2, ms, opGente, false); } }
     };
-    capas.forEach(c => mueveGente(c.lista, c.PM, 0));
+    mueveFlota(F1, 0, 0, false);
   }
 
   /* ---------- 4. HTML: tarjeta, rótulos, navegación ---------- */
@@ -2399,7 +2492,7 @@ export async function crea(api) {
     const c = new THREE.Vector3(o.c[0], o.c[1], o.c[2]);
     if (op.pos === 'centro') {
       // al centro de lo que deja libre la tarjeta, sin pasarse del ancho
-      const lado = Math.min(0.45, Math.max(0, (Math.min(360, trabajo.clientWidth - 64) + 64) / trabajo.clientWidth)), libre = o.h * ASP * 2 * (1 - lado) * 0.92;
+      const lado = o.sf ? 0 : Math.min(0.45, Math.max(0, (Math.min(360, trabajo.clientWidth - 64) + 64) / trabajo.clientWidth)), libre = o.h * ASP * 2 * (1 - lado) * 0.92;
       if (ancho > libre) { ancho = libre; alto = ancho / fondo3D.userData.asp; }
       c.addScaledVector(r, lado * o.h * ASP);
     } else c.addScaledVector(r, -o.h * ASP * 0.97 + ancho / 2).addScaledVector(up, o.h * 0.97 - alto / 2 * Math.sin(e));
@@ -2458,8 +2551,31 @@ export async function crea(api) {
   }
   // rótulos: posición en el mundo → pantalla en cada cuadro
   let ROT = [];
+  /* un texto de calle (o el del radio) como texto 3D hundido: sigue el sentido de su vía, o el arco del círculo.
+     r.via: nombre (o 'tren') de la vía en H.calles; si queda cerca del límite punteado, va por afuera de él. */
+  function ponTexto3D(r, retrasoBase) {
+    const arco = !!r.arco, hex = r.color3d || (arco ? '#' + VERDE.toString(16) : '#e4e4e4');
+    const tx = T.textura(r.texto, { color: hex, px: 56, trazo: arco ? 5 : 2, mayus: !arco, espacio: arco ? 0 : 5, peso: arco ? '500' : '' });
+    let me;
+    if (arco) {
+      const c = V3(r.arco.c[0], r.arco.c[1], 0), p = V3(r.u, r.v, 0);
+      me = T.arco(tx, { c, R: p.distanceTo(c), fi: Math.atan2(p.z - c.z, p.x - c.x), y: 0.8, px: r.px || 17, gapPx: 6, clave: r.texto }, gTex, true);
+    } else {
+      const via = viaCerca(r.via, r.u, r.v), lim = limiteCerca(r.u, r.v);
+      if (!via) return null;
+      const afuera = r.fuera != null ? r.fuera : (lim && lim.dist < 60 && via.dist < 60);   // SUPUESTO: las vías pegadas al límite van por fuera de la línea
+      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 18, sepPx: 7, clave: r.texto };
+      if (afuera) o.fuera = dirMundo(lim.p[0], lim.p[1], lim.n[0], lim.n[1]);
+      me = T.plano(tx, o, gTex, true);
+    }
+    const op = arco ? 0.95 : 0.82, o = { mesh: me, tx, op };
+    me.material.opacity = 0;
+    o.tw = anima(500, k => { me.material.opacity = op * k; }, null, (retrasoBase || 0) + (r.retraso || 0));
+    return o;
+  }
   function ponRotulos(lista, retrasoBase) {
     lista.forEach(r => {
+      if (r.arco || r.via) { const o3 = ponTexto3D(r, retrasoBase); if (o3) ROT.push(o3); return; }
       const el = document.createElement('div');
       el.className = 'hist-rotulo ' + (r.tipo || 'punto').split(' ').concat(r.lado ? [r.lado] : []).map(t => 'hist-rotulo--' + t).join(' ');
       el.style.setProperty('--tiro-fase', (-(ROT.length * 0.43) % 1.3).toFixed(2) + 's');
@@ -2468,13 +2584,23 @@ export async function crea(api) {
       el.style.transitionDelay = ((retrasoBase || 0) + (r.retraso || 0)) + 'ms';
       capaRot.appendChild(el);
       const o = { el, p: V3(r.u, r.v, r.z || 0), dueño: r.dueño };
+      if (r.texto) o.vuelta = T.htmlVuelta(el, el.querySelector('.t'), r.texto);   // clic en su esquina superior derecha: voltear
       ROT.push(o);
       requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('visible')));
     });
   }
   function quitaRotulos() {
     const viejos = ROT; ROT = [];
-    viejos.forEach(o => { o.el.style.transitionDelay = '0ms'; o.el.classList.remove('visible'); setTimeout(() => o.el.remove(), 400); });
+    viejos.forEach(o => {
+      if (o.vuelta) o.vuelta.quita();
+      if (o.mesh) {
+        tweens = tweens.filter(t => t !== o.tw);
+        const m = o.mesh, de = m.material.opacity;
+        anima(400, k => { m.material.opacity = de * (1 - k); }, () => T.quita(m));
+        return;
+      }
+      o.el.style.transitionDelay = '0ms'; o.el.classList.remove('visible'); setTimeout(() => o.el.remove(), 400);
+    });
   }
   const tmp = new THREE.Vector3();
   api.alPintar(cam => {
@@ -2484,6 +2610,7 @@ export async function crea(api) {
     const altoTiro = (pxPersona().px * 1.2 * 64 / 56).toFixed(1);
     if (altoTiro !== capaRot.dataset.tiro) { capaRot.dataset.tiro = altoTiro; capaRot.style.setProperty('--tiro-h', altoTiro + 'px'); }
     ROT.forEach(o => {
+      if (!o.el) return;
       tmp.copy(o.p).project(cam);
       const fuera = tmp.z > 1 || tmp.x < -1.2 || tmp.x > 1.2 || tmp.y < -1.2 || tmp.y > 1.2;
       o.el.style.display = fuera ? 'none' : '';
@@ -2578,7 +2705,8 @@ export async function crea(api) {
   }
 
   /* ---------- 7. Cámara de cada slide ---------- */
-  function objetivo(cs, conTarjeta) {
+  const tarjetaDe = s => SIN_FICHAS && etapaDe(GUION.indexOf(s)) === 1 ? null : s.tarjeta;   // etapa 1 sin ficha
+  function objetivo(cs, conTarjeta, sinFicha) {
     const az = cs.az === 'norte' || cs.az == null ? AZ_NORTE : cs.az, el = cs.el == null ? 60 : cs.el;
     // una vista fija (calibrada contra una captura): centro [u, v, z] y h (la mitad del alto visible, en m)
     if (cs.centro) { const p = V3(...cs.centro); return { c: [p.x, p.y, p.z], h: cs.h, az, el }; }
@@ -2597,11 +2725,11 @@ export async function crea(api) {
     const Wt = trabajo.clientWidth, gut = Math.max(16, Math.min(40, Wt * 0.03)), ancho = Math.min(360, Wt - 2 * gut);
     const ASP = Wt / Math.max(1, trabajo.clientHeight);
     // sin tarjeta, lado sólo fija el acercamiento (el mismo que con ella) y lo encuadrado queda al centro
-    const lado = conTarjeta === false ? (cs.lado || 0) : Math.min(0.45, Math.max(cs.lado || 0, (ancho + 2 * gut) / Wt));
+    const lado = sinFicha ? 0 : conTarjeta === false ? (cs.lado || 0) : Math.min(0.45, Math.max(cs.lado || 0, (ancho + 2 * gut) / Wt));
     const h = Math.max((y1 - y0) / 2, (x1 - x0) / 2 / (ASP * (1 - lado))) * (cs.aire || 1.1);
     const c = c0.add(r.clone().multiplyScalar((x0 + x1) / 2)).add(up.clone().multiplyScalar((y0 + y1) / 2));
     if (conTarjeta !== false) c.addScaledVector(r, -lado * h * ASP);   // lo encuadrado, centrado a la derecha de la tarjeta
-    return { c: [c.x, c.y, c.z], h, az, el };
+    return { c: [c.x, c.y, c.z], h, az, el, sf: !!sinFicha };
   }
 
   /* ---------- 8. Slides ---------- */
@@ -2649,7 +2777,7 @@ export async function crea(api) {
         s.fondo._diseno = disenoAro(s.fondo.texto, s.fondo.az == null || s.fondo.az === 'norte' ? AZ_NORTE : s.fondo.az);   // la palabra, a lo largo de las calles (norte arriba), aunque la cámara gire
         if (cs.encuadre === 'fondo') { const k = s.fondo._diseno.caja, m = 30; cs.encuadre = [k[0] - m, k[1] - m, k[2] + m, k[3] + m]; }
       }
-      const obj = objetivo(cs, !!s.tarjeta);
+      const obj = objetivo(cs, !!tarjetaDe(s), SIN_FICHAS && !!s.tarjeta);
       ponFondo(s.fondo, obj);
       ponAro(s.aro, 0);
       api.camaraA(obj, dur, () => {
@@ -2657,7 +2785,7 @@ export async function crea(api) {
         volando = false;
         if (avisos.fin) avisos.fin();
       });
-      if (!mismo && s.tarjeta) setTimeout(() => { if (tok === irTok && activo) muestraTarjeta(s, n); }, Math.min(900, dur * 0.45));
+      if (!mismo && tarjetaDe(s)) setTimeout(() => { if (tok === irTok && activo) muestraTarjeta(s, n); }, Math.min(900, dur * 0.45));
       // lo que entra, al llegar
       setTimeout(() => {
         if (tok !== irTok || !activo) return;
