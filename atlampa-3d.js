@@ -27,6 +27,7 @@ import * as THREE from 'three';
 const G = window.AtlampaGeo;
 // Extras (fase 2: contexto urbano, árboles de banqueta, postes, flujos,
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
+const VISTA_PRUEBA = !/[?&]vista=antes/.test(location.search);   // PRUEBA LOCAL: nueva dirección de vista (?vista=antes = la de siempre)
 const ESC_AUTO = 1;   // Gabriel (2026-11-30): autos a escala estricta también de lejos
 const VER = import.meta.url.split('?')[1] || '';
 // los módulos se piden a la vez, no uno tras otro (2026-11-30: carga más corta)
@@ -467,6 +468,7 @@ function mallaAtlas(n, mat) {
 }
 /* Vegetación 3D (atlampa-3d-veg.js): árboles por especie, arbustos y su LOD; estilo y variantes en PROPUESTA. */
 const VEGM = await import('./atlampa-3d-veg.js' + (VER ? '?' + VER : ''));
+if (VISTA_PRUEBA && !/[?&]veg=/.test(location.search)) VEGM.ponActiva('B');   // PRUEBA: copas lisas claras, como los árboles de la referencia
 const VEG = VEGM.construye({ THREE, G, DIB_GLSL, CORTE_POS, CORTE_ACT, CORTE_DIR, LUZ: new THREE.Vector3(-0.45, 0.8, 0.55).normalize() });
 // especie por lugar (reparto fijo, sin azar por carga): fresno, jacaranda, liquidámbar y trueno
 const ESCENAS_EST = new Set();   // (aplicaEstilo de cada escena viva: para cambiar de PROPUESTA en caliente)
@@ -813,6 +815,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       if (!eg) return;
       const am = arista(clave); am.userData.papel = papel; am.userData.ref = ref;
       const ar = new THREE.LineSegments(eg, am);
+      if (VISTA_PRUEBA) ar.layers.set(1);   // PRUEBA: las aristas sólo en el pase fantasma
       ar.userData.exceso = eg === c.ex;
       grupo.add(ar);
     });
@@ -1935,7 +1938,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* Revit sin líneas (2026-11-30, Gabriel: «si tienes pura superficie que se une de manera cerrada no hacen falta las
      líneas»): en Plano las caras ya tienen relleno y luz, y las líneas costaban ~5 s al abrir (1.3 millones de
      triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
-  const REVIT_SIN_LINEAS = [], CON_LINEAS = () => !sinLineas();
+  const REVIT_SIN_LINEAS = [], CON_LINEAS = () => VISTA_PRUEBA || !sinLineas();
   let reparteSub = null;   // (lo pone la sección de subusos: las líneas nuevas también se tiñen por subuso)
   function lineasRevit() {
     if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
@@ -2532,7 +2535,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       flotaP = PERSONAS_MOD.flota(pob.rutas, pob.personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
       estiloPers = () => {
         const clay = estilo === ESTILOS.clay, k = conEsquema ? TENUE_ESQ : 1;
-        if (clay) flotaP.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else flotaP.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
+        if (VISTA_PRUEBA) flotaP.estilo('#a9a9a9', '#8a8a8a', '#a9a9a9');   // prueba: medio tono; la silueta la da el contorno
+        else if (clay) flotaP.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else flotaP.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
       };
       estiloPers();
     }
@@ -3154,11 +3158,145 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     ctx.strokeStyle = '#141617'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(0, ySuelo); ctx.lineTo(w, ySuelo); ctx.stroke();
   }
+  /* ===== PRUEBA LOCAL (2026-11-30): nueva dirección de vista =====
+     Referencias de Gabriel: corte perspectivado oscuro con líneas blancas y axonometría a color. Un solo pase de
+     posproceso sobre la escena: (1) contorno, la silueta de cada elemento, blanca y fuerte; (2) quiebres interiores
+     tenues; (3) luz de rebote: oclusión suave en esquinas y luz que sube del piso a las caras; (4) nada en negro puro,
+     fondo carbón con degradado; (5) color sólo donde se construye (Modo historia con foco), lo demás casi gris.
+     Todo editable en VISTA. Apagar: VISTA.activa = false. */
+  const VISTA = { activa: VISTA_PRUEBA, sat: 0.0, linFuerte: 1, linSuave: 0.4, ao: 0.85, rebote: 0.5, bruma: 0.0009, fantasma: 0.1,
+    fondoArriba: '#040405', fondoAbajo: '#0e0e10' };   // estilo «corte nocturno»: gris, el color sólo al construir
+  const POST = VISTA.activa ? (() => {
+    const dt = new THREE.DepthTexture(1, 1); dt.type = THREE.UnsignedIntType;
+    const rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, depthTexture: dt, type: THREE.HalfFloatType });
+    const U = { tC: { value: rt.texture }, tD: { value: dt }, uRes: { value: new THREE.Vector2(1, 1) }, uProjInv: { value: new THREE.Matrix4() },
+      uVistaMundo: { value: new THREE.Matrix3() }, uCamMundo: { value: new THREE.Matrix4() }, uSat: { value: VISTA.sat }, uLinF: { value: VISTA.linFuerte }, uLinS: { value: VISTA.linSuave },
+      uAO: { value: VISTA.ao }, uTiempo: { value: 0 }, uRebote: { value: VISTA.rebote }, uBruma: { value: VISTA.bruma },
+      uFondoA: { value: new THREE.Color(VISTA.fondoArriba) }, uFondoB: { value: new THREE.Color(VISTA.fondoAbajo) } };
+    const mat = new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        // Estilo «corte nocturno» (referencia de Gabriel, 2026-11-30): gris, oscuro, claroscuro fuerte, superficies con
+        // textura de concreto, grano de película, viñeta, cielo con estrellas, filos de luz apenas en los bordes.
+        uniform sampler2D tC; uniform sampler2D tD; uniform vec2 uRes; uniform mat4 uProjInv; uniform mat3 uVistaMundo; uniform mat4 uCamMundo;
+        uniform float uSat, uLinF, uLinS, uAO, uRebote, uBruma, uTiempo; uniform vec3 uFondoA, uFondoB; varying vec2 vUv;
+        float D(vec2 uv) { return texture2D(tD, uv).x; }
+        vec3 P(vec2 uv, float d) { vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+        float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float h31(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+        float ruido(vec3 p) {   // ruido de valor 3D (para la textura pegada al mundo: no «nada» al mover la cámara)
+          vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }
+        float concreto(vec3 w) {   // manchas grandes + poro + rayones verticales
+          float m = ruido(w * 0.12) * 0.6 + ruido(w * 0.45) * 0.4;
+          float raya = smoothstep(0.85, 1.0, ruido(vec3(w.x * 2.0, w.y * 0.12, w.z * 2.0)));
+          return m - raya * 0.18;
+        }
+        vec3 cielo(vec2 uv) {
+          vec4 a = uProjInv * vec4(uv * 2.0 - 1.0, 1.0, 1.0); vec3 dir = normalize(uVistaMundo * (a.xyz / a.w));
+          float y = clamp(dir.y, -1.0, 1.0);
+          vec3 c = mix(uFondoB, uFondoA, smoothstep(-0.05, 0.7, y));   // resplandor de la ciudad abajo, oscuro arriba
+          // estrellas pegadas a la dirección (no a la pantalla): en una esfera de celdas
+          vec3 q = dir * 260.0, cel = floor(q); float h = h31(cel);
+          // CDMX: casi no se ven estrellas (Gabriel): unas pocas, tenues, sólo arriba
+          float est = step(0.9993, h) * smoothstep(0.42, 0.0, length(fract(q) - 0.5)) * (0.3 + 0.4 * h31(cel + 7.0)) * smoothstep(0.25, 0.8, y);
+          return c + vec3(est * 0.35);
+        }
+        void main() {
+          vec2 px = 1.0 / uRes; float d = D(vUv);
+          float vin = 1.0 - 0.55 * pow(length((vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0) * 0.9), 2.2);
+          float grano = (h21(vUv * uRes) - 0.5) * 0.008;
+          if (d >= 0.99999) { gl_FragColor = linearToOutputTexel(vec4(max(cielo(vUv) * vin + grano, 0.0), 1.0)); return; }
+          vec3 c = texture2D(tC, vUv).rgb, p = P(vUv, d);
+          float zc = max(0.001, length(p));
+          vec3 px1 = P(vUv + vec2(px.x, 0.0), D(vUv + vec2(px.x, 0.0))), py1 = P(vUv + vec2(0.0, px.y), D(vUv + vec2(0.0, px.y)));
+          vec3 n = normalize(cross(px1 - p, py1 - p)); if (dot(n, -p) < 0.0) n = -n;
+          float sil = 0.0, salta = 0.0;
+          for (int k = 0; k < 4; k++) {
+            vec2 o = vec2(k == 0 ? 1.0 : k == 1 ? -1.0 : 0.0, k == 2 ? 1.0 : k == 3 ? -1.0 : 0.0) * px;
+            float dn = D(vUv + o);
+            float sal = (dn >= 0.99999 || abs(length(P(vUv + o, dn)) - zc) > 0.02 * zc + 0.9) ? 1.0 : 0.0;
+            salta += sal; sil = max(sil, sal);
+          }
+          float tram = step(2.5, salta);
+          sil *= 1.0 - tram;   // el tramado de los fundidos no es borde
+          // quiebres interiores (segunda diferencia: en un plano es cero): lo que hace legibles muros, losas y vanos
+          float cre = 0.0;
+          for (int k = 0; k < 2; k++) {
+            vec2 o = (k == 0 ? vec2(px.x, 0.0) : vec2(0.0, px.y));
+            float da = D(vUv + o), db = D(vUv - o);
+            if (da >= 0.99999 || db >= 0.99999) continue;
+            cre = max(cre, smoothstep(1.0, 2.6, length(P(vUv + o, da) + P(vUv - o, db) - 2.0 * p) / (0.004 * zc + 0.06)));
+          }
+          cre *= 1.0 - tram;
+          // oclusión: esquinas y bajo los volúmenes, hondas
+          float ao = 0.0, R = 3.0, rPx = clamp(R / zc * uRes.y * 0.9, 3.0, 48.0);
+          for (int k = 0; k < 10; k++) {
+            float a = float(k) * 0.6283185 + 0.31;
+            vec2 uv = vUv + vec2(cos(a), sin(a)) * rPx * px * (0.5 + 0.5 * fract(float(k) * 0.37));
+            float ds = D(uv); if (ds >= 0.99999) continue;
+            vec3 v = P(uv, ds) - p; float L = length(v);
+            ao += max(0.0, dot(n, v / max(L, 1e-4)) - 0.1) * (1.0 - smoothstep(0.0, R, L));
+          }
+          ao = clamp(ao / 10.0 * 2.0, 0.0, 1.0);
+          vec3 nw = normalize(uVistaMundo * n), w = (uCamMundo * vec4(p, 1.0)).xyz;
+          float L = dot(c, vec3(0.299, 0.587, 0.114));
+          c = mix(vec3(L), c, uSat);
+          // claroscuro: la luz baja de arriba (lo alto y lo que ve al cielo se ilumina; abajo, penumbra)
+          float luz = 0.6 + 0.5 * smoothstep(-2.0, 34.0, w.y);
+          luz = mix(luz, 1.15, max(nw.y, 0.0) * 0.55);
+          c *= luz;
+          c = pow(clamp(c, 0.0, 1.0), vec3(1.3)) * 1.3;   // contraste: medios tonos hondos, sin hundirse
+          c *= 1.0 - uAO * ao;
+          // textura de concreto, pegada al mundo y más fuerte en lo claro
+          // textura sólo en edificios (Gabriel): muros y azoteas por encima del suelo; el piso, liso y casi negro
+          float edif = smoothstep(0.6, 2.5, w.y) * (1.0 - smoothstep(0.85, 0.98, nw.y) * (1.0 - smoothstep(3.0, 6.0, w.y)));
+          float t = concreto(w);
+          c *= mix(1.0, 0.66 + 0.7 * t, edif);
+          c *= mix(0.45, 1.0, smoothstep(0.3, 1.5, w.y) + (1.0 - smoothstep(0.7, 0.95, nw.y)));   // el piso más oscuro
+          c += uRebote * 0.035 * (0.5 - 0.5 * nw.y);       // rebote tenue del piso en lo vertical
+          c = mix(c, uFondoB, (1.0 - exp(-zc * uBruma)) * 0.7);
+          c = mix(c, vec3(0.55), cre * (1.0 - sil) * uLinS);   // interiores: línea gris suave
+          c += sil * uLinF * 0.22 * (0.4 + L);              // filo de luz en el borde, no una línea
+          c = mix(vec3(0.018), vec3(0.93), clamp(c, 0.0, 1.0)) * vin + grano;
+          gl_FragColor = linearToOutputTexel(vec4(max(c, 0.0), 1.0));
+        }` });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+    const escPost = new THREE.Scene(); escPost.add(quad);
+    const camPost = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tam = new THREE.Vector2();
+    let satAnim = null;
+    return {
+      U,
+      sat(v, dur) {
+        const v0 = U.uSat.value, t0 = performance.now(); dur = dur || 900; cancelAnimationFrame(satAnim);
+        const paso = () => { const k = Math.min(1, (performance.now() - t0) / dur); U.uSat.value = v0 + (v - v0) * k * k * (3 - 2 * k); pide(); if (k < 1) satAnim = requestAnimationFrame(paso); };
+        paso();
+      },
+      base: () => VISTA.sat,
+      pinta() {
+        renderer.getDrawingBufferSize(tam);
+        if (rt.width !== tam.x || rt.height !== tam.y) { rt.setSize(tam.x, tam.y); dt.image.width = tam.x; dt.image.height = tam.y; }
+        U.uTiempo.value = performance.now() / 1000; U.uRes.value.copy(tam); U.uProjInv.value.copy(cam.projectionMatrixInverse); U.uVistaMundo.value.setFromMatrix4(cam.matrixWorld); U.uCamMundo.value.copy(cam.matrixWorld);
+        renderer.setRenderTarget(rt); renderer.render(escena, cam);
+        // fantasma: las aristas de todo (también lo que queda detrás) muy tenues, sin prueba de profundidad: se ven las partes
+        const antes = [];
+        Object.values(ARISTAS).forEach(m => { antes.push([m, m.visible, m.depthTest, m.opacity, m.transparent, m.depthWrite]); m.visible = true; m.depthTest = false; m.depthWrite = false; m.transparent = true; m.opacity = VISTA.fantasma; });
+        const ac = renderer.autoClear, fondoEsc = escena.background;   // (un fondo de color obliga a borrar: fuera durante este pase)
+        renderer.autoClear = false; escena.background = null; cam.layers.set(1); renderer.render(escena, cam); cam.layers.set(0); renderer.autoClear = ac; escena.background = fondoEsc;
+        antes.forEach(([m, v, dtst, o, t, dw]) => { m.visible = v; m.depthTest = dtst; m.opacity = o; m.transparent = t; m.depthWrite = dw; });
+        renderer.setRenderTarget(null);
+        renderer.render(escPost, camPost);
+      }
+    };
+  })() : null;
+  if (POST) window.__VISTA = { U: POST.U, pide: () => pide() };   // PRUEBA: ajustar en vivo desde la consola
   function pinta() {
     pedido = false;
     if (muerto) return;
     if (VENT) VENT.lod(base.h);
-    renderer.render(escena, cam);
+    if (POST) POST.pinta(); else renderer.render(escena, cam);
     dibujaSeccion();
     if (ext.pinta) ext.pinta(cam);
     if (histPinta) histPinta(cam);
@@ -3768,7 +3906,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       HIST = await mod.crea({
         THREE, G, W, CEN, rect, ccw, Malla, Lineas, tapa, tapaHueco, muros, prisma, pon, ponLineas, material, linea, arista, canalPropio, copiaConCanal,
         raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, personas: PERSONAS_MOD && PERSONAS_DAT ? { mod: PERSONAS_MOD, datos: PERSONAS_DAT } : null, matAtlas, mallaAtlas, veg: VEG,
-        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto, AUTOS, LODU
+        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto, AUTOS, LODU, vista: POST
       });
     }
     return HIST;

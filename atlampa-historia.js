@@ -387,8 +387,10 @@ export async function crea(api) {
       rutas.push({ pts });
       for (let k = 0; k < d.n; k++) { const q = PA.mod.persona(azarP, rutas.length - 1, L, d.perfil || 'paseo', d.lado ? d.lado() : 0); q.vel *= d.vel || 1; personas.push(q); }
     });
-    return PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 });
+    return tonoP(PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 }));
   }
+  // PRUEBA LOCAL (nueva vista): personas a medio tono; la silueta la da el contorno del posproceso
+  function tonoP(F) { if (api.vista && F) F.estilo('#a9a9a9', '#8a8a8a', '#a9a9a9'); return F; }
   const mueveFlota = (F, ms, op, vert, lod) => { if (F) F.actualiza(quieto.matches ? 0 : ms, distEqH(), op == null ? 1 : op, vert, lod || lodP); };
   const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
   let FP = null;
@@ -2327,7 +2329,7 @@ export async function crea(api) {
           for (let q = 0; q < 2; q++) { const p = PA.mod.persona(azarP, rutasE.length - 1, L, 'residente', 0); p.vel = Math.abs(p.vel) * (q ? -1 : 1); persE.push(p); }
         }
       });
-      FE = PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 });
+      FE = tonoP(PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 }));
     }
     MARCA.estacionamiento = { g, piezas: [], rotulos: [], dur: 15000, durSale: 1600,
       aplica(k) {
@@ -2365,7 +2367,7 @@ export async function crea(api) {
     let F2 = null;
     if (PA) {
       const pob = PA.mod.poblacion(PA.datos, W, G.aleatorio(53), perfil => perfil !== 'lamina' && perfil !== 'paseo');
-      F2 = PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 });
+      F2 = tonoP(PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 }));
     }
     let opGente = 0;
     MARCA.gente = { g, piezas: [], rotulos: [], dur: 2600, durSale: 900,
@@ -2745,6 +2747,7 @@ export async function crea(api) {
     n = Math.max(0, Math.min(GUION.length - 1, n));
     const s = GUION[n], tok = ++irTok, mismo = n === idx;
     idx = n;
+    if (api.vista) api.vista.sat(s.foco ? 0.65 : api.vista.base(), 1100);   // PRUEBA: color en el proceso de construcción; lo demás casi gris
     { const gN = raizG.children.find(o => o.name === 'nombres'); if (gN) gN.visible = etapaDe(n) !== 1; }   // los nombres de las calles del predio: no a escala colonia
     [].forEach.call(capa.querySelectorAll('[data-hist-ir]'), b => b.setAttribute('aria-current', String(+b.getAttribute('data-hist-ir') === n)));
     [].forEach.call(capa.querySelectorAll('.hist-nav-lista li[data-etapa]'), li => li.classList.toggle('en-etapa', +li.getAttribute('data-etapa') === etapaDe(n)));
@@ -2861,6 +2864,7 @@ export async function crea(api) {
   function sale(av) {
     if (!activo) return;
     ++irTok; tweens = []; volando = false;
+    if (api.vista) api.vista.sat(api.vista.base(), 600);
     quitaTarjeta(); quitaRotulos(); ponFondo(null); fondo3D.visible = false; matFondo.opacity = 0; aroTw = null; aplicaAro({ op: 0, sube: 0, o: 0 });
     activo = false;
     focoK = 0; focoSuelta();

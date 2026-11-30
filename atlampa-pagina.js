@@ -1180,7 +1180,10 @@
     guarda('atlampa-tablero', { capas: capas, resalta: resAct, ocultos: ocultos });
     location.href = PAGINAS[ap];
   }
+  // PRUEBA LOCAL: #historia=N abre el Modo historia en la lámina N (para capturas)
+  var histPrueba = /historia=(\d+)/.exec(location.hash);
   function termina() {
+    if (histPrueba) { var nH = +histPrueba[1]; histPrueba = null; setTimeout(function () { previsualizaHistoria(); setTimeout(function () { if (HIST) HIST.ir(nH); }, 9000); }, 300); }
     bloquea(false);
     ocioso();
     arranca();
