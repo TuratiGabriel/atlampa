@@ -2016,6 +2016,11 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       parte(ap, 'bim-' + cat, nombres[cat] || cat, grupos)));
   }
 
+  // ventanas v7 + control solar (Rhino: forrevit 002 - ventanas v7 control solar.3dm → herramientas/prepara-ventanas.py)
+  const VENT = window.ATLAMPA_VENTANAS ? (() => { const g = pieza('vivienda-ventanas-v7', 'vivienda', 0.62);
+    const v = window.ATLAMPA_VENTANAS.monta(THREE, g, { CEN, corte: { uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR } });
+    (gBIM.vivienda ||= []).push(g); parte('vivienda', 'v7-ventanas', 'Ventanas v7', [v.ventanas]); parte('vivienda', 'v7-cs', 'Control solar', [v.controlSolar]); return v; })() : null;
+
   const detalle4 = VIVIENDA4_MOD && VIVIENDA4?.buffer ? VIVIENDA4_MOD.creaVivienda4({
     THREE, data: VIVIENDA4, CEN, pieza, geos, ponGeos, pide, ray, cam: () => cam, lienzo
   }) : null;
@@ -3099,6 +3104,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (BIM && gBIM.vivienda) gBIM.vivienda.forEach(g => {
       g.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda');
     });
+    if (VENT) { VENT.ventanas.visible = capas.ventanas !== false; VENT.controlSolar.visible = capas['control-solar'] !== false; }
     gPai.visible = gPlantas.visible = !n && capas.paisaje && !gPai.userData.oculto;
     gCol.visible = gEstr.visible = !n && capas.estructura;
     gEst.visible = !n && (ESC === 'estacionamiento' || elevacionAct) && !ocultos.has('estacionamiento');
@@ -3294,6 +3300,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   function pinta() {
     pedido = false;
     if (muerto) return;
+    if (VENT) VENT.lod(base.h);
     renderer.render(escena, cam);
     dibujaSeccion();
     if (ext.pinta) ext.pinta(cam);
