@@ -27,7 +27,7 @@ import * as THREE from 'three';
 const G = window.AtlampaGeo;
 // Extras (fase 2: contexto urbano, árboles de banqueta, postes, flujos,
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
-const ESC_AUTO = 2.4;
+const ESC_AUTO = 1;   // Gabriel (2026-11-30): autos a escala estricta también de lejos
 const VER = import.meta.url.split('?')[1] || '';
 const TEXTO_MOD = await import('./atlampa-texto.js' + (VER ? '?' + VER : '')).then(m => m, () => null);   // textos 3D hundidos (utilidad compartida)
 const AUTOS = await import('./atlampa-autos.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin autos:', e); return null; });

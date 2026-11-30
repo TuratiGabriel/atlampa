@@ -6,23 +6,59 @@
    Lo usan atlampa-3d-ctx.js y atlampa-historia.js (2026-11-30).
    ============================================================ */
 
-/* Tipos: cajas [x0, x1, y0, y1, z0, z1] en m con +x hacia adelante (el auto real: nada de escalar).
-   SUPUESTO: medidas de autos mexicanos comunes (sedán 4.5 m, hatchback 3.9, SUV 4.6, pickup 5.3 con caja baja,
-   van 5.0, microbús 7.0, camión ligero 6.8, moto 2.0); `peso` reparte la flota y `pesoPorClase` la mueve
-   hacia calles grandes (via, mayor) o chicas (media, menor). */
+/* Tipos (2026-11-30, Gabriel: «no quiero que sean cubitos»): cada auto es su silueta de costado [x, z] (m, +x hacia
+   adelante) extruida a lo ancho, con la cabina más angosta que la carrocería (de la cintura para arriba), cofre,
+   parabrisas, techo y medallón inclinados, y ruedas de 16 lados. Escala real, nada se escala.
+   SUPUESTO: medidas y perfiles de autos mexicanos comunes (sedán 4.5 m, hatchback 3.9, SUV 4.6, pickup 5.3,
+   van 5.0, microbús 7.0, camión ligero 6.8, moto 2.0); `peso` reparte la flota y `grandes`/`chicas` la mueven
+   hacia calles grandes (via, mayor) o chicas (media, menor).
+   o: { L, w (ancho), cin (z de la cintura), techo (fracción del ancho arriba de la cintura), r (radio de rueda),
+   ruedas: [x], perfil: [[x, z], …] en sentido antihorario, cajas: [[x0, x1, y0, y1, z0, z1]] extra (copete, caja) } */
 export const TIPOS = [
-  { n: 'sedan', peso: 0.24, cajas: [[-2.25, 2.25, -0.9, 0.9, 0.3, 0.95], [-1.35, 0.85, -0.78, 0.78, 0.95, 1.42]] },
-  { n: 'hatchback', peso: 0.17, cajas: [[-1.95, 1.95, -0.88, 0.88, 0.3, 1.0], [-1.7, 0.75, -0.78, 0.78, 1.0, 1.5]] },
-  { n: 'suv', peso: 0.15, cajas: [[-2.3, 2.3, -0.95, 0.95, 0.35, 1.15], [-2.0, 1.0, -0.85, 0.85, 1.15, 1.75]] },
-  { n: 'pickup', peso: 0.08, cajas: [[-2.65, 2.65, -0.95, 0.95, 0.4, 1.1], [0.0, 1.5, -0.85, 0.85, 1.1, 1.7]] },
-  { n: 'van', peso: 0.05, cajas: [[-2.5, 2.5, -0.95, 0.95, 0.35, 1.3], [-2.4, 1.2, -0.93, 0.93, 1.3, 2.05]] },
-  { n: 'taxi', peso: 0.12, cajas: [[-2.25, 2.25, -0.9, 0.9, 0.3, 0.95], [-1.35, 0.85, -0.78, 0.78, 0.95, 1.42], [-0.25, 0.25, -0.2, 0.2, 1.42, 1.56]] },
-  { n: 'microbus', peso: 0.05, grandes: 2.2, cajas: [[-3.5, 3.5, -1.0, 1.0, 0.4, 1.4], [-3.4, 2.4, -0.97, 0.97, 1.4, 2.5]] },
-  { n: 'camion', peso: 0.05, grandes: 2.2, cajas: [[-3.4, 3.4, -1.0, 1.0, 0.45, 0.9], [1.4, 3.4, -0.95, 0.95, 0.9, 2.3], [-3.4, 1.2, -1.1, 1.1, 0.9, 3.0]] },
-  { n: 'moto', peso: 0.09, chicas: 1.6, cajas: [[-1.0, 1.0, -0.2, 0.2, 0.4, 0.9], [-0.3, 0.5, -0.22, 0.22, 0.9, 1.15]] }
+  { n: 'sedan', peso: 0.24, L: 4.5, w: 1.8, cin: 0.92, techo: 0.8, r: 0.31, ruedas: [-1.35, 1.35],
+    perfil: [[-2.25, 0.3], [2.25, 0.3], [2.25, 0.62], [2.15, 0.78], [1.0, 0.92], [0.35, 1.4], [-0.85, 1.43], [-1.55, 0.98], [-2.2, 0.94], [-2.25, 0.7]] },
+  { n: 'hatchback', peso: 0.17, L: 3.9, w: 1.76, cin: 0.95, techo: 0.8, r: 0.3, ruedas: [-1.25, 1.25],
+    perfil: [[-1.95, 0.3], [1.95, 0.3], [1.95, 0.62], [1.85, 0.78], [0.95, 0.95], [0.3, 1.46], [-1.55, 1.5], [-1.92, 1.02], [-1.95, 0.7]] },
+  { n: 'suv', peso: 0.15, L: 4.6, w: 1.9, cin: 1.12, techo: 0.86, r: 0.36, ruedas: [-1.45, 1.45],
+    perfil: [[-2.3, 0.38], [2.3, 0.38], [2.3, 0.75], [2.2, 0.98], [1.15, 1.12], [0.55, 1.72], [-2.05, 1.76], [-2.28, 1.2], [-2.3, 0.8]] },
+  { n: 'pickup', peso: 0.08, L: 5.3, w: 1.9, cin: 1.12, techo: 0.84, r: 0.38, ruedas: [-1.7, 1.7],
+    perfil: [[-2.65, 0.42], [2.65, 0.42], [2.65, 0.78], [2.55, 1.0], [1.5, 1.12], [0.95, 1.7], [-0.15, 1.72], [-0.25, 1.12], [-2.6, 1.1], [-2.65, 0.85]] },
+  { n: 'van', peso: 0.05, L: 5.0, w: 1.95, cin: 1.2, techo: 0.95, r: 0.34, ruedas: [-1.6, 1.6],
+    perfil: [[-2.5, 0.38], [2.5, 0.38], [2.5, 0.8], [2.4, 1.05], [1.85, 1.2], [1.3, 2.0], [-2.45, 2.05], [-2.5, 1.4]] },
+  { n: 'taxi', peso: 0.12, L: 4.5, w: 1.8, cin: 0.92, techo: 0.8, r: 0.31, ruedas: [-1.35, 1.35],
+    perfil: [[-2.25, 0.3], [2.25, 0.3], [2.25, 0.62], [2.15, 0.78], [1.0, 0.92], [0.35, 1.4], [-0.85, 1.43], [-1.55, 0.98], [-2.2, 0.94], [-2.25, 0.7]],
+    cajas: [[-0.45, -0.1, -0.22, 0.22, 1.42, 1.56]] },
+  { n: 'microbus', peso: 0.05, grandes: 2.2, L: 7.0, w: 2.05, cin: 1.35, techo: 0.96, r: 0.45, ruedas: [-2.3, 2.4],
+    perfil: [[-3.5, 0.42], [3.5, 0.42], [3.5, 1.3], [3.3, 2.45], [-3.45, 2.55], [-3.5, 1.2]] },
+  { n: 'camion', peso: 0.05, grandes: 2.2, L: 6.8, w: 2.1, cin: 1.7, techo: 0.92, r: 0.45, ruedas: [-2.3, -1.4, 2.4],
+    perfil: [[-3.4, 0.5], [3.4, 0.5], [3.4, 1.1], [3.3, 1.7], [3.0, 2.35], [1.45, 2.4], [1.45, 1.0], [-3.4, 1.0]],
+    cajas: [[-3.4, 1.3, -1.1, 1.1, 1.0, 3.0]] },
+  { n: 'moto', peso: 0.09, chicas: 1.6, L: 2.0, w: 0.34, cin: 2, techo: 1, r: 0.3, ancRueda: 0.12, ruedas: [-0.72, 0.72],
+    perfil: [[-0.85, 0.42], [0.8, 0.42], [0.95, 0.8], [0.55, 1.0], [0.3, 0.86], [-0.4, 0.92], [-0.95, 0.76]] }
 ];
-TIPOS.forEach(t => { t.largo = Math.max(...t.cajas.map(b => b[1])) - Math.min(...t.cajas.map(b => b[0])); });
-export const ESC_LEJOS = 2.4;   // SUPUESTO: tope del realce con la distancia (1 = escala real siempre); ver `escalaAuto`
+TIPOS.forEach(t => { t.largo = t.L; });
+// arma el auto en la malla m; P(x, y, z) → punto del mundo
+function armaAuto(m, t, P, THREE, prisma, L0) {
+  const pf = t.perfil, hw = z => (z > t.cin + 1e-6 ? t.techo : 1) * t.w / 2;
+  const tris = THREE.ShapeUtils.triangulateShape(pf.map(q => new THREE.Vector2(q[0], q[1])), []);
+  const Q = (q, s) => P(q[0], s * hw(q[1]), q[1]);
+  tris.forEach(k => { const a = pf[k[0]], b = pf[k[1]], c = pf[k[2]]; m.tri(Q(a, 1), Q(b, 1), Q(c, 1)); m.tri(Q(a, -1), Q(c, -1), Q(b, -1)); });
+  for (let i = 0; i < pf.length; i++) { const a = pf[i], b = pf[(i + 1) % pf.length]; m.quad(Q(a, -1), Q(b, -1), Q(b, 1), Q(a, 1)); }
+  // ruedas: prisma de 16 lados a lo ancho, asomando bajo la carrocería
+  const N = 16, an = t.ancRueda || 0.22, yE = t.w / 2 - 0.02;
+  t.ruedas.forEach(x => [1, -1].forEach(sd => {
+    const y0 = sd * yE, y1 = sd * (yE - an), c = [], d = [];
+    for (let k = 0; k < N; k++) { const a = k / N * Math.PI * 2; c.push([x + Math.cos(a) * t.r, t.r + Math.sin(a) * t.r]); }
+    for (let k = 0; k < N; k++) {
+      const p = c[k], q = c[(k + 1) % N];
+      m.quad(P(p[0], y0, p[1]), P(q[0], y0, q[1]), P(q[0], y1, q[1]), P(p[0], y1, p[1]));
+      m.tri(P(x, y0, t.r), P(p[0], y0, p[1]), P(q[0], y0, q[1]));
+      m.tri(P(x, y1, t.r), P(q[0], y1, q[1]), P(p[0], y1, p[1]));
+    }
+  }));
+  (t.cajas || []).forEach(b => prisma(m, L0(b), b[4], b[5]));
+}
+export const ESC_LEJOS = 1;   // Gabriel (2026-11-30): escala real siempre
 
 const azar = (s, k) => { const r = Math.sin(s * 12.9898 + k * 78.233) * 43758.5453; return r - Math.floor(r); };
 function elige(r, cls) {
@@ -135,14 +171,14 @@ export function creaFlota(api, carriles, op) {
   const flotas = [];
   TIPOS.forEach((tipo, k) => {
     const lista = porTipo[k]; if (!lista.length) return;
-    const m = new Malla(); tipo.cajas.forEach(b => prisma(m, L0(b), b[4], b[5]));
+    const m = new Malla(); armaAuto(m, tipo, (x, y, z) => W(CEN[0] + x, CEN[1] + y, z), THREE, prisma, L0);
     const NA = lista.length, iA = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3);
     iA.setUsage(THREE.DynamicDrawUsage);
     const geo = m.geo(); geo.setAttribute('iAtr', iA);
     const fill = new THREE.InstancedMesh(geo, material('carro'), NA);
     fill.instanceMatrix.setUsage(THREE.DynamicDrawUsage); fill.frustumCulled = false; fill.name = 'autos-' + tipo.n; grupo.add(fill);
     const ar = new THREE.InstancedBufferGeometry();
-    ar.setAttribute('position', new THREE.EdgesGeometry(m.geo(), 25).getAttribute('position'));
+    ar.setAttribute('position', new THREE.EdgesGeometry(m.geo(), 28).getAttribute('position'));
     const aPos = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3), aGiro = new THREE.InstancedBufferAttribute(new Float32Array(NA * 2), 2);
     aPos.setUsage(THREE.DynamicDrawUsage); aGiro.setUsage(THREE.DynamicDrawUsage);
     ar.setAttribute('iPos', aPos); ar.setAttribute('iGiro', aGiro); ar.setAttribute('iAtr', iA);
