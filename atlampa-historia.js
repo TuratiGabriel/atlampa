@@ -110,7 +110,10 @@ export async function crea(api) {
   /* ---------- Textos 3D «hundidos» (atlampa-texto.js) ----------
      SIN_FICHAS: las láminas de la etapa 1 ya no llevan la ficha de texto (.hist-tarjeta); en false vuelven, y la cámara
      deja otra vez su hueco (lado). */
-  const SIN_FICHAS = true;
+  const SIN_FICHAS = false;
+  /* (2026-11-30, Gabriel: «que no salgan las fichas técnicas que estaban pero sí todo lo demás que aparecía»): el contenido
+     de la ficha (título, texto, cifras, fuente) se queda, sin el marco: ni recuadro, ni fondo, ni sombra (.hist-tarjeta--libre). */
+  const FICHA_SIN_MARCO = true;
   const T = api.texto;
   // el tramo de la vía (H.calles por nombre, o 'tren') más cercano a un punto: punto sobre él y su dirección local
   function viaCerca(via, u, v) {
@@ -2504,6 +2507,7 @@ export async function crea(api) {
     anima(1600, k => { if (tok === fondoTok) matFondo.opacity = de + (meta - de) * k; });
   }
   const capaRot = capa.querySelector('.hist-rotulos'), tarjeta = capa.querySelector('.hist-tarjeta'), cargaEl = capa.querySelector('.hist-carga');
+  if (FICHA_SIN_MARCO) tarjeta.classList.add('hist-tarjeta--libre');
   // el visor captura el puntero al arrastrar: en los botones y la tarjeta, el clic es de la presentación
   capa.addEventListener('pointerdown', ev => { if (ev.target.closest('.hist-nav, .hist-tarjeta')) ev.stopPropagation(); });
   capa.addEventListener('wheel', ev => { if (ev.target.closest('.hist-tarjeta')) ev.stopPropagation(); });
@@ -2564,11 +2568,13 @@ export async function crea(api) {
       const via = viaCerca(r.via, r.u, r.v), lim = limiteCerca(r.u, r.v);
       if (!via) return null;
       const afuera = r.fuera != null ? r.fuera : (lim && lim.dist < 60 && via.dist < 60);   // SUPUESTO: las vías pegadas al límite van por fuera de la línea
-      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 18, sepPx: 7, clave: r.texto };
+      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 13, sepPx: 7, clave: r.texto };
       if (afuera) o.fuera = dirMundo(lim.p[0], lim.p[1], lim.n[0], lim.n[1]);
       me = T.plano(tx, o, gTex, true);
+      // a escala colonia los edificios las tapaban (se perdían): siguen su calle y se inclinan con la perspectiva, pero encima
+      me.material.depthTest = false; me.renderOrder = 8;
     }
-    const op = arco ? 0.95 : 0.82, o = { mesh: me, tx, op };
+    const op = arco ? 0.95 : 0.92, o = { mesh: me, tx, op };
     me.material.opacity = 0;
     o.tw = anima(500, k => { me.material.opacity = op * k; }, null, (retrasoBase || 0) + (r.retraso || 0));
     return o;
@@ -2739,6 +2745,7 @@ export async function crea(api) {
     n = Math.max(0, Math.min(GUION.length - 1, n));
     const s = GUION[n], tok = ++irTok, mismo = n === idx;
     idx = n;
+    { const gN = raizG.children.find(o => o.name === 'nombres'); if (gN) gN.visible = etapaDe(n) !== 1; }   // los nombres de las calles del predio: no a escala colonia
     [].forEach.call(capa.querySelectorAll('[data-hist-ir]'), b => b.setAttribute('aria-current', String(+b.getAttribute('data-hist-ir') === n)));
     [].forEach.call(capa.querySelectorAll('.hist-nav-lista li[data-etapa]'), li => li.classList.toggle('en-etapa', +li.getAttribute('data-etapa') === etapaDe(n)));
     // si los nombres no caben a la izquierda de la brújula, sólo la slide actual lleva el suyo

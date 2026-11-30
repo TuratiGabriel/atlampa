@@ -29,15 +29,18 @@ const G = window.AtlampaGeo;
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
 const ESC_AUTO = 1;   // Gabriel (2026-11-30): autos a escala estricta también de lejos
 const VER = import.meta.url.split('?')[1] || '';
-const TEXTO_MOD = await import('./atlampa-texto.js' + (VER ? '?' + VER : '')).then(m => m, () => null);   // textos 3D hundidos (utilidad compartida)
-const AUTOS = await import('./atlampa-autos.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin autos:', e); return null; });
-const EXTRAS = await import('./atlampa-3d-ctx.js' + (VER ? '?' + VER : '')).then(m => m, () => null);
-const VIVIENDA4_MOD = await import('./atlampa-3d-vivienda4.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin detalle de vivienda 4:', e); return null; });
-// Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py):
-// va en todas las escenas, en lugar de los pabellones simples.
-const CULTURA_DET = await import('./atlampa-3d-cultura.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin arte y cultura detallado:', e); return null; });
-const PERSONAS_MOD = await import('./atlampa-personas.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin personas 3D:', e); return null; });
-const PERSONAS_DAT = await import('./atlampa-personas-datos.js' + (VER ? '?' + VER : '')).then(m => m.default, e => { console.warn('Sin rutas de personas:', e); return null; });
+// los módulos se piden a la vez, no uno tras otro (2026-11-30: carga más corta)
+const imp = (f, fin, aviso) => import('./' + f + (VER ? '?' + VER : '')).then(fin || (m => m), e => { if (aviso) console.warn(aviso, e); return null; });
+const [TEXTO_MOD, AUTOS, EXTRAS, VIVIENDA4_MOD, CULTURA_DET, PERSONAS_MOD, PERSONAS_DAT] = await Promise.all([
+  imp('atlampa-texto.js'),   // textos 3D hundidos (utilidad compartida)
+  imp('atlampa-autos.js', null, 'Sin autos:'),
+  imp('atlampa-3d-ctx.js'),
+  imp('atlampa-3d-vivienda4.js', null, 'Sin detalle de vivienda 4:'),
+  // Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py): va en todas las escenas, en lugar de los pabellones simples.
+  imp('atlampa-3d-cultura.js', null, 'Sin arte y cultura detallado:'),
+  imp('atlampa-personas.js', null, 'Sin personas 3D:'),
+  imp('atlampa-personas-datos.js', m => m.default, 'Sin rutas de personas:')
+]);
 const { PB, GU, GF, S, HE, CEN, PIEZAS, ANILLO, CORTE, COLUMNAS, ESPUELA, ESP_FIN, CULTURA, PLAZA_C, GIRO, MOD, EST, PAI, MEX, MEY } = G;
 // El mercado de Gabriel (Rhino, por herramientas/prepara-mercado.py): sólo en el apartado Comercio
 const MERC = window.ATLAMPA_MERCADO || null;
@@ -789,14 +792,17 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (!CACHE.has(clave)) CACHE.set(clave, fijas(arma()));
     return CACHE.get(clave);
   }
-  function ponGeos(grupo, c, papel, ap, estr) {
+  function ponGeos(grupo, c, papel, ap, estr, soloAristas) {
     const ref = !GENERAL && ap !== ESC && ap !== 'aro';   // inspeccionando: todo lo ajeno, hasta el piso (el aro no: siempre se ve)
     const clave = papel + (ref ? '-ref' : '') + (estr ? '-estr' : '');
-    const mat = material(clave); mat.userData.papel = papel; mat.userData.ref = ref; mat.userData.estr = !!estr;
-    const me = new THREE.Mesh(c.g, mat);
-    me.userData.ap = ap; me.userData.estr = !!estr;
-    grupo.add(me);
-    if (ap) picables.push(me);
+    let me = null;
+    if (!soloAristas) {
+      const mat = material(clave); mat.userData.papel = papel; mat.userData.ref = ref; mat.userData.estr = !!estr;
+      me = new THREE.Mesh(c.g, mat);
+      me.userData.ap = ap; me.userData.estr = !!estr;
+      grupo.add(me);
+      if (ap) picables.push(me);
+    }
     [c.eg, c.ex].forEach(eg => {
       if (!eg) return;
       const am = arista(clave); am.userData.papel = papel; am.userData.ref = ref;
@@ -1906,6 +1912,20 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* ===== Fachadas del coordinado Revit =====
      Las caras conservan los vértices extraídos del modelo. Sólo se aplica la
      misma traslación de sistema de coordenadas a todos los vínculos. */
+  /* Trabajo de fondo (2026-11-30, «optimiza la carga»): lo que no hace falta para el primer cuadro (las aristas de Revit,
+     repartir por subuso) se hace por pedazos de ~12 ms después de abrir. Si algo lo necesita antes (entrar a un uso),
+     fondoYa() lo termina de una vez. */
+  const FONDO = [];
+  let fondoEstilo = false;
+  function fondoYa() { while (FONDO.length) FONDO.shift()(); if (!fondoEstilo) { fondoEstilo = true; queueMicrotask(() => { fondoEstilo = false; aplicaEstilo(); pide(); }); } }
+  function fondoPedazo() {
+    if (muerto || !FONDO.length) return;
+    const hasta = performance.now() + 12;
+    while (FONDO.length && performance.now() < hasta) FONDO.shift()();
+    pide();
+    if (FONDO.length) setTimeout(fondoPedazo, 0); else aplicaEstilo();
+  }
+  setTimeout(fondoPedazo, 300);
   const gBIM = {};
   if (BIM) {
     ['vivienda', 'comercio', 'industria', 'cultura'].forEach(ap => { delete PARTES[ap]; });
@@ -1944,12 +1964,16 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
           geo.computeVertexNormals();
-          return geos(geo, papel, 35, null, true);
+          return geos(geo, papel, false, null, true);   // las aristas, en el fondo (abajo)
         });
         const g = pieza(clave, r.programa, 0.5 + r.nivel * 0.01);
         g.userData.capa = r.programa === 'vivienda' ? 'modulos' : null;
         g.userData.sector = sector;
         ponGeos(g, c, papel, r.programa);
+        if (!c.eg) FONDO.push(() => {   // (si ya estaban en la CACHE, ponGeos las puso)
+          c.eg = pareja(new THREE.EdgesGeometry(c.g, 35)); c.eg.userData.fija = true;
+          ponGeos(g, { eg: c.eg }, papel, r.programa, false, true);
+        });
         (gBIM[r.programa] ||= []).push(g);
         if (r.programa === 'vivienda') {
           (gruposPorNivel[r.nivel + (sector === 'entero' ? '' : '-' + sector)] ||= []).push(g);
@@ -2035,7 +2059,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       return Math.hypot(u - ANILLO.u, v - ANILLO.v) < ANILLO.ri ? 'com-libre' : 'com-mercado';
     }
   };
-  const subusoActivo = ap => !!SUBUSOS[ap] && (ESC === ap || (!!aisl && aisl.ap === ap));
+  // (2026-11-30) repartir los triángulos por subuso tardaba ~10 s al abrir: ahora se hace por pedazos después del
+  // primer cuadro (ver colaSub); si se entra a un uso antes de que termine, se termina en ese momento
+  const subusoActivo = ap => { const a = !!SUBUSOS[ap] && (ESC === ap || (!!aisl && aisl.ap === ap)); if (a && FONDO.length) fondoYa(); return a; };
   {
     const claveDe = (tabla, m) => Object.keys(tabla).find(k => tabla[k] === m);
     // Un triángulo grande que cruza el borde de una zona se parte en cuatro (hasta 6 veces)
@@ -2099,12 +2125,11 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       if (!g0.userData.fija) g0.dispose();
       if (g !== g0) g.dispose();
     };
-    piezas.forEach(({ g, ap }) => {
+    // en el fondo, después de las aristas de Revit (que también se reparten): se juntan los objetos y cada uno es una tarea
+    FONDO.push(() => piezas.forEach(({ g, ap }) => {
       const fn = SUBUSOS[ap]; if (!fn) return;
-      const lista = [];
-      g.traverse(o => { if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && (MATS[claveDe(MATS, o.material)] || ARISTAS[claveDe(ARISTAS, o.material)])) lista.push(o); });
-      lista.forEach(o => reparte(o, fn, g.name, ap));
-    });
+      g.traverse(o => { if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && (MATS[claveDe(MATS, o.material)] || ARISTAS[claveDe(ARISTAS, o.material)])) FONDO.push(() => { if (o.parent) reparte(o, fn, g.name, ap); }); });
+    }));
   }
   // Los cortes de piso son sólo de presentación. Conservan intactos los
   // triángulos leídos de Revit y se retiran al salir del uso aislado.

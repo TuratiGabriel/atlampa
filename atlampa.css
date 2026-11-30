@@ -598,6 +598,10 @@ body.con-datos .hud-camara{ opacity:0; pointer-events:none; }
   --datos-panel-x:0%; --datos-panel-y:50%;
 }
 .hist-tarjeta:empty{ display:none; }
+/* sin marco (2026-11-30): el contenido de la ficha sin recuadro, fondo ni sombra; un halo oscuro difuso para leerse sobre el mapa */
+.hist-tarjeta--libre{ overflow:visible; border:0; background:transparent; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; text-shadow:0 0 10px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.9); }
+.hist-tarjeta--libre::before{ content:""; position:absolute; z-index:-1; inset:-30px -60px -30px -40px; pointer-events:none;
+  background:radial-gradient(closest-side, rgba(0,0,0,.62), rgba(0,0,0,.34) 60%, rgba(0,0,0,0)); }
 .hist-tarjeta::-webkit-scrollbar{ display:none; }
 .hist-tarjeta.entrando{ animation:hud-datos-entra .9s cubic-bezier(.22,.72,.16,1) both; }
 .hist-tarjeta.saliendo{ animation:hud-datos-sale .55s cubic-bezier(.6,0,.72,.32) both; }
