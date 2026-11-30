@@ -3920,7 +3920,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
     muroEn: ev => etapaVivienda4 === 'departamento' ? detalle4.wallAt(ev) : null,
     aislaDepartamento, aislaMuro, explotaMuro, etapaDetalle: () => etapaVivienda4,
-    depura: () => ({ escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
+    depura: () => ({ info: renderer.info.render, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
     preparaContexto(listo) { if (ext.preparaContexto) ext.preparaContexto(listo); else if (listo) listo(); },
     contextoListo: () => !ext.listo || ext.listo(), separa, separaPisos, progresoPisos, aislaPiso4Sur,
     pisosVer, verPisos, subusosLeyenda, resaltaSubuso, subusoEn, subusoResaltado: () => resaltado,
