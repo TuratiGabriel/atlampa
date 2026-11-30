@@ -507,8 +507,15 @@
     return pon;
   }
 
+  /* LOD (2026-11-30): lo chico (personas, árboles, autos, postes, mobiliario, señales) se dibuja a su
+     escala real, así que al alejarse se ve más chico, y se funde entre [cerca, lejos] (m de distancia
+     cámara–objeto, o cámara–objetivo si no hay posición por pieza). Desde la vista general del predio ya
+     no hay personas ni detalle; a escala colonia (lámina «Áreas verdes») no queda nada.
+     SUPUESTO: umbrales de arranque, se calibran viendo el visor. Una sola fuente para motor e historia. */
+  var LOD = { personas: [150, 260], detalle: [180, 320], arboles: [380, 650], autos: [700, 1200] };
+  function lodK(tipo, d) { var r = LOD[tipo] || LOD.detalle; return d <= r[0] ? 1 : d >= r[1] ? 0 : 1 - (d - r[0]) / (r[1] - r[0]); }
   window.AtlampaGeo = { D: D, PB: PB, PRED: PRED, GUP: GUP, recortaConvexo: recortaConvexo, GU: GU, GF: GF, S: S, HE: HE, CEN: CEN, NAVES: NAVES, PIEZAS: PIEZAS, ANILLO: ANILLO, CORTE: CORTE, COLUMNAS: COLUMNAS, BULTO: BULTO, bulto: bulto, aroPunto: aroPunto, aroPoli: aroPoli, ponPlataforma: ponPlataforma, radioAro: radioAro,
     ESPUELA: ESPUELA, ESP_FIN: ESP_FIN, CULTURA: CULTURA, PLAZA_C: PLAZA_C, GIRO: GIRO, MOD: MOD, EST: EST, PAI: PAI, MEX: MEX, MEY: MEY, LUZ: LUZ,
     pares: pares, rect: rect, minimapa: minimapa, orilla: orilla, circulo: circulo, antihorario: antihorario, cortaU: cortaU, menosCirculo: menosCirculo,
-    dentro: dentro, enEdificio: enEdificio, plantasDe: plantasDe, arbolesPai: arbolesPai, laguna: laguna, solEn: solEn, diaDelAno: diaDelAno, aleatorio: aleatorio };
+    dentro: dentro, enEdificio: enEdificio, plantasDe: plantasDe, arbolesPai: arbolesPai, laguna: laguna, solEn: solEn, diaDelAno: diaDelAno, aleatorio: aleatorio, LOD: LOD, lodK: lodK };
 })();
