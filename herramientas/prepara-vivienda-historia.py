@@ -329,6 +329,34 @@ for p in bajos:
 nucleos = [[round(g[2], 2), round(g[3], 2), round(g[4], 2), round(g[5], 2)] for g in grupos]
 print('núcleos: %d' % len(nucleos))
 
+# ---------- los elevadores, de dos tipos (Gabriel, 2026-11-30) ----------
+# PROPUESTA — todo editable. Cada elevador lleva su `id`, su `tipo` y sus `paradas` (los niveles que sirve):
+#   tipo 'A': del estacionamiento a la planta baja y al piso del aro (+10.03), pero NO a los departamentos.
+#   tipo 'B': siempre al departamento (planta baja y cada nivel de vivienda), pero no coincide con el aro ni con el estacionamiento.
+# Niveles: 'S1'..'S4' sótanos · 'PB' planta baja · 'ARO' piso del aro (+10.03) · 'V0'..'V11' niveles de vivienda (V0 = primero).
+# Datos reales:
+#   A = los 4 elevadores del DWG de sótanos (atlampa-estacionamiento.js, prepara-estacionamiento.py), en el mismo orden (`i`).
+#   B = los 7 «Elevadores (volumen)» B1…B7 de ponerestructura_LRFD_v2.3dm (capa Cubos de circulacion; B8 no tiene), en
+#       coordenadas del visor (el 3dm = el visor − (498, 392.1); se comprobó con las 4 esquinas del predio). Son cubos de 2.89 m.
+# SUPUESTO: las paradas altas de cada B llegan al nivel de vivienda más alto de los módulos que quedan a menos de 12 m
+#   (el 3dm de la estructura es anterior al Revit: sus cubos quedan 5-10 m de los núcleos del Revit; por revisar).
+EST = lee_js('atlampa-estacionamiento.js', 'ATLAMPA_ESTACIONAMIENTO')
+ELEV_A = [{'i': i, 'id': 'A%d' % (i + 1), 'tipo': 'A', 'bloque': e['bloque'], 'pol': e['pol'],
+           'paradas': ['S%d' % k for k in range(EST['sotanos'], 0, -1)] + ['PB', 'ARO']} for i, e in enumerate(EST['elevadores'])]
+OFF_3DM = (498.0, 392.1)
+ELEV_B_3DM = {'B1': (22.805, 66.52), 'B2': (14.805, 74.52), 'B3': (36.305, 32.52), 'B4': (24.305, 55.02),
+              'B5': (-6.87, -15.2), 'B6': (-13.87, -9.7), 'B7': (6.63, -42.2)}   # centros (x, y) del 3dm
+LADO_B = 2.89
+ELEV_B = []
+for nom, (cx, cy) in ELEV_B_3DM.items():
+    cu, cv = cx + OFF_3DM[0], cy + OFF_3DM[1]
+    cerca = [n for u, v, n in quedan if math.hypot(u - cu, v - cv) < 12]
+    h = LADO_B / 2
+    ELEV_B.append({'id': nom, 'tipo': 'B', 'bloque': nom, 'pol': [round(x, 2) for q in [(-h, -h), (h, -h), (h, h), (-h, h)] for x in (cu + q[0], cv + q[1])],
+                   'paradas': ['PB'] + ['V%d' % n for n in range(0, (max(cerca) if cerca else 0) + 1)]})
+elevadores = ELEV_A + ELEV_B
+print('elevadores: %d A, %d B' % (len(ELEV_A), len(ELEV_B)))
+
 r2 = lambda t: [round(t[0], 2), round(t[1], 2), t[2]]
 datos = {
     'nota': 'Generado por herramientas/prepara-vivienda-historia.py: no editar a mano.',
@@ -338,6 +366,7 @@ datos = {
                 'quedan': [r2(f) for f in quedan], 'quitan': [r2(f) for f in quitan]},
     'losas': losas,
     'nucleos': nucleos,
+    'elevadores': elevadores,
 }
 with open(SALIDA, 'w', encoding='utf-8') as f:
     f.write('/* Vivienda del Modo historia (etapa 2). Generado por herramientas/prepara-vivienda-historia.py: no editar a mano.\n'
