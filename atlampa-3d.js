@@ -28,6 +28,7 @@ const G = window.AtlampaGeo;
 // Extras (fase 2: contexto urbano, árboles de banqueta, postes, flujos,
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
 const VER = import.meta.url.split('?')[1] || '';
+const TEXTO_MOD = await import('./atlampa-texto.js' + (VER ? '?' + VER : '')).then(m => m, () => null);   // textos 3D hundidos (utilidad compartida)
 const EXTRAS = await import('./atlampa-3d-ctx.js' + (VER ? '?' + VER : '')).then(m => m, () => null);
 const VIVIENDA4_MOD = await import('./atlampa-3d-vivienda4.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin detalle de vivienda 4:', e); return null; });
 // Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py):
@@ -3838,6 +3839,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   function destruye() {
     muerto = true;
     if (ext.destruye) ext.destruye();
+    if (texto) texto.destruye();
     // (las geometrías de la CACHE se quedan para la próxima escena; el lienzo y el renderer, también)
     escena.traverse(o => {
       if (o.geometry && !o.geometry.userData.fija) o.geometry.dispose();
@@ -3870,13 +3872,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      contexto). Devuelve, si quiere:
        capa(nombre, si)  · vista(x) (0 sitio → 1 contexto) · fluye(ms)
        preparaContexto(listo) · listo() · pinta(cam) (rótulos HTML) · destruye() */
+  const texto = TEXTO_MOD ? TEXTO_MOD.creaTexto({ THREE, trabajo, pide }) : null;
   const ext = EXTRAS && EXTRAS.crea ? EXTRAS.crea({
     THREE, G, W, rect, circ, ccw, Malla, Lineas, tapa, muros, prisma, pieza, pon, ponLineas, material, arista, linea,
     escena, raizG, capaRot, trabajo, capas, pide, aplicaEstilo, ESTILOS, PROGRAMA, GENERAL, ESC,
     matAtlas, mallaAtlas, ARBOLES_TEX, matArbol, dib: DIB.ctx,
     // pinta un cuadro ya (para que la tarjeta de video suba lo recién armado antes de usarlo)
     calienta: () => { if (!muerto) renderer.render(escena, cam); },
-    camara: () => cam, X: () => X
+    camara: () => cam, X: () => X, texto
   }) || {} : {};
 
   /* ----- Modo historia (atlampa-historia.js): se carga al entrar -----
@@ -3908,7 +3911,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       HIST = await mod.crea({
         THREE, G, W, CEN, rect, ccw, Malla, Lineas, tapa, tapaHueco, muros, prisma, pon, ponLineas, material, linea, arista, canalPropio, copiaConCanal,
         raizG, escena, trabajo, pide, aplicaEstilo, ESTILOS, dib: DIB.ctx, FIG, matAtlas, mallaAtlas,
-        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }
+        camara: () => cam, camaraEstado, camaraA, alPintar: f => { histPinta = f; }, texto
       });
     }
     return HIST;

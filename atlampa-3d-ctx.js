@@ -292,66 +292,13 @@ export function crea(api) {
      Se orienta al pintar (onBeforeRender) para leerse siempre de izquierda a
      derecha; los del contexto, además, a un tamaño fijo en pantalla. */
   const gNom = new THREE.Group(); gNom.name = 'nombres'; raizG.add(gNom);
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const FAM = () => css('--font-display') || 'sans-serif';
-  const PLANO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const texturas = [];
-  function textura(t, color) {
-    const cv = document.createElement('canvas'), tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const r = { cv, tex, t, color, asp: 1 };
-    dibuja(r); texturas.push(r);
-    return r;
-  }
-  function dibuja(r) {
-    const x = r.cv.getContext('2d'), f = '56px ' + FAM();
-    x.font = f;
-    const w = Math.ceil(x.measureText(r.t).width) + 24;
-    r.cv.width = Math.max(4, w); r.cv.height = 84;
-    x.font = f; x.fillStyle = x.strokeStyle = css(r.color) || '#9a9a9a'; x.textBaseline = 'middle'; x.textAlign = 'center';
-    x.lineWidth = 3; x.lineJoin = 'round';   // un poco más grueso: chico, se sigue leyendo
-    x.strokeText(r.t, r.cv.width / 2, 44); x.fillText(r.t, r.cv.width / 2, 44);
-    r.asp = r.cv.width / r.cv.height;
-    r.tex.dispose(); r.tex.needsUpdate = true;
-  }
-  // con la fuente propia: redibuja cuando cargue
-  if (document.fonts && document.fonts.load) document.fonts.load('56px ' + FAM()).then(() => { texturas.forEach(dibuja); pide(); }, () => {});
-  function materialTexto(tx) {
-    return new THREE.MeshBasicMaterial({ map: tx.tex, alphaTest: 0.12, alphaToCoverage: true, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  }
-  const pv0 = new THREE.Vector3(), pv1 = new THREE.Vector3(), dd = new THREE.Vector3(), pr = new THREE.Vector3();
+  const T = api.texto;   // atlampa-texto.js: textura, orientación (gira sobre el eje de la calle e inclina hacia la cámara), voltear
+  const textura = (t, color) => T.textura(t, { color });
+  const dibuja = r => T.dibuja(r);
   /* nombre: o = { p (ancla), d (dirección de la calle, unitaria, en el piso),
      h (alto en m) y/o px (alto mínimo en pantalla), punta (va después de una
      punta, sobre el eje, hacia afuera del tramo: d apunta hacia adentro) } */
-  function nombre(tx, o) {
-    const me = new THREE.Mesh(PLANO, materialTexto(tx));
-    me.frustumCulled = false; me.matrixAutoUpdate = false; me.userData = o; o.tx = tx;
-    me.onBeforeRender = (r, sc, cam) => orienta(me, cam);
-    gNom.add(me);
-    return me;
-  }
-  function orienta(me, cam) {
-    const o = me.userData, h = trabajo.clientHeight || 1;
-    let hm = o.h || 0;
-    if (o.px) {   // metros por pixel en el ancla; tendido, se acorta con la altura de la cámara
-      const dist = cam.position.distanceTo(o.p);
-      const mpp = cam.isPerspectiveCamera ? 2 * dist * Math.tan(cam.fov / 2 * Math.PI / 180) / h : (cam.top - cam.bottom) / cam.zoom / h;
-      cam.getWorldDirection(pr);
-      hm = Math.max(hm, o.px * mpp / Math.max(0.45, Math.abs(pr.y)));   // con h: el alto real, pero nunca menos de px
-    }
-    const w = hm * o.tx.asp;
-    // que se lea de izquierda a derecha en pantalla
-    pv0.copy(o.p).project(cam); pv1.copy(o.p).add(o.d).project(cam);
-    dd.copy(o.d); if (pv1.x < pv0.x) dd.negate();
-    me.position.copy(o.p);
-    if (o.punta) me.position.addScaledVector(o.d, -(w / 2 + hm * 0.8));   // justo después de la punta, siguiendo la calle
-    me.rotation.set(0, Math.atan2(-dd.z, dd.x), 0);
-    me.scale.set(w, 1, hm);
-    me.updateMatrix(); me.matrixWorld.multiplyMatrices(me.parent.matrixWorld, me.matrix);
-    me.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, me.matrixWorld);
-    me.normalMatrix.getNormalMatrix(me.modelViewMatrix);
-  }
+  const nombre = (tx, o) => T.plano(tx, o, gNom);
   // las cuatro calles del predio, al centro de su arroyo
   const um = (PB.u0 + PB.u1) / 2;
   const gSitioNom = [['Calle del Fresno', cf, 440, 0, 1], ['Calle Sabino', cs, 440, 0, 1], ['Calle Clavel', um - 25, cc, 1, 0], ['Av. Profra. Eulalia Guzmán', um, ce, 1, 0]].map(c =>
@@ -465,7 +412,7 @@ export function crea(api) {
   function destruye() {
     vivo = false;
     trabajo.removeEventListener('pointermove', alMover); trabajo.removeEventListener('pointerleave', alSalir);
-    texturas.forEach(r => r.tex.dispose()); gNom.children.forEach(me => me.material.dispose());
+    gNom.children.slice().forEach(me => T.quita(me));
   }
 
   visibles();
