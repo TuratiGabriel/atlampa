@@ -1673,17 +1673,19 @@ export async function crea(api) {
       lin.seg(W(...p), W(...q));
     });
     lazos.forEach(l => { for (let i = 0; i < l.length; i++) lin.seg(W(...P3(l[i])), W(...P3(l[(i + 1) % l.length]))); });
-    return { geo, lin, ancho: (s1 - s0) / 2, dir: [px, py] };
+    let cu = 0, cv = 0; for (let i = 0; i < n; i++) { cu += uvz[3 * i]; cv += uvz[3 * i + 1]; } cu /= n; cv /= n;
+    const d0 = sm - (cu * px + cv * py);
+    return { geo, lin, ancho: (s1 - s0) / 2, dir: [px, py], plano: { px, py, sm, c: [cu, cv], p: [cu + d0 * px, cv + d0 * py] } };
   }
   function armaVivienda() {
     const D = window.ATLAMPA_HISTORIA_VIVIENDA; if (!D) return;
     const gV = new THREE.Group(); gV.name = 'vivienda'; gH.add(gV); FOCO.vivienda = [gV];
     const ZB = D.modulos.z0, PASO = D.modulos.paso;
     // un canal que entra de abajo hacia arriba y sale de abajo hacia arriba (lo de abajo se va primero)
-    const dosBarridos = (U, obj) => {
+    const dosBarridos = (U, obj, ent) => {   // ent: [O, V] de la entrada, si no es de abajo hacia arriba
       barridoSube(U, obj); const sube = [U.uDibO.value.clone(), U.uDibV.value.clone()];
       const B = canalNuevo(); barridoBaja(B, U); const baja = [B.uDibO.value.clone(), B.uDibV.value.clone()];
-      return entra => { const [o, v] = entra ? sube : baja; U.uDib.value.z = 0; U.uDibO.value.copy(o); U.uDibV.value.copy(v); };
+      return entra => { const [o, v] = entra ? (ent || sube) : baja; U.uDib.value.z = 0; U.uDibO.value.copy(o); U.uDibV.value.copy(v); };
     };
 
     // 1 · las volumetrías orgánicas, con sus curvas de nivel (una por nivel de la vivienda)
@@ -1712,10 +1714,14 @@ export async function crea(api) {
       const mitades = [1, -1].map(lado => {
         const m = mitadTorre(uvz, T.f, segs, T.marco.ang, lado, W, Lineas), gm = new THREE.Group(); gm.name = 'vivienda-mitad';
         pon(gm, m.geo, 'modulo', null, false, m.lin);
-        const gr = new THREE.Group(); gr.add(conCanal(gm, UO)); cortadas.add(gr);
-        return { gr, lado, ancho: m.ancho, dir: m.dir };
+        // cada mitad se borra desde el corte hacia afuera con su propio canal (lo cercano al plano se va primero)
+        const UH = canalNuevo(), pl = m.plano, Lh = m.ancho * 2.6;
+        UH.uDib.value.z = 0; UH.uDibO.value.copy(V3(pl.p[0], pl.p[1], 0)); UH.uDibV.value.set(lado * pl.px / Lh, 0, -lado * pl.py / Lh);
+        const B = canalNuevo(); barridoBaja(B, UH); UH.uDibO.value.copy(B.uDibO.value); UH.uDibV.value.copy(B.uDibV.value);
+        const gr = new THREE.Group(); gr.add(conCanal(gm, UH)); cortadas.add(gr);
+        return { gr, lado, ancho: m.ancho, dir: m.dir, U: UH, plano: pl };
       });
-      return { T, geo, mitades };
+      return { T, geo, mitades, plano: mitades[0].plano };
     });
     g1.add(orgs, cortadas);
     const barreO = dosBarridos(UO, orgs);
@@ -1779,11 +1785,30 @@ export async function crea(api) {
       lista.forEach(([u, v, n]) => { const z0 = ZB + n * PASO; prisma(m, huella(u, v), z0 + E, z0 + Md.alto - E); });
       const o = new THREE.Group(); o.name = 'vivienda-modulos'; pon(o, m, 'modulo', null, 25); return o;
     };
-    const g3 = marcaEn(gV, 'viviendaModulos'), UQ = canalNuevo(), UX = canalNuevo();
-    const gQueda = conCanal(cajas(Md.quedan), UQ), gQuita = conCanal(cajas(Md.quitan), UX);
+    const g3 = marcaEn(gV, 'viviendaModulos');
+    // los módulos salen del corte: cada uno cae en la mitad (y la torre) más cercana y entra por su distancia al plano,
+    // de adentro hacia afuera, siguiendo a las mitades que se separan; salen como antes (los que quedan, de abajo hacia
+    // arriba al llegar el edificio; los que se quitan, de arriba hacia abajo)
+    const dePlano = lista => {
+      const g = new Map();
+      lista.forEach(f => {
+        let ti = 0, dm = Infinity; torres.forEach(({ plano: pl }, i) => { const d = Math.hypot(f[0] - pl.c[0], f[1] - pl.c[1]); if (d < dm) { dm = d; ti = i; } });
+        const pl = torres[ti].plano, s = f[0] * pl.px + f[1] * pl.py - pl.sm, lado = s >= 0 ? 1 : -1, k = ti * 2 + (lado > 0 ? 0 : 1);
+        if (!g.has(k)) g.set(k, { ti, lado, l: [], ext: 0 }); const r = g.get(k); r.l.push(f); r.ext = Math.max(r.ext, Math.abs(s));
+      });
+      return [...g.values()].map(r => {
+        const pl = torres[r.ti].plano, L = r.ext + Md.a, U = canalNuevo(), obj = conCanal(cajas(r.l), U);
+        const ent = [V3(pl.p[0], pl.p[1], 0), new THREE.Vector3(r.lado * pl.px / L, 0, -r.lado * pl.py / L)];
+        return { U, obj, ent };
+      });
+    };
+    const sQ = dePlano(Md.quedan), sX = dePlano(Md.quitan), gQueda = new THREE.Group(), gQuita = new THREE.Group();
+    sQ.forEach(s => gQueda.add(s.obj)); sX.forEach(s => gQuita.add(s.obj));
     g3.add(gQueda, gQuita);
-    const barreQ = dosBarridos(UQ, gQueda);
-    barridoSube(UX, gQueda);   // (entran junto con los que quedan; se quitan de arriba hacia abajo)
+    sQ.forEach(s => { s.barre = dosBarridos(s.U, gQueda, s.ent); });
+    sX.forEach(s => { s.sube = (barridoSube(s.U, gQueda), [s.U.uDibO.value.clone(), s.U.uDibV.value.clone()]); });
+    const entraX = ent => sX.forEach(s => { const [o, v] = ent ? s.ent : s.sube; s.U.uDib.value.z = 0; s.U.uDibO.value.copy(o); s.U.uDibV.value.copy(v); });
+    const canalQ = (f, a, b) => sQ.forEach(s => { s.U.uDib.value.x = a; s.U.uDib.value.y = b; });
     const tq = tintes(gQuita), rojoC = new THREE.Color(ROJO);
     let pulso = 1;
 
@@ -1825,7 +1850,8 @@ export async function crea(api) {
       barreO(fuera <= 0); armaCanal(UO, fuera > 0 ? 1 - fuera : tramo(k1, 0, 1));
       // el corte: la volumetría se parte a lo largo (el diagrama de horas se va primero), las mitades se separan con su tapa
       // y, ya con los módulos, se van un poco más lejos y se borran con la volumetría
-      orgs.visible = k1 > 0.001 && fuera < 1 && kC <= 0.001; cortadas.visible = kC > 0.001 && fuera < 1;
+      orgs.visible = k1 > 0.001 && fuera < 1 && kC <= 0.001; const sale = tramo(k3, 0.12, 0.5); cortadas.visible = kC > 0.001 && sale < 1;
+      torres.forEach(({ mitades }) => mitades.forEach(m => armaCanal(m.U, 1 - sale)));
       const sep = SEP * (suave(tramo(kC, 0.2, 0.85)) + 0.4 * suave(tramo(k3, 0.1, 0.46)));
       torres.forEach(({ mitades }) => mitades.forEach(m => m.gr.position.set(m.lado * m.dir[0] * m.ancho * sep, 0, -m.lado * m.dir[1] * m.ancho * sep)));
       // el diagrama de horas: entra en azul claro con su cuadrícula y se llena mientras el sol avanza; se va con los módulos
@@ -1836,10 +1862,10 @@ export async function crea(api) {
       // abajo hacia arriba); los que no convenían se ponen rojos y se quitan (de arriba hacia abajo); los que quedan
       // dejan paso al edificio (4), lo de abajo primero
       const lq = tramo(k3, 0, 0.26), cq = tramo(k3, 0.2, 0.46);
-      barreQ(k4 <= 0.001);
-      if (k4 > 0.001) armaCanal(UQ, 1 - tramo(k4, 0.04, 0.3)); else { UQ.uDib.value.x = lq; UQ.uDib.value.y = cq; }
+      sQ.forEach(s => s.barre(k4 <= 0.001));
+      if (k4 > 0.001) sQ.forEach(s => armaCanal(s.U, 1 - tramo(k4, 0.04, 0.3))); else canalQ(null, lq, cq);
       gQueda.visible = lq > 0 && k4 < 0.3;
-      if (k3 < 0.6) { UX.uDib.value.x = lq; UX.uDib.value.y = cq; } else armaCanal(UX, 1 - tramo(k3, 0.6, 0.92));
+      if (k3 < 0.6) { entraX(true); sX.forEach(s => { s.U.uDib.value.x = lq; s.U.uDib.value.y = cq; }); } else { entraX(false); sX.forEach(s => armaCanal(s.U, 1 - tramo(k3, 0.6, 0.92))); }
       gQuita.visible = lq > 0 && k3 < 0.92;
       const r = suave(tramo(k3, 0.48, 0.58)) * (k3 > 0.48 && k3 < 0.6 ? pulso : 1);
       tq.forEach(t => { t.c.copy(t.base).lerp(rojoC, r); if (t.g != null) t.m.uniforms.uGris.value = t.g + (0.42 - t.g) * r; });
