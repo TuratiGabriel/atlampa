@@ -2019,8 +2019,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   lineasListas = true;
 
   // ventanas v7 + control solar (Rhino: forrevit 002 - ventanas v7 control solar.3dm → herramientas/prepara-ventanas.py)
+  // (la vivienda del visor ya es la de ese mismo .3dm: actualiza_vinculo.py marca viviendaFuente 'rhino' y van exactas)
   const VENT = window.ATLAMPA_VENTANAS ? (() => { const g = pieza('vivienda-ventanas-v7', 'vivienda', 0.62);
-    const v = window.ATLAMPA_VENTANAS.monta(THREE, g, { CEN, corte: { uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR } });
+    const v = window.ATLAMPA_VENTANAS.monta(THREE, g, { CEN, calce: BIM && BIM.viviendaFuente === 'rhino' ? 'rhino' : 'revit', corte: { uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR } });
     (gBIM.vivienda ||= []).push(g); parte('vivienda', 'v7-ventanas', 'Ventanas v7', [v.ventanas]); parte('vivienda', 'v7-cs', 'Control solar', [v.controlSolar]); return v; })() : null;
 
   const detalle4 = VIVIENDA4_MOD && VIVIENDA4?.buffer ? VIVIENDA4_MOD.creaVivienda4({

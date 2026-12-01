@@ -1775,15 +1775,27 @@ export async function crea(api) {
     const UE = canalNuevo(), UPi = canalNuevo(), UG = canalNuevo(), UP = canalNuevo(), UN = canalNuevo();
     const muros = filtraTri(copiaRevit(/^revit-vivienda-walls-/, UE), (u, v) => !enNucleo(u, v));
     const edif = new THREE.Group(); edif.add(muros, conCanal(losas('losa'), UE)); muros.visible = true;
-    const tapas = tapaVanos(copiaRevit(/^revit-vivienda-(windows|doors)-/, UPi), muros, UPi);
-    const vidrio = copiaRevit(/^revit-vivienda-(windows|doors)-/, UG);
+    // la vivienda es la de Rhino (forrevit 002 - ventanas v7 control solar, 2026-11-30): sus muros ya traen los vanos de
+    // v7, así que las tapas son los canceles v7 (y las puertas) pintados como muro; luego entran los canceles v7 con su
+    // vidrio y, al final, el control solar (atlampa-ventanas.js, la pieza vivienda-ventanas-v7 del visor)
+    const cancelesComoMuro = () => {
+      const g = copiaRevit(/^vivienda-ventanas-v7$/, UPi);
+      g.traverse(x => { if (x.isInstancedMesh) x.visible = false; else if (x.isMesh) { x.geometry = x.geometry.clone(); if (!x.geometry.attributes.normal) x.geometry.computeVertexNormals(); } });
+      return g;
+    };
+    const tapas = tapaVanos(new THREE.Group().add(cancelesComoMuro(), copiaRevit(/^revit-vivienda-doors-/, UPi)), muros, UPi);
+    tapas.traverse(x => { if (x.isGroup) x.visible = true; });
+    tapas.traverse(x => { if (x.isInstancedMesh) x.visible = false; });
+    const vidrio = copiaRevit(/^revit-vivienda-doors-/, UG);
+    const v7 = copiaRevit(/^vivienda-ventanas-v7$/, UG); let v7cs = null;
+    v7.traverse(x => { if (x.name === 'ventanas-v7-control-solar') v7cs = x; });
     const pasillos = conCanal(losas('pasillo'), UP);
     const nucleos = filtraTri(copiaRevit(/^revit-vivienda-walls-/, UN), (u, v) => enNucleo(u, v));
     tapas.visible = vidrio.visible = nucleos.visible = true;
     // los elevadores (sólo de planta baja hacia arriba): A al aro, B a los departamentos
     const ED = datosElevadores(), UEl = canalNuevo(), EST_E = (window.ATLAMPA_ESTACIONAMIENTO && window.ATLAMPA_ESTACIONAMIENTO.entrepiso) || 3.5;
     const elevs = armaElevadores(ED.A.concat(ED.B), { e: EST_E, desde: 0, c: UEl }); elevs.visible = false;
-    g4.add(edif, tapas, vidrio, pasillos, nucleos, elevs);
+    g4.add(edif, tapas, vidrio, v7, pasillos, nucleos, elevs);
     barridoSube(UE, edif); barridoSube(UG, vidrio); barridoSube(UP, pasillos); barridoSube(UN, nucleos);
     const CV = V3(C0[0], C0[1], 0);
 
@@ -1843,6 +1855,7 @@ export async function crea(api) {
         const a = tramo(k, 0.02, 0.3); edif.visible = a > 0; armaCanal(UE, a);
         vanosEn(UPi, UE, tramo(k, 0.32, 0.42), tramo(k, 0.44, 0.58), CV, 0, 100); tapas.visible = a > 0 && k < 0.58;
         const v = tramo(k, 0.54, 0.68); vidrio.visible = v > 0; armaCanal(UG, v);
+        v7.visible = v > 0; if (v7cs) v7cs.visible = tramo(k, 0.6, 0.7) > 0;   // (su sombreador no tiene canal: entran de una)
         const p = tramo(k, 0.62, 0.8); pasillos.visible = p > 0; armaCanal(UP, p);
         const n = tramo(k, 0.72, 0.92); nucleos.visible = n > 0; armaCanal(UN, n);
         const q = tramo(k, 0.8, 0.98); elevs.visible = q > 0; armaCanal(UEl, q);
