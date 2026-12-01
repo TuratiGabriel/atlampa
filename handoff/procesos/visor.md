@@ -63,3 +63,18 @@ Lo de abajo es el estilo anterior y está por actualizar: antes de tocar el esti
 
 ## Rendimiento
 El SVG daba 10–15 fps; por eso se migró a WebGL. Para que la carga se sienta ligera, el contexto se arma en tandas y las piezas se guardan en caché.
+
+## Salud del visor (2026-12-01)
+Lo que evita que el visor quede a medias o cambiado sin que nadie lo note (`atlampa-pagina.js`, bloque «Salud del visor»):
+- **Carga:** los `.bin` se piden hasta 3 veces (el 2.º y 3.º sin caché), se revisa su tamaño y se ve una barra de avance.
+  Si no bajan, o el navegador no tiene WebGL, la pantalla lo dice con «Reintentar».
+- **Fallas:** un módulo que no carga, una tarea de fondo que truena (la cola sigue), un error de script: aviso abajo a la
+  izquierda con «Recargar». En el motor, `falla(donde, e)` las manda a la página; úsalo en código nuevo en vez de `console.warn`.
+- **Tarjeta de video:** si suelta el contexto WebGL (suspender, cambio de GPU con batería), la escena se vuelve a armar sola.
+- **Armado trabado:** si la animación de armar no acaba en 8 s, se completa de golpe (`dib.completa()`) y se sueltan los controles.
+- **Vista cambiada:** si algo está oculto o apagado (vivienda, paisaje, color, resaltado, corte), un aviso lo dice con
+  «Restablecer» (también en Vista → «Restablecer como al abrir»). Recargar ya no conserva cortes ni cámara: sólo pasan de un
+  apartado a otro. La capa «Módulos» se llama ahora **Vivienda** (apaga toda la vivienda).
+- **Antes de presentar:** al entrar al modo presentación se avisa si hubo fallas o si la vista está cambiada.
+- **Prueba:** `python herramientas/prueba-visor.py [URL] --fallas` abre el visor en Edge sin ventana y revisa
+  `body[data-visor-estado]` (`listo` / `falla`); con `--fallas` simula `?falla=fondo` y `?falla=bin`. Córrela antes de una entrega.
