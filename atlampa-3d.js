@@ -3164,14 +3164,16 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      tenues; (3) luz de rebote: oclusión suave en esquinas y luz que sube del piso a las caras; (4) nada en negro puro,
      fondo carbón con degradado; (5) color sólo donde se construye (Modo historia con foco), lo demás casi gris.
      Todo editable en VISTA. Apagar: VISTA.activa = false. */
-  const VISTA = { activa: VISTA_PRUEBA, sat: 0.0, linFuerte: 1, linSuave: 0.4, ao: 0.85, rebote: 0.5, bruma: 0.0009, fantasma: 0.1,
+  const VISTA = { activa: VISTA_PRUEBA, sat: 0.0, linFuerte: 1, linSuave: 0.4, ao: 0.85, rebote: 0.5, bruma: 0.0009, fantasma: 0.55,
     fondoArriba: '#040405', fondoAbajo: '#0e0e10' };   // estilo «corte nocturno»: gris, el color sólo al construir
   const POST = VISTA.activa ? (() => {
     const dt = new THREE.DepthTexture(1, 1); dt.type = THREE.UnsignedIntType;
     const rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, depthTexture: dt, type: THREE.HalfFloatType });
+    const rtF = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });   // las aristas fantasma, aparte: se mezclan sólo dentro del predio
     const U = { tC: { value: rt.texture }, tD: { value: dt }, uRes: { value: new THREE.Vector2(1, 1) }, uProjInv: { value: new THREE.Matrix4() },
       uVistaMundo: { value: new THREE.Matrix3() }, uCamMundo: { value: new THREE.Matrix4() }, uSat: { value: VISTA.sat }, uLinF: { value: VISTA.linFuerte }, uLinS: { value: VISTA.linSuave },
-      uAO: { value: VISTA.ao }, uTiempo: { value: 0 }, uRebote: { value: VISTA.rebote }, uBruma: { value: VISTA.bruma },
+      uAO: { value: VISTA.ao }, uTiempo: { value: 0 }, tF: { value: rtF.texture }, uFantasma: { value: VISTA.fantasma },
+      uPredio: { value: new THREE.Vector4(G.PRED[0][0] - CEN[0], CEN[1] - G.PRED[2][1], G.PRED[1][0] - CEN[0], CEN[1] - G.PRED[0][1]) }, uRebote: { value: VISTA.rebote }, uBruma: { value: VISTA.bruma },
       uFondoA: { value: new THREE.Color(VISTA.fondoArriba) }, uFondoB: { value: new THREE.Color(VISTA.fondoAbajo) } };
     const mat = new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -3179,7 +3181,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
         // Estilo «corte nocturno» (referencia de Gabriel, 2026-11-30): gris, oscuro, claroscuro fuerte, superficies con
         // textura de concreto, grano de película, viñeta, cielo con estrellas, filos de luz apenas en los bordes.
         uniform sampler2D tC; uniform sampler2D tD; uniform vec2 uRes; uniform mat4 uProjInv; uniform mat3 uVistaMundo; uniform mat4 uCamMundo;
-        uniform float uSat, uLinF, uLinS, uAO, uRebote, uBruma, uTiempo; uniform vec3 uFondoA, uFondoB; varying vec2 vUv;
+        uniform float uSat, uLinF, uLinS, uAO, uRebote, uBruma, uTiempo, uFantasma; uniform vec3 uFondoA, uFondoB; uniform sampler2D tF; uniform vec4 uPredio; varying vec2 vUv;
         float D(vec2 uv) { return texture2D(tD, uv).x; }
         vec3 P(vec2 uv, float d) { vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -3252,20 +3254,26 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
           c *= 1.0 - uAO * ao;
           // textura de concreto, pegada al mundo y más fuerte en lo claro
           // textura sólo en edificios (Gabriel): muros y azoteas por encima del suelo; el piso, liso y casi negro
-          float edif = smoothstep(0.6, 2.5, w.y) * (1.0 - smoothstep(0.85, 0.98, nw.y) * (1.0 - smoothstep(3.0, 6.0, w.y)));
+          // dentro del predio (con 3 m de transición): el acabado completo; afuera, el contexto apagado (Gabriel)
+          float dentro = smoothstep(-3.0, 0.0, min(min(w.x - uPredio.x, uPredio.z - w.x), min(w.z - uPredio.y, uPredio.w - w.z)));
+          float edif = dentro * smoothstep(0.6, 2.5, w.y) * (1.0 - smoothstep(0.85, 0.98, nw.y) * (1.0 - smoothstep(3.0, 6.0, w.y)));
           float t = concreto(w);
           c *= mix(1.0, 0.66 + 0.7 * t, edif);
           c *= mix(0.45, 1.0, smoothstep(0.3, 1.5, w.y) + (1.0 - smoothstep(0.7, 0.95, nw.y)));   // el piso más oscuro
           c += uRebote * 0.035 * (0.5 - 0.5 * nw.y);       // rebote tenue del piso en lo vertical
           c = mix(c, uFondoB, (1.0 - exp(-zc * uBruma)) * 0.7);
-          c = mix(c, vec3(0.55), cre * (1.0 - sil) * uLinS);   // interiores: línea gris suave
-          c += sil * uLinF * 0.22 * (0.4 + L);              // filo de luz en el borde, no una línea
+          c *= mix(0.55, 1.0, dentro);                                  // afuera, más apagado
+          c = mix(c, vec3(0.55), cre * (1.0 - sil) * uLinS * dentro);   // interiores: línea gris suave, sólo adentro
+          float f = dot(texture2D(tF, vUv).rgb, vec3(0.333));
+          c = mix(c, vec3(0.72), clamp(f, 0.0, 1.0) * uFantasma * dentro);   // aristas fantasma: sólo adentro
+          c += sil * uLinF * 0.22 * (0.4 + L) * mix(0.35, 1.0, dentro);  // filo de luz en el borde
           c = mix(vec3(0.018), vec3(0.93), clamp(c, 0.0, 1.0)) * vin + grano;
           gl_FragColor = linearToOutputTexel(vec4(max(c, 0.0), 1.0));
         }` });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
     const escPost = new THREE.Scene(); escPost.add(quad);
-    const camPost = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tam = new THREE.Vector2();
+    const camPost = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tam = new THREE.Vector2(), colAntes = new THREE.Color(), matsF = new Set();
+    let ultRev = -1e9;
     let satAnim = null;
     return {
       U,
@@ -3279,12 +3287,22 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
         renderer.getDrawingBufferSize(tam);
         if (rt.width !== tam.x || rt.height !== tam.y) { rt.setSize(tam.x, tam.y); dt.image.width = tam.x; dt.image.height = tam.y; }
         U.uTiempo.value = performance.now() / 1000; U.uRes.value.copy(tam); U.uProjInv.value.copy(cam.projectionMatrixInverse); U.uVistaMundo.value.setFromMatrix4(cam.matrixWorld); U.uCamMundo.value.copy(cam.matrixWorld);
+        if (rtF.width !== tam.x || rtF.height !== tam.y) rtF.setSize(tam.x, tam.y);
         renderer.setRenderTarget(rt); renderer.render(escena, cam);
-        // fantasma: las aristas de todo (también lo que queda detrás) muy tenues, sin prueba de profundidad: se ven las partes
+        // fantasma: las aristas de todo (también lo de atrás), sin prueba de profundidad, a su propio lienzo negro
+        // (las líneas propias del Modo historia también: se suman a la capa 1 una vez por segundo)
+        if (performance.now() - ultRev > 1000) {
+          ultRev = performance.now(); matsF.clear();
+          escena.traverse(o => { if ((o.isLineSegments || o.isLine) && !Object.values(ARISTAS).includes(o.material)) { o.layers.enable(1); if (o.material) matsF.add(o.material); } });
+        }
         const antes = [];
-        Object.values(ARISTAS).forEach(m => { antes.push([m, m.visible, m.depthTest, m.opacity, m.transparent, m.depthWrite]); m.visible = true; m.depthTest = false; m.depthWrite = false; m.transparent = true; m.opacity = VISTA.fantasma; });
-        const ac = renderer.autoClear, fondoEsc = escena.background;   // (un fondo de color obliga a borrar: fuera durante este pase)
-        renderer.autoClear = false; escena.background = null; cam.layers.set(1); renderer.render(escena, cam); cam.layers.set(0); renderer.autoClear = ac; escena.background = fondoEsc;
+        Object.values(ARISTAS).forEach(m => { antes.push([m, m.visible, m.depthTest, m.opacity, m.transparent, m.depthWrite]); m.visible = true; m.depthTest = false; m.depthWrite = false; m.transparent = true; m.opacity = 1; });
+        matsF.forEach(m => { antes.push([m, m.visible, m.depthTest, m.opacity, m.transparent, m.depthWrite]); m.depthTest = false; m.depthWrite = false; m.opacity = Math.min(1, m.opacity * 2.5); });
+        const fondoEsc = escena.background; escena.background = null;
+        renderer.getClearColor(colAntes); const aAntes = renderer.getClearAlpha();
+        renderer.setRenderTarget(rtF); renderer.setClearColor(0x000000, 1); renderer.clear();
+        cam.layers.set(1); renderer.render(escena, cam); cam.layers.set(0);
+        renderer.setClearColor(colAntes, aAntes); escena.background = fondoEsc;
         antes.forEach(([m, v, dtst, o, t, dw]) => { m.visible = v; m.depthTest = dtst; m.opacity = o; m.transparent = t; m.depthWrite = dw; });
         renderer.setRenderTarget(null);
         renderer.render(escPost, camPost);
