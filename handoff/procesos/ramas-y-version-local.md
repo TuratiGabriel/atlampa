@@ -3,8 +3,16 @@
 Todos los comandos se corren desde la carpeta `diagrama/` (la raíz del repo). Hace falta Python 3 y git 2.38 o más nuevo.
 
 ## Cómo está armado
-- **`master` es lo publicado.** Vercel lo publica solo uno o dos minutos después de cada cambio. Nadie trabaja directo en `master`.
-- **Cada quien trabaja en su rama** (`industria`, `arte-cultura`, …) y al terminar un paso abre un pull request.
+- **`master` es lo publicado y la única versión vigente.** Vercel lo publica solo uno o dos minutos después de cada cambio. Nadie trabaja directo en `master`.
+- **Una rama es un cambio en curso, no una versión.** Cada quien abre una rama corta para un paso (`industria-cubierta`, `vivienda-ventanas`, …),
+  abre su pull request y, **en cuanto se integra a `master`, la rama se borra** (en GitHub, botón *Delete branch* del PR; en local,
+  `git branch -d <rama>`). Una rama integrada ya no tiene nada propio: sólo es una foto vieja de `master` que confunde.
+- **Las versiones fijas son etiquetas** (tags), no ramas: `git tag -a entrega-2026-12-02 -m "…"` y `git push origin entrega-2026-12-02`.
+  Una etiqueta no se mueve ni estorba; se ve con `git checkout <etiqueta>` (o `python herramientas/ramas.py ver <etiqueta>`) y se regresa
+  a ella si algo sale mal. Etiquetas existentes: `antes-limpieza-2026-11-30` (master antes de la limpieza),
+  `visor-pulido-antes-limpieza-2026-11-30` y `prueba-nocturna-2026-11-30` (la prueba del estilo nocturno, que no entró).
+- **Copias de trabajo (worktrees):** si para trabajar en paralelo se abre otra carpeta con `git worktree add`, se quita con
+  `git worktree remove` al integrar. La carpeta de siempre es `diagrama/`, en `master`.
 - **Gabriel integra:** ve la rama en local, revisa que no rompa nada y la mete a `master` (botón *Merge* del PR o `ramas.py integra`).
 - Cada PR corre `revisa.py` solo en GitHub; si sale en rojo, el detalle dice qué arreglar.
 
@@ -48,4 +56,7 @@ Las dos hacen lo mismo:
 ## Si algo sale mal
 - **Se cerró la ventana sin Ctrl+C:** la copia temporal se borra sola la siguiente vez que corras `ramas.py`.
 - **`ramas.py` dice que git es viejo:** actualiza Git for Windows (git-scm.com).
-- **Una rama vieja chocará con todo:** antes de seguir trabajando en ella, `actualiza`. Si ya está integrada y nadie la usa, se puede borrar en GitHub (*Branches*).
+- **Una rama vieja chocará con todo:** antes de seguir trabajando en ella, `actualiza`. Si ya está integrada, se borra (ver arriba).
+- **Regresar a como estaba:** `git revert <commit>` deshace un cambio ya integrado sin borrar historia; para ver o recuperar una versión
+  completa, usa su etiqueta. Respaldo completo de antes de la limpieza (todas las ramas de entonces):
+  `Atlampa/respaldos/repo-antes-limpieza-2026-11-30/todas-las-ramas.bundle` (`git clone <bundle> carpeta` lo abre).

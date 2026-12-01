@@ -58,8 +58,7 @@ function armaAuto(m, t, P, THREE, prisma, L0) {
   }));
   (t.cajas || []).forEach(b => prisma(m, L0(b), b[4], b[5]));
 }
-export const ESC_LEJOS = 1;
-export const CONTORNO_PX = 1.4;   // grosor del contorno de los autos (px de pantalla)   // Gabriel (2026-11-30): escala real siempre
+export const CONTORNO_PX = 1.4;   // grosor del contorno de los autos (px de pantalla)
 
 const azar = (s, k) => { const r = Math.sin(s * 12.9898 + k * 78.233) * 43758.5453; return r - Math.floor(r); };
 function elige(r, cls) {

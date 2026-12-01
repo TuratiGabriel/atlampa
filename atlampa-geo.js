@@ -125,11 +125,7 @@
   var CULTURA = { r0: 34.55, r1: 46.55, niveles: 2, pabellones: [[98, 132.8], [140.2, 175]] };
   // Plaza cultural: la esquina noroeste del predio hasta el anillo (≈1,645 m²)
   var PLAZA_C = { u0: 452.7, u1: 500, v0: 428, v1: 477.3 };
-  var FONDO = -16;
-  // Estratos de las caras: ESQUEMÁTICOS. Ocultos salvo con suelo(true).
-  var ESTRATOS = [['relleno', 0, -2.5], ['arcilla', -2.5, -12], ['arena', -12, FONDO]];
   var GIRO = 9.96 * Math.PI / 180;
-  var NORTE = [-Math.sin(GIRO), Math.cos(GIRO)];
   var CARRO_SITIO = 170, CARRO_CTX = 110;   // metros de calle por carro
 
   // Módulos de vivienda (nuevos bloques.3dm, atlampa-modulos.js): cajas iguales
@@ -145,11 +141,6 @@
   var PAI = window.ATLAMPA_PAISAJE || null;
   var MG =MOD ? MOD.giro * Math.PI / 180 : 0, MEX = [Math.cos(MG), Math.sin(MG)], MEY = [-Math.sin(MG), Math.cos(MG)];
   var LUZ = [-0.62, -0.78];   // de dónde llega la luz (u, v): los muros de ese lado van más claros
-  function bits(b64, n) {
-    var s = atob(b64), r = [];
-    for (var i = 0; i < n; i++) if (s.charCodeAt(i >> 3) & (1 << (i & 7))) r.push(i);
-    return r;
-  }
 
   /* ---------- Datos ---------- */
   function pares(a, desde) { var r = []; for (var i = desde || 0; i < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; }

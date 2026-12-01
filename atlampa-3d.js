@@ -69,7 +69,6 @@ function menosCaja(c, h) {
 const W = (u, v, z) => [u - CEN[0], z, -(v - CEN[1])];
 
 /* ---------- Estilos ---------- */
-const PAPELES = ['suelo', 'calle', 'banqueta', 'predio', 'plaza', 'verde', 'tezontle', 'agua', 'filtro', 'proyecto', 'nave', 'industria', 'cultura', 'aro', 'modulo', 'social', 'modcom', 'arbusto', 'copa', 'est', 'rampa', 'vidrio', 'vidrio-vivienda', 'vidrio-industria', 'vidrio-cultura'];
 const ESTILOS = {
   clay: {
     // Maqueta editorial: masas mate, luz difusa y un solo protagonista azul.

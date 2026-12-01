@@ -336,7 +336,6 @@ function geoTipo(i) {
   return GEO[i];
 }
 export const TIPO = { adulto: 0, adulta: 1, nino: 2, mayor: 3, bolsa: 4, carriola: 5, silla: 6, ciclista: 7, ecobici: 8, anclaje: 9, totem: 10 };
-export const N_TIPOS = TIPOS.length;
 export const CONTORNO_PX = 1.5;   // grosor del contorno (px de pantalla)
 // d: distancia equivalente cámara–objetivo (m) para la altura media h de la vista (cámara 30° como camP)
 export const distEq = h => h / Math.tan(15 * Math.PI / 180);

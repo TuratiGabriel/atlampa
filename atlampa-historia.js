@@ -145,7 +145,6 @@ export async function crea(api) {
   const gLim = new THREE.Group(); gLim.name = 'historia-limite'; gH.add(gLim);
   const gTex = new THREE.Group(); gTex.name = 'historia-textos'; gH.add(gTex);
   const gAut = new THREE.Group(); gAut.name = 'historia-coches'; gAut.visible = false; gH.add(gAut);
-  const gMar = {};
 
   /* ---------- 1. Toda la colonia (en tandas) ---------- */
   const EXT = { u0: Math.min(R.u0, CAJA_LIM[0] - 330), u1: Math.max(R.u1, CAJA_LIM[2] + 330), v0: Math.min(R.v0, CAJA_LIM[1] - 330), v1: Math.max(R.v1, CAJA_LIM[3] + 330) };
