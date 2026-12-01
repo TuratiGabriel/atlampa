@@ -30,7 +30,12 @@ const G = window.AtlampaGeo;
 const ESC_AUTO = 1;   // Gabriel (2026-11-30): autos a escala estricta también de lejos
 const VER = import.meta.url.split('?')[1] || '';
 // los módulos se piden a la vez, no uno tras otro (2026-11-30: carga más corta)
-const imp = (f, fin, aviso) => import('./' + f + (VER ? '?' + VER : '')).then(fin || (m => m), e => { if (aviso) console.warn(aviso, e); return null; });
+// (2026-12-01) toda falla se reporta a la página (atlampa-pagina.js la muestra y la cuenta): nada se pierde en silencio
+const falla = (donde, e) => {
+  console.error('[Atlampa] ' + donde, e);
+  window.dispatchEvent(new CustomEvent('atlampa:falla', { detail: { donde, mensaje: String((e && e.message) || e) } }));
+};
+const imp = (f, fin, aviso) => import('./' + f + (VER ? '?' + VER : '')).then(fin || (m => m), e => { falla(aviso || ('No cargó ' + f), e); return null; });
 const [TEXTO_MOD, AUTOS, EXTRAS, VIVIENDA4_MOD, CULTURA_DET, PERSONAS_MOD, PERSONAS_DAT] = await Promise.all([
   imp('atlampa-texto.js'),   // textos 3D hundidos (utilidad compartida)
   imp('atlampa-autos.js', null, 'Sin autos:'),
@@ -492,6 +497,11 @@ function crea(svg, op) {
     LIENZO.className = 'ad-3d';
     RENDERER = new THREE.WebGLRenderer({ canvas: LIENZO, antialias: true, alpha: false, powerPreference: 'high-performance' });
     RENDERER.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // la tarjeta de video puede soltar el contexto (suspender, cambio de GPU con batería, otra pestaña pesada):
+    // la página vuelve a armar la escena al recuperarlo
+    const avisaContexto = perdido => window.dispatchEvent(new CustomEvent('atlampa:contexto', { detail: { perdido } }));
+    LIENZO.addEventListener('webglcontextlost', ev => { ev.preventDefault(); avisaContexto(true); });
+    LIENZO.addEventListener('webglcontextrestored', () => avisaContexto(false));
   }
   const lienzo = LIENZO, renderer = RENDERER;
   if (lienzo.parentNode !== trabajo) trabajo.insertBefore(lienzo, svg);
@@ -1925,11 +1935,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      fondoYa() lo termina de una vez. */
   const FONDO = [];
   let fondoEstilo = false;
-  function fondoYa() { while (FONDO.length) FONDO.shift()(); if (!fondoEstilo) { fondoEstilo = true; queueMicrotask(() => { fondoEstilo = false; aplicaEstilo(); pide(); }); } }
+  // una tarea que falla se reporta y la cola sigue: si no, lo que viene detrás (y el estilo final) nunca se aplica
+  const corre = t => { try { t(); } catch (e) { falla('Trabajo de fondo', e); } };
+  if (/[?&]falla=fondo\b/.test(location.search)) FONDO.push(() => { throw new Error('falla de prueba (?falla=fondo)'); });
+  function fondoYa() { while (FONDO.length) corre(FONDO.shift()); if (!fondoEstilo) { fondoEstilo = true; queueMicrotask(() => { fondoEstilo = false; aplicaEstilo(); pide(); }); } }
   function fondoPedazo() {
     if (muerto || !FONDO.length) return;
     const hasta = performance.now() + 12;
-    while (FONDO.length && performance.now() < hasta) FONDO.shift()();
+    while (FONDO.length && performance.now() < hasta) corre(FONDO.shift());
     pide();
     if (FONDO.length) setTimeout(fondoPedazo, 0); else aplicaEstilo();
   }
@@ -3462,6 +3475,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const w = new THREE.Vector3(0.3, 1, 0.3);
     return { radial: false, O, V: w.multiplyScalar(1 / Math.max(1, w.dot(t))) };
   }
+  // termina de golpe cualquier armado a medias (la página lo pide si la animación no acabó a tiempo)
+  function completa() { animTok++; DIB.base.uDib.value.x = 1; DIB.base.uDib.value.y = 1; pide(); }
   function arma(desde, dur, listo) { dibuja(DIB.base, barridoDesde(desde ? cajaAp(desde) : caja()), dur || 1400, listo); }
   function desarma(ap, dur, listo) { dibuja(DIB.base, barridoDesde(ap ? cajaAp(ap) : caja()), dur || 450, listo, true); }
 
@@ -3784,7 +3799,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   vista(0, AZ, EL);
 
   return {
-    vista, solea, desarma, arma, destruye, apartadoEn, oculta, sotano, acerca, mueve, pivote, reencuadra, aspecto, capa, seleccion, espacio, inspeccionaEstructura, elevacionModo, historiaModo,
+    vista, solea, desarma, arma, completa, fondoPendiente: () => FONDO.length, destruye, apartadoEn, oculta, sotano, acerca, mueve, pivote, reencuadra, aspecto, capa, seleccion, espacio, inspeccionaEstructura, elevacionModo, historiaModo,
     historia, camaraEstado, camaraA, historiaCorta: () => { histTok++; },
     aisla, partes, ponParte, despiece, aislado: () => aisl ? aisl.ap : null, camara, corta,
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
