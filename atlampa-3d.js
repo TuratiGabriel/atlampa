@@ -29,15 +29,18 @@ const G = window.AtlampaGeo;
 // rótulos de calles) en su propio archivo; si no está, el motor sigue igual.
 const ESC_AUTO = 1;   // Gabriel (2026-11-30): autos a escala estricta también de lejos
 const VER = import.meta.url.split('?')[1] || '';
-const TEXTO_MOD = await import('./atlampa-texto.js' + (VER ? '?' + VER : '')).then(m => m, () => null);   // textos 3D hundidos (utilidad compartida)
-const AUTOS = await import('./atlampa-autos.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin autos:', e); return null; });
-const EXTRAS = await import('./atlampa-3d-ctx.js' + (VER ? '?' + VER : '')).then(m => m, () => null);
-const VIVIENDA4_MOD = await import('./atlampa-3d-vivienda4.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin detalle de vivienda 4:', e); return null; });
-// Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py):
-// va en todas las escenas, en lugar de los pabellones simples.
-const CULTURA_DET = await import('./atlampa-3d-cultura.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin arte y cultura detallado:', e); return null; });
-const PERSONAS_MOD = await import('./atlampa-personas.js' + (VER ? '?' + VER : '')).then(m => m, e => { console.warn('Sin personas 3D:', e); return null; });
-const PERSONAS_DAT = await import('./atlampa-personas-datos.js' + (VER ? '?' + VER : '')).then(m => m.default, e => { console.warn('Sin rutas de personas:', e); return null; });
+// los módulos se piden a la vez, no uno tras otro (2026-11-30: carga más corta)
+const imp = (f, fin, aviso) => import('./' + f + (VER ? '?' + VER : '')).then(fin || (m => m), e => { if (aviso) console.warn(aviso, e); return null; });
+const [TEXTO_MOD, AUTOS, EXTRAS, VIVIENDA4_MOD, CULTURA_DET, PERSONAS_MOD, PERSONAS_DAT] = await Promise.all([
+  imp('atlampa-texto.js'),   // textos 3D hundidos (utilidad compartida)
+  imp('atlampa-autos.js', null, 'Sin autos:'),
+  imp('atlampa-3d-ctx.js'),
+  imp('atlampa-3d-vivienda4.js', null, 'Sin detalle de vivienda 4:'),
+  // Arte y cultura detallado (arte_y_cultura_concepto.html, por herramientas/prepara-cultura.py): va en todas las escenas, en lugar de los pabellones simples.
+  imp('atlampa-3d-cultura.js', null, 'Sin arte y cultura detallado:'),
+  imp('atlampa-personas.js', null, 'Sin personas 3D:'),
+  imp('atlampa-personas-datos.js', m => m.default, 'Sin rutas de personas:')
+]);
 const { PB, GU, GF, S, HE, CEN, PIEZAS, ANILLO, CORTE, COLUMNAS, ESPUELA, ESP_FIN, CULTURA, PLAZA_C, GIRO, MOD, EST, PAI, MEX, MEY } = G;
 // El mercado de Gabriel (Rhino, por herramientas/prepara-mercado.py): sólo en el apartado Comercio
 const MERC = window.ATLAMPA_MERCADO || null;
@@ -66,7 +69,6 @@ function menosCaja(c, h) {
 const W = (u, v, z) => [u - CEN[0], z, -(v - CEN[1])];
 
 /* ---------- Estilos ---------- */
-const PAPELES = ['suelo', 'calle', 'banqueta', 'predio', 'plaza', 'verde', 'tezontle', 'agua', 'filtro', 'proyecto', 'nave', 'industria', 'cultura', 'aro', 'modulo', 'social', 'modcom', 'arbusto', 'copa', 'est', 'rampa', 'vidrio', 'vidrio-vivienda', 'vidrio-industria', 'vidrio-cultura'];
 const ESTILOS = {
   clay: {
     // Maqueta editorial: masas mate, luz difusa y un solo protagonista azul.
@@ -333,6 +335,9 @@ const FRAG = /* glsl */`
     vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
     if (dot(n, vN) < 0.0) n = -n;
     float lam = clamp(dot(n, normalize(uLuz)) * 0.5 + 0.5, 0.0, 1.0);
+    #ifdef FADE_INST
+      lam = 0.78;   // autos (2026-11-30): relleno plano, sin luz; la forma la da el contorno (atlampa-autos.js)
+    #endif
     vec3 col;
     // vidrio: se ve a través (lo único transparente); más reflejo de canto
     if (uModo > 2.5) {
@@ -587,6 +592,11 @@ function crea(svg, op) {
      aristas y líneas. grueso: factor sobre el rayado de las caras. WebGL dibuja las líneas a 1 px: más
      delgado que eso no se puede; lo que se baja es su peso (opacidad) y el del rayado. */
   const TRAZO = { aMano: false, opacidad: 0.6, grueso: 0.7 };
+  /* Sin líneas en Plano (2026-11-30, Gabriel: «quítalas»): los volúmenes son superficies cerradas con relleno y luz, sus
+     aristas no hacen falta. Se quedan donde sin ellas no se lee nada: Rayado (caras negras), Clay, inspeccionar la
+     estructura (lo demás va sólo en aristas), la elevación y el estacionamiento en rayos X. */
+  const sinLineas = () => estilo === ESTILOS.plano && !enEstr && !elevacionAct;
+  let lineasListas = false;
   // Inspeccionando la estructura (no sólo mostrándola): de lo demás sólo
   // quedan los contornos (las aristas; las caras no se dibujan, no tapan), y
   // la estructura se ve entera por dentro de los volúmenes. El aro, con su
@@ -676,6 +686,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return 1;
   }
   function aplicaEstilo() {
+    if (lineasListas) lineasRevit();   // (Rayado, Clay, estructura o elevación: las de Revit, en el fondo)
     escena.background = new THREE.Color(elevacionAct ? '#f2ffff' : estilo.cielo || estilo.fondo);
     const nada = !resalta && !espacioAct;
     Object.keys(MATS).forEach(k => {
@@ -702,7 +713,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       m.color.copy(tintaSub(m.userData, tinta(m.userData.papel)));
       m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr && m.userData.papel !== 'aro' && m.opacity > 0.001) m.opacity = 0.42;
-      m.visible = m.opacity > 0.001;
+      m.visible = m.opacity > 0.001 && !(sinLineas() && !/^est/.test(m.userData.papel || ''));
     });
     Object.keys(LINEAS).forEach(k => {
       const m = LINEAS[k], base = m.userData.nombre.split('-')[0];
@@ -789,14 +800,17 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (!CACHE.has(clave)) CACHE.set(clave, fijas(arma()));
     return CACHE.get(clave);
   }
-  function ponGeos(grupo, c, papel, ap, estr) {
+  function ponGeos(grupo, c, papel, ap, estr, soloAristas) {
     const ref = !GENERAL && ap !== ESC && ap !== 'aro';   // inspeccionando: todo lo ajeno, hasta el piso (el aro no: siempre se ve)
     const clave = papel + (ref ? '-ref' : '') + (estr ? '-estr' : '');
-    const mat = material(clave); mat.userData.papel = papel; mat.userData.ref = ref; mat.userData.estr = !!estr;
-    const me = new THREE.Mesh(c.g, mat);
-    me.userData.ap = ap; me.userData.estr = !!estr;
-    grupo.add(me);
-    if (ap) picables.push(me);
+    let me = null;
+    if (!soloAristas) {
+      const mat = material(clave); mat.userData.papel = papel; mat.userData.ref = ref; mat.userData.estr = !!estr;
+      me = new THREE.Mesh(c.g, mat);
+      me.userData.ap = ap; me.userData.estr = !!estr;
+      grupo.add(me);
+      if (ap) picables.push(me);
+    }
     [c.eg, c.ex].forEach(eg => {
       if (!eg) return;
       const am = arista(clave); am.userData.papel = papel; am.userData.ref = ref;
@@ -1906,6 +1920,35 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* ===== Fachadas del coordinado Revit =====
      Las caras conservan los vértices extraídos del modelo. Sólo se aplica la
      misma traslación de sistema de coordenadas a todos los vínculos. */
+  /* Trabajo de fondo (2026-11-30, «optimiza la carga»): lo que no hace falta para el primer cuadro (las aristas de Revit,
+     repartir por subuso) se hace por pedazos de ~12 ms después de abrir. Si algo lo necesita antes (entrar a un uso),
+     fondoYa() lo termina de una vez. */
+  const FONDO = [];
+  let fondoEstilo = false;
+  function fondoYa() { while (FONDO.length) FONDO.shift()(); if (!fondoEstilo) { fondoEstilo = true; queueMicrotask(() => { fondoEstilo = false; aplicaEstilo(); pide(); }); } }
+  function fondoPedazo() {
+    if (muerto || !FONDO.length) return;
+    const hasta = performance.now() + 12;
+    while (FONDO.length && performance.now() < hasta) FONDO.shift()();
+    pide();
+    if (FONDO.length) setTimeout(fondoPedazo, 0); else aplicaEstilo();
+  }
+  setTimeout(fondoPedazo, 300);
+  /* Revit sin líneas (2026-11-30, Gabriel: «si tienes pura superficie que se une de manera cerrada no hacen falta las
+     líneas»): en Plano las caras ya tienen relleno y luz, y las líneas costaban ~5 s al abrir (1.3 millones de
+     triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
+  const REVIT_SIN_LINEAS = [], CON_LINEAS = () => !sinLineas();
+  let reparteSub = null;   // (lo pone la sección de subusos: las líneas nuevas también se tiñen por subuso)
+  function lineasRevit() {
+    if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
+    REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => FONDO.push(() => {
+      if (!c.eg) { c.eg = pareja(new THREE.EdgesGeometry(c.g, 35)); c.eg.userData.fija = true; }
+      ponGeos(g, { eg: c.eg }, papel, ap, false, true);
+      const ar = g.children[g.children.length - 1];
+      if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
+    }));
+    setTimeout(fondoPedazo, 0);
+  }
   const gBIM = {};
   if (BIM) {
     ['vivienda', 'comercio', 'industria', 'cultura'].forEach(ap => { delete PARTES[ap]; });
@@ -1944,12 +1987,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
           geo.computeVertexNormals();
-          return geos(geo, papel, 35, null, true);
+          return geos(geo, papel, false, null, true);   // sin líneas (ver REVIT_SIN_LINEAS)
         });
         const g = pieza(clave, r.programa, 0.5 + r.nivel * 0.01);
         g.userData.capa = r.programa === 'vivienda' ? 'modulos' : null;
         g.userData.sector = sector;
         ponGeos(g, c, papel, r.programa);
+        if (!c.eg) REVIT_SIN_LINEAS.push({ c, g, papel, ap: r.programa });   // (si ya estaban en la CACHE, ponGeos las puso)
         (gBIM[r.programa] ||= []).push(g);
         if (r.programa === 'vivienda') {
           (gruposPorNivel[r.nivel + (sector === 'entero' ? '' : '-' + sector)] ||= []).push(g);
@@ -1970,10 +2014,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     Object.entries(gruposPorCategoria).forEach(([ap, cats]) => Object.entries(cats).forEach(([cat, grupos]) =>
       parte(ap, 'bim-' + cat, nombres[cat] || cat, grupos)));
   }
+  lineasRevit();   // por si se abre ya en Rayado
+  lineasListas = true;
 
   // ventanas v7 + control solar (Rhino: forrevit 002 - ventanas v7 control solar.3dm → herramientas/prepara-ventanas.py)
+  // (la vivienda del visor ya es la de ese mismo .3dm: actualiza_vinculo.py marca viviendaFuente 'rhino' y van exactas)
   const VENT = window.ATLAMPA_VENTANAS ? (() => { const g = pieza('vivienda-ventanas-v7', 'vivienda', 0.62);
-    const v = window.ATLAMPA_VENTANAS.monta(THREE, g, { CEN, corte: { uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR } });
+    const v = window.ATLAMPA_VENTANAS.monta(THREE, g, { CEN, calce: BIM && BIM.viviendaFuente === 'rhino' ? 'rhino' : 'revit', corte: { uCortePos: CORTE_POS, uCorteAct: CORTE_ACT, uCorteDir: CORTE_DIR } });
     (gBIM.vivienda ||= []).push(g); parte('vivienda', 'v7-ventanas', 'Ventanas v7', [v.ventanas]); parte('vivienda', 'v7-cs', 'Control solar', [v.controlSolar]); return v; })() : null;
 
   const detalle4 = VIVIENDA4_MOD && VIVIENDA4?.buffer ? VIVIENDA4_MOD.creaVivienda4({
@@ -2035,7 +2082,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       return Math.hypot(u - ANILLO.u, v - ANILLO.v) < ANILLO.ri ? 'com-libre' : 'com-mercado';
     }
   };
-  const subusoActivo = ap => !!SUBUSOS[ap] && (ESC === ap || (!!aisl && aisl.ap === ap));
+  // (2026-11-30) repartir los triángulos por subuso tardaba ~10 s al abrir: ahora se hace por pedazos después del
+  // primer cuadro (ver colaSub); si se entra a un uso antes de que termine, se termina en ese momento
+  const subusoActivo = ap => { const a = !!SUBUSOS[ap] && (ESC === ap || (!!aisl && aisl.ap === ap)); if (a && FONDO.length) fondoYa(); return a; };
   {
     const claveDe = (tabla, m) => Object.keys(tabla).find(k => tabla[k] === m);
     // Un triángulo grande que cruza el borde de una zona se parte en cuatro (hasta 6 veces)
@@ -2099,12 +2148,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       if (!g0.userData.fija) g0.dispose();
       if (g !== g0) g.dispose();
     };
-    piezas.forEach(({ g, ap }) => {
+    reparteSub = reparte;
+    // en el fondo: se juntan los objetos y cada uno es una tarea
+    FONDO.push(() => piezas.forEach(({ g, ap }) => {
       const fn = SUBUSOS[ap]; if (!fn) return;
-      const lista = [];
-      g.traverse(o => { if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && (MATS[claveDe(MATS, o.material)] || ARISTAS[claveDe(ARISTAS, o.material)])) lista.push(o); });
-      lista.forEach(o => reparte(o, fn, g.name, ap));
-    });
+      g.traverse(o => { if ((o.isMesh || o.isLineSegments) && o.geometry?.attributes?.position && (MATS[claveDe(MATS, o.material)] || ARISTAS[claveDe(ARISTAS, o.material)])) FONDO.push(() => { if (o.parent) reparte(o, fn, g.name, ap); }); });
+    }));
   }
   // Los cortes de piso son sólo de presentación. Conservan intactos los
   // triángulos leídos de Revit y se retiran al salir del uso aislado.
@@ -2469,7 +2518,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      (2026-11-30) Figuras humanas 3D low-poly a escala real, estilo CAD (atlampa-personas.js: una geometría fusionada por
      tipología, caminata y recorrido en el shader). Las rutas salen de la retícula de navegación de la simulación de
      circulación (atlampa-personas-datos.js, por herramientas/prepara-personas.py): entran por los accesos y las puertas, esquivan
-     columnas, núcleos, laguna y muros, y suben por los núcleos (escalera o elevador: sólo se ven si el núcleo se muestra).
+     columnas, núcleos, laguna, muros, el mobiliario del mercado y las jardineras, y suben por los núcleos (escalera o elevador: sólo se ven si el núcleo se muestra).
      LOD: escala real y fundido por G.lodK('personas'): desde la vista general del predio ya no se ven. */
   const gPers = new THREE.Group(); gPers.visible = false; escena.add(gPers);
   const RUTAS_PEAT = [];   // las circulaciones peatonales de la lámina (sólo las flechas; la gente va por la retícula)
@@ -3663,6 +3712,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (!ESTILOS[n]) return;
     estilo = ESTILOS[n];
     aplicaEstilo();
+    lineasRevit();
   }
   let persp = true;
   // en planta y en el Nolli, siempre ortográfica

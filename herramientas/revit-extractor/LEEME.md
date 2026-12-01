@@ -104,3 +104,17 @@ lo del Rhino (puestos, plataformas, patios, PB sur), no sólo la envolvente de R
 - Los cambios de piso ya no son de golpe: el corte baja o sube animado y, bajo él, lo
   que se va o llega se desmorona en migajas con el rayado del dibujo (`PISO_BANDA` en
   los shaders). Los techos se desintegran primero con un corte propio y luego se ocultan.
+
+## La vivienda sale de Rhino, no del Revit (2026-11-30)
+
+Desde el 30-nov la vivienda del visor (vista general, presentación e historia) es el modelo de Rhino
+`forrevit 002 - ventanas v7 control solar.3dm`: muros por tipología, losas y entrepisos, puertas y las cajas de amenidades,
+comercio y circulación, con el color de vivienda. Las ventanas v7 y el control solar del mismo archivo los dibuja
+`atlampa-ventanas.js` (`herramientas/prepara-ventanas.py`), ya exactos en sus vanos (`calce: 'rhino'`). El .3dm no trae los
+seis núcleos: se conservan los del Revit. Para regenerar:
+
+1. En Rhino 8 (`run_python` o EditPythonScript): `vivienda_rhino_lectura.py` → `Atlampa/analisis/vivienda_rhino_v7.jsonl.gz`.
+2. `python herramientas/revit-extractor/vivienda_rhino_nucleos.py <esa lectura> <salida.jsonl.gz>` (con el `atlampa-revit.bin`
+   que todavía tiene la vivienda del Revit; si ya es la de Rhino, se saca el .bin/.js de la etiqueta `antes-limpieza-2026-11-30`).
+3. `python herramientas/revit-extractor/actualiza_vinculo.py vivienda <salida.jsonl.gz>` (marca `viviendaFuente: "rhino"`).
+4. `python herramientas/prepara-vivienda-historia.py` (losas, pasillos y núcleos de la historia).

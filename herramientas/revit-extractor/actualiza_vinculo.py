@@ -85,6 +85,7 @@ def run(programa, lectura):
     grupos, ids, faltan = defaultdict(list), defaultdict(list), defaultdict(int)
     bounds, errores, max_z = None, None, 0.0
     losas_n1 = []
+    de_rhino = False
     with gzip.open(lectura, "rt", encoding="utf-8") as rows:
         for line in rows:
             row = json.loads(line)
@@ -92,6 +93,7 @@ def run(programa, lectura):
                 errores = row.get("errorCount", 0)
             if row.get("kind") != "element":
                 continue
+            de_rhino = de_rhino or row["source"].startswith("Rhino/")
             fuente = row["source"].split("/")[-1].split(".rvt")[0]
             if fuente != vinculo:
                 raise RuntimeError("La lectura trae otro vínculo: " + row["source"])
@@ -116,6 +118,8 @@ def run(programa, lectura):
                 continue
             clave = (cat, nivel(programa, row), pieza_aro(programa, row, meta["origen"]))
             if programa == "vivienda" and cat == "floors" and clave[1] == 0 and row["bbox"][0][2] > 9:
+                losas_n1.append(row)
+            if programa == "vivienda" and row.get("family") == "moduloscomercio":   # (Rhino: vivienda_rhino_lectura.py)
                 losas_n1.append(row)
             ids[clave].append(row["id"])
             for tri in row["triangles"]:
@@ -150,6 +154,10 @@ def run(programa, lectura):
     meta["bytes"] = len(payload)
     meta["bounds"][programa] = bounds
     meta[programa + "RevitSha256"] = digest
+    if de_rhino:   # vivienda_rhino_lectura.py: el modelo de Rhino (+ núcleos del Revit), no una lectura del coordinado
+        meta[programa + "Fuente"] = "rhino"
+    else:
+        meta.pop(programa + "Fuente", None)
     if programa == "vivienda":
         meta["viviendaMaxZ"] = max_z
         zonas = comercio_vivienda(losas_n1, meta["origen"])

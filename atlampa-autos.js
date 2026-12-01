@@ -58,7 +58,7 @@ function armaAuto(m, t, P, THREE, prisma, L0) {
   }));
   (t.cajas || []).forEach(b => prisma(m, L0(b), b[4], b[5]));
 }
-export const ESC_LEJOS = 1;   // Gabriel (2026-11-30): escala real siempre
+export const CONTORNO_PX = 1.4;   // grosor del contorno de los autos (px de pantalla)
 
 const azar = (s, k) => { const r = Math.sin(s * 12.9898 + k * 78.233) * 43758.5453; return r - Math.floor(r); };
 function elige(r, cls) {
@@ -167,6 +167,8 @@ export function creaFlota(api, carriles, op) {
   autos.forEach(a => porTipo[a[1].tipo].push(a));
   const L0 = (b) => [[CEN[0] + b[0], CEN[1] + b[2]], [CEN[0] + b[1], CEN[1] + b[2]], [CEN[0] + b[1], CEN[1] + b[3]], [CEN[0] + b[0], CEN[1] + b[3]]];
   const uAlfa = op.uAlfa || { value: 1 }, uGris = { value: op.gris === undefined ? 0.5 : op.gris }, uBase = { value: new THREE.Vector2(op.alfa[0], op.alfa[1]) };
+  const uPxC = { value: CONTORNO_PX }, uAltoPx = { value: 900 }, tam = new THREE.Vector2();
+  const alPintar = r => { r.getDrawingBufferSize(tam); uAltoPx.value = tam.y; uPxC.value = CONTORNO_PX * r.getPixelRatio(); };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), E = new THREE.Vector3(1, 1, 1), EJE = new THREE.Vector3(0, 1, 0);
   const flotas = [];
   TIPOS.forEach((tipo, k) => {
@@ -177,20 +179,38 @@ export function creaFlota(api, carriles, op) {
     const geo = m.geo(); geo.setAttribute('iAtr', iA);
     const fill = new THREE.InstancedMesh(geo, material('carro'), NA);
     fill.instanceMatrix.setUsage(THREE.DynamicDrawUsage); fill.frustumCulled = false; fill.name = 'autos-' + tipo.n; grupo.add(fill);
-    const ar = new THREE.InstancedBufferGeometry();
-    ar.setAttribute('position', new THREE.EdgesGeometry(m.geo(), 28).getAttribute('position'));
+    // contorno (2026-11-30, Gabriel: «haz lo mismo con los carros»): ya no todas las aristas, sólo la silueta. La misma malla,
+    // inflada CONTORNO_PX píxeles hacia afuera (dirección «de caja» desde el centro del auto) y empujada detrás del relleno.
+    const ar = new THREE.InstancedBufferGeometry(), pos = geo.getAttribute('position');
+    ar.setAttribute('position', pos);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, c = bb.getCenter(new THREE.Vector3()), hs = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const dir = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = (pos.getX(i) - c.x) / hs.x, y = (pos.getY(i) - c.y) / hs.y, z = (pos.getZ(i) - c.z) / hs.z;
+      const v = new THREE.Vector3(x * x * x / hs.x, y * y * y / hs.y, z * z * z / hs.z).normalize();
+      dir[i * 3] = v.x; dir[i * 3 + 1] = v.y; dir[i * 3 + 2] = v.z;
+    }
+    ar.setAttribute('aDir', new THREE.BufferAttribute(dir, 3));
     const aPos = new THREE.InstancedBufferAttribute(new Float32Array(NA * 3), 3), aGiro = new THREE.InstancedBufferAttribute(new Float32Array(NA * 2), 2);
     aPos.setUsage(THREE.DynamicDrawUsage); aGiro.setUsage(THREE.DynamicDrawUsage);
     ar.setAttribute('iPos', aPos); ar.setAttribute('iGiro', aGiro); ar.setAttribute('iAtr', iA);
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uAuto: LOD.auto, uAlfa, uGris, uBase },
-      vertexShader: /* glsl */`attribute vec3 iPos; attribute vec2 iGiro; attribute vec3 iAtr; uniform vec2 uAuto; uniform vec2 uBase; uniform float uAlfa; varying float vOp;
+      transparent: true, depthWrite: true, side: THREE.DoubleSide, uniforms: { uAuto: LOD.auto, uAlfa, uGris, uBase, uPx: uPxC, uAltoPx },
+      vertexShader: /* glsl */`attribute vec3 iPos; attribute vec2 iGiro; attribute vec3 iAtr; attribute vec3 aDir; uniform vec2 uAuto; uniform vec2 uBase; uniform float uAlfa;
+        uniform float uPx; uniform float uAltoPx; varying float vOp;
+        vec3 gira(vec3 p) { return vec3(p.x * iGiro.x + p.z * iGiro.y, p.y, -p.x * iGiro.y + p.z * iGiro.x); }
         void main() { vOp = iAtr.x * uAuto.x * uAlfa * (iAtr.z > 0.5 ? uBase.y : uBase.x);
-          vec3 p = position * uAuto.y; p = vec3(p.x * iGiro.x + p.z * iGiro.y, p.y, -p.x * iGiro.y + p.z * iGiro.x);
-          gl_Position = vOp < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p + iPos, 1.0); }`,
+          vec4 mv = viewMatrix * vec4(gira(position * uAuto.y) + iPos, 1.0);
+          vec3 nv = normalize((viewMatrix * vec4(gira(aDir), 0.0)).xyz + 1e-6);
+          bool orto = projectionMatrix[3][3] > 0.5;
+          float mpp = (orto ? 2.0 : 2.0 * max(-mv.z, 0.01)) / (projectionMatrix[1][1] * uAltoPx);
+          mv.xyz += nv * mpp * uPx;
+          if (orto) mv.z -= 0.6; else mv.xyz *= (length(mv.xyz) + 0.6) / max(length(mv.xyz), 0.01);
+          gl_Position = vOp < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv; }`,
       fragmentShader: /* glsl */`uniform float uGris; varying float vOp; void main() { gl_FragColor = vec4(vec3(uGris), vOp); }`
     });
-    const lin = new THREE.LineSegments(ar, mat); lin.frustumCulled = false; lin.name = 'autos-' + tipo.n + '-aristas'; grupo.add(lin);
+    const lin = new THREE.Mesh(ar, mat); lin.frustumCulled = false; lin.name = 'autos-' + tipo.n + '-contorno'; lin.onBeforeRender = alPintar; grupo.add(lin);
     flotas.push({ tipo, lista, fill, ar, aPos, aGiro, iA, nSitio: lista.filter(a => !a[0].ctx).length });
   });
   const F = Math.min(40, 0.3 * 100);   // m de fundido al entrar y salir de la ruta

@@ -8,3 +8,5 @@
   "Atlampa Vivienda Modular" y los escribe en `departamentos.json`. Los grupos de Rhino no sirven para esto.
 - 85 módulos se quitaron porque estorbaban el aro; 17 junto al aro pasan a comercio (`modcom`).
 - En el visor: botón Módulos en Capas; no se ocultan en los apartados. Gabriel no quiere tipologías como botones.
+- **Edificio en el visor (2026-11-30):** el modelo de Rhino `forrevit 002 - ventanas v7 control solar.3dm` reemplaza la vivienda del
+  Revit (con los núcleos del Revit). Cómo regenerarlo: `herramientas/revit-extractor/LEEME.md`, sección «La vivienda sale de Rhino».

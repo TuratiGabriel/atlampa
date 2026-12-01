@@ -110,7 +110,10 @@ export async function crea(api) {
   /* ---------- Textos 3D «hundidos» (atlampa-texto.js) ----------
      SIN_FICHAS: las láminas de la etapa 1 ya no llevan la ficha de texto (.hist-tarjeta); en false vuelven, y la cámara
      deja otra vez su hueco (lado). */
-  const SIN_FICHAS = true;
+  const SIN_FICHAS = false;
+  /* (2026-11-30, Gabriel: «que no salgan las fichas técnicas que estaban pero sí todo lo demás que aparecía»): el contenido
+     de la ficha (título, texto, cifras, fuente) se queda, sin el marco: ni recuadro, ni fondo, ni sombra (.hist-tarjeta--libre). */
+  const FICHA_SIN_MARCO = true;
   const T = api.texto;
   // el tramo de la vía (H.calles por nombre, o 'tren') más cercano a un punto: punto sobre él y su dirección local
   function viaCerca(via, u, v) {
@@ -142,7 +145,6 @@ export async function crea(api) {
   const gLim = new THREE.Group(); gLim.name = 'historia-limite'; gH.add(gLim);
   const gTex = new THREE.Group(); gTex.name = 'historia-textos'; gH.add(gTex);
   const gAut = new THREE.Group(); gAut.name = 'historia-coches'; gAut.visible = false; gH.add(gAut);
-  const gMar = {};
 
   /* ---------- 1. Toda la colonia (en tandas) ---------- */
   const EXT = { u0: Math.min(R.u0, CAJA_LIM[0] - 330), u1: Math.max(R.u1, CAJA_LIM[2] + 330), v0: Math.min(R.v0, CAJA_LIM[1] - 330), v1: Math.max(R.v1, CAJA_LIM[3] + 330) };
@@ -375,6 +377,8 @@ export async function crea(api) {
   let semP = 91;
   const azarP = () => { semP = (semP * 16807) % 2147483647; return (semP - 1) / 2147483646; };
   const distEqH = () => PA.mod.distEq(api.camaraEstado().h), lodP = d => G.lodK('personas', d);
+  // sobre el fondo negro (2026-11-30): relleno oscuro y contorno claro; al alejarse se aclaran (la silueta clara de siempre)
+  const estiloH = F => { if (F) F.estilo('#141516', '#b9bbb8', '#e2dfd8', '#b9bbb8'); return F; };
   // defs: [{ p: [[u, v]…] o [[u, v, z]…], z, n, vel, lado: () => m, perfil }] → una flota (una ruta por def, n personas en ella)
   function flotaHist(defs, padre, ro) {
     if (!PA) return null;
@@ -384,7 +388,7 @@ export async function crea(api) {
       rutas.push({ pts });
       for (let k = 0; k < d.n; k++) { const q = PA.mod.persona(azarP, rutas.length - 1, L, d.perfil || 'paseo', d.lado ? d.lado() : 0); q.vel *= d.vel || 1; personas.push(q); }
     });
-    return PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 });
+    return estiloH(PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 }));
   }
   const mueveFlota = (F, ms, op, vert, lod) => { if (F) F.actualiza(quieto.matches ? 0 : ms, distEqH(), op == null ? 1 : op, vert, lod || lodP); };
   const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
@@ -1770,15 +1774,27 @@ export async function crea(api) {
     const UE = canalNuevo(), UPi = canalNuevo(), UG = canalNuevo(), UP = canalNuevo(), UN = canalNuevo();
     const muros = filtraTri(copiaRevit(/^revit-vivienda-walls-/, UE), (u, v) => !enNucleo(u, v));
     const edif = new THREE.Group(); edif.add(muros, conCanal(losas('losa'), UE)); muros.visible = true;
-    const tapas = tapaVanos(copiaRevit(/^revit-vivienda-(windows|doors)-/, UPi), muros, UPi);
-    const vidrio = copiaRevit(/^revit-vivienda-(windows|doors)-/, UG);
+    // la vivienda es la de Rhino (forrevit 002 - ventanas v7 control solar, 2026-11-30): sus muros ya traen los vanos de
+    // v7, así que las tapas son los canceles v7 (y las puertas) pintados como muro; luego entran los canceles v7 con su
+    // vidrio y, al final, el control solar (atlampa-ventanas.js, la pieza vivienda-ventanas-v7 del visor)
+    const cancelesComoMuro = () => {
+      const g = copiaRevit(/^vivienda-ventanas-v7$/, UPi);
+      g.traverse(x => { if (x.isInstancedMesh) x.visible = false; else if (x.isMesh) { x.geometry = x.geometry.clone(); if (!x.geometry.attributes.normal) x.geometry.computeVertexNormals(); } });
+      return g;
+    };
+    const tapas = tapaVanos(new THREE.Group().add(cancelesComoMuro(), copiaRevit(/^revit-vivienda-doors-/, UPi)), muros, UPi);
+    tapas.traverse(x => { if (x.isGroup) x.visible = true; });
+    tapas.traverse(x => { if (x.isInstancedMesh) x.visible = false; });
+    const vidrio = copiaRevit(/^revit-vivienda-doors-/, UG);
+    const v7 = copiaRevit(/^vivienda-ventanas-v7$/, UG); let v7cs = null;
+    v7.traverse(x => { if (x.name === 'ventanas-v7-control-solar') v7cs = x; });
     const pasillos = conCanal(losas('pasillo'), UP);
     const nucleos = filtraTri(copiaRevit(/^revit-vivienda-walls-/, UN), (u, v) => enNucleo(u, v));
     tapas.visible = vidrio.visible = nucleos.visible = true;
     // los elevadores (sólo de planta baja hacia arriba): A al aro, B a los departamentos
     const ED = datosElevadores(), UEl = canalNuevo(), EST_E = (window.ATLAMPA_ESTACIONAMIENTO && window.ATLAMPA_ESTACIONAMIENTO.entrepiso) || 3.5;
     const elevs = armaElevadores(ED.A.concat(ED.B), { e: EST_E, desde: 0, c: UEl }); elevs.visible = false;
-    g4.add(edif, tapas, vidrio, pasillos, nucleos, elevs);
+    g4.add(edif, tapas, vidrio, v7, pasillos, nucleos, elevs);
     barridoSube(UE, edif); barridoSube(UG, vidrio); barridoSube(UP, pasillos); barridoSube(UN, nucleos);
     const CV = V3(C0[0], C0[1], 0);
 
@@ -1838,6 +1854,7 @@ export async function crea(api) {
         const a = tramo(k, 0.02, 0.3); edif.visible = a > 0; armaCanal(UE, a);
         vanosEn(UPi, UE, tramo(k, 0.32, 0.42), tramo(k, 0.44, 0.58), CV, 0, 100); tapas.visible = a > 0 && k < 0.58;
         const v = tramo(k, 0.54, 0.68); vidrio.visible = v > 0; armaCanal(UG, v);
+        v7.visible = v > 0; if (v7cs) v7cs.visible = tramo(k, 0.6, 0.7) > 0;   // (su sombreador no tiene canal: entran de una)
         const p = tramo(k, 0.62, 0.8); pasillos.visible = p > 0; armaCanal(UP, p);
         const n = tramo(k, 0.72, 0.92); nucleos.visible = n > 0; armaCanal(UN, n);
         const q = tramo(k, 0.8, 0.98); elevs.visible = q > 0; armaCanal(UEl, q);
@@ -2324,7 +2341,7 @@ export async function crea(api) {
           for (let q = 0; q < 2; q++) { const p = PA.mod.persona(azarP, rutasE.length - 1, L, 'residente', 0); p.vel = Math.abs(p.vel) * (q ? -1 : 1); persE.push(p); }
         }
       });
-      FE = PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 });
+      FE = estiloH(PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 }));
     }
     MARCA.estacionamiento = { g, piezas: [], rotulos: [], dur: 15000, durSale: 1600,
       aplica(k) {
@@ -2353,21 +2370,32 @@ export async function crea(api) {
     const P = window.ATLAMPA_HISTORIA_PAISAJE;
     const g = marcaEn(gH, 'gente'), az = G.aleatorio(41);
     const defs = [];
-    if (P) P.rutas.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 1.6 }));
+    // (2026-11-30) los andadores van por la retícula de navegación (prepara-personas.py: rodean puestos, mesas, bancas y
+    // jardineras); sólo si faltan esos datos, rectos de punta a punta como antes. Poco lado: el andador ya va despegado.
+    const HR = PA && PA.datos.historia;
+    if (HR && HR.length) HR.forEach(r => { const p = []; for (let i = 0; i < r.length; i += 2) p.push([r[i], r[i + 1]]); defs.push({ p, z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 0.4 }); });
+    else if (P) P.rutas.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 1.6 }));
     if (P && P.rutasAlto) P.rutasAlto.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: r[4] + 0.02, n: 1 + (az() < 0.5 ? 1 : 0), vel: 0.9, lado: () => (az() - 0.5) * 0.5 }));
-    const GU = G.GU, esq = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]], mitad = G.PRED.map((q, i) => [(q[0] + esq[i][0]) / 2, (q[1] + esq[i][1]) / 2]);
-    defs.push({ p: mitad.concat([mitad[0]]), z: 0.25, n: 26, vel: 1, lado: () => (az() - 0.5) * 1.6 });
+    // la banqueta: más cerca del predio que de la guarnición (los árboles de la banqueta van del lado de la calle)
+    const GU = G.GU, esq = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]], mitad = G.PRED.map((q, i) => [q[0] + (esq[i][0] - q[0]) * 0.33, q[1] + (esq[i][1] - q[1]) * 0.33]);
+    defs.push({ p: mitad.concat([mitad[0]]), z: 0.25, n: 26, vel: 1, lado: () => (az() - 0.5) * 0.6 });
     const F1 = flotaHist(defs, g, 14);
     // por el predio: las rutas de la retícula de navegación (accesos, puertas de las naves, núcleos), a la vista (sólo planta baja)
     let F2 = null;
     if (PA) {
       const pob = PA.mod.poblacion(PA.datos, W, G.aleatorio(53), perfil => perfil !== 'lamina' && perfil !== 'paseo');
-      F2 = PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 });
+      F2 = estiloH(PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 }));
+    }
+    // Gabriel (2026-11-30): las estaciones de Ecobici del predio, sólo con el proyecto completo (esta marca: «El proyecto» y el cierre)
+    let F3 = null;
+    if (PA && PA.mod.ecobici && PA.datos.ecobici) {
+      const eb = PA.mod.ecobici(PA.datos, W, G.aleatorio(67));
+      if (eb.personas.length) F3 = estiloH(PA.mod.flota(eb.rutas, eb.personas, { padre: g, renderOrder: 14 }));
     }
     let opGente = 0;
     MARCA.gente = { g, piezas: [], rotulos: [], dur: 2600, durSale: 900,
-      aplica(k) { opGente = k; if (k <= 0) { if (F1) F1.grupo.visible = false; if (F2) F2.grupo.visible = false; } },
-      latido(ms) { if (opGente > 0) { mueveFlota(F1, ms, opGente, false); mueveFlota(F2, ms, opGente, false); } }
+      aplica(k) { opGente = k; if (k <= 0) [F1, F2, F3].forEach(F => { if (F) F.grupo.visible = false; }); },
+      latido(ms) { if (opGente > 0) [F1, F2, F3].forEach(F => mueveFlota(F, ms, opGente, false)); }
     };
     mueveFlota(F1, 0, 0, false);
   }
@@ -2504,6 +2532,7 @@ export async function crea(api) {
     anima(1600, k => { if (tok === fondoTok) matFondo.opacity = de + (meta - de) * k; });
   }
   const capaRot = capa.querySelector('.hist-rotulos'), tarjeta = capa.querySelector('.hist-tarjeta'), cargaEl = capa.querySelector('.hist-carga');
+  if (FICHA_SIN_MARCO) tarjeta.classList.add('hist-tarjeta--libre');
   // el visor captura el puntero al arrastrar: en los botones y la tarjeta, el clic es de la presentación
   capa.addEventListener('pointerdown', ev => { if (ev.target.closest('.hist-nav, .hist-tarjeta')) ev.stopPropagation(); });
   capa.addEventListener('wheel', ev => { if (ev.target.closest('.hist-tarjeta')) ev.stopPropagation(); });
@@ -2564,11 +2593,13 @@ export async function crea(api) {
       const via = viaCerca(r.via, r.u, r.v), lim = limiteCerca(r.u, r.v);
       if (!via) return null;
       const afuera = r.fuera != null ? r.fuera : (lim && lim.dist < 60 && via.dist < 60);   // SUPUESTO: las vías pegadas al límite van por fuera de la línea
-      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 18, sepPx: 7, clave: r.texto };
+      const o = { p: V3(afuera ? lim.p[0] : via.p[0], afuera ? lim.p[1] : via.p[1], 0.8), d: dirMundo(via.p[0], via.p[1], via.d[0], via.d[1]), px: r.px || 13, sepPx: 7, clave: r.texto };
       if (afuera) o.fuera = dirMundo(lim.p[0], lim.p[1], lim.n[0], lim.n[1]);
       me = T.plano(tx, o, gTex, true);
+      // a escala colonia los edificios las tapaban (se perdían): siguen su calle y se inclinan con la perspectiva, pero encima
+      me.material.depthTest = false; me.renderOrder = 8;
     }
-    const op = arco ? 0.95 : 0.82, o = { mesh: me, tx, op };
+    const op = arco ? 0.95 : 0.92, o = { mesh: me, tx, op };
     me.material.opacity = 0;
     o.tw = anima(500, k => { me.material.opacity = op * k; }, null, (retrasoBase || 0) + (r.retraso || 0));
     return o;
@@ -2739,6 +2770,7 @@ export async function crea(api) {
     n = Math.max(0, Math.min(GUION.length - 1, n));
     const s = GUION[n], tok = ++irTok, mismo = n === idx;
     idx = n;
+    { const gN = raizG.children.find(o => o.name === 'nombres'); if (gN) gN.visible = etapaDe(n) !== 1; }   // los nombres de las calles del predio: no a escala colonia
     [].forEach.call(capa.querySelectorAll('[data-hist-ir]'), b => b.setAttribute('aria-current', String(+b.getAttribute('data-hist-ir') === n)));
     [].forEach.call(capa.querySelectorAll('.hist-nav-lista li[data-etapa]'), li => li.classList.toggle('en-etapa', +li.getAttribute('data-etapa') === etapaDe(n)));
     // si los nombres no caben a la izquierda de la brújula, sólo la slide actual lleva el suyo

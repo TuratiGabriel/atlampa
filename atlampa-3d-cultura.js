@@ -14,16 +14,12 @@ const Rc=t=>{t=((t%360)+360)%360;const dd=t-D.BULGE.th;if(Math.abs(dd)>=D.BULGE.
 const ringP=(t,off)=>{const R=Rc(t)+off;return [C[0]+R*Math.cos(t*deg),C[1]+R*Math.sin(t*deg)];};
 const sp=(r,b)=>[S[0]+r*Math.cos(b*deg),S[1]+r*Math.sin(b*deg)];
 const arc=(c,r,a0,a1,n)=>{n=n||Math.max(6,Math.ceil(Math.abs(a1-a0)/2));const o=[];for(let i=0;i<=n;i++){const a=(a0+(a1-a0)*i/n)*deg;o.push([c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)]);}return o;};
-const pd=(P,close=true)=>'M'+P.map(p=>f2(p[0])+','+f2(-p[1])).join('L')+(close?'Z':'');
 const L=D.lat;
 const toW=(a,b)=>[L.O[0]+a*L.U[0]+b*L.V[0],L.O[1]+a*L.U[1]+b*L.V[1]];
 const pArea=P=>{let a=0;for(let i=0,j=P.length-1;i<P.length;j=i++)a+=P[j][0]*P[i][1]-P[i][0]*P[j][1];return a/2;};
 const centroid=P=>{let A=0,cx=0,cy=0;for(let i=0,j=P.length-1;i<P.length;j=i++){const f=P[j][0]*P[i][1]-P[i][0]*P[j][1];A+=f;cx+=(P[j][0]+P[i][0])*f;cy+=(P[j][1]+P[i][1])*f;}A/=2;return [cx/(6*A),cy/(6*A)];};
 const inPoly=(x,y,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){if(((P[i][1]>y)!=(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c;}return c;};
 const fmt=n=>Math.round(n).toLocaleString('es-MX');
-const mc=m=>[(m.P[0][0]+m.P[2][0])/2,(m.P[0][1]+m.P[2][1])/2];
-const LVN={PB:'Planta baja · operativa',N1:'Nivel 1 · exposición permanente',N2:'Nivel 2 · exposición temporal',RF:'Azotea · social y comercio'};
-const LVZ={PB:'±0.00',N1:'+3.00',N2:'+6.00',RF:'+9.00'};
 
 const USE={core:{n:'Núcleo (elevador + montacargas)',s:'Núcleo',c:'--c-core'},bod:{n:'Bodega',s:'Bodega',c:'--c-bod'},ban:{n:'Baños',s:'Baños',c:'--c-ban'},ofi:{n:'Oficina',s:'Oficina',c:'--c-ofi'},maq:{n:'Cuarto de máquinas',s:'Máquinas',c:'--c-maq'},cam:{n:'Camerino',s:'Camerino',c:'--c-aud'},sp:{n:'Caja de exposición permanente',s:'Sala oscura',c:'--c-sperm'},st:{n:'Caja de exposición temporal',s:'Montaje',c:'--c-stemp'},tal:{n:'Taller abierto',s:'Taller',c:'--c-tall'},com:{n:'Comercio (café)',s:'Café',c:'--c-com'},exp:{n:'Módulo de exposición exterior',s:'Expo',c:'--c-sperm'},ban0:{n:'Isla de bancas',s:'Bancas',c:'--c-terr'}};
 const ZONE={sperm:{n:'Exposición permanente',c:'--c-sperm'},stemp:{n:'Exposición temporal',c:'--c-stemp'},terr:{n:'Terraza-grada',c:'--c-terr'},social:{n:'Azotea social',c:'--c-terr'}};
@@ -32,7 +28,6 @@ const modLabel=m=>USE[m.u].s;
 // escaleras en X: dos tramos largos que se cruzan, cada uno en su carril
 function laneFn(st,k){const r=st.lanes[k];if(st.ring)return a=>({p:ringP(a,r),n:[Math.cos(a*deg),Math.sin(a*deg)]});return a=>({p:[st.c[0]+r*Math.cos(a*deg),st.c[1]+r*Math.sin(a*deg)],n:[Math.cos(a*deg),Math.sin(a*deg)]});}
 function flights(st){const am=(st.a0+st.a1)/2,zm=(st.z0+st.z1)/2;return [{k:0,a0:st.a0,a1:am,z0:st.z0,z1:zm},{k:0,a0:st.a1,a1:am,z0:st.z0,z1:zm},{k:1,a0:am,a1:st.a0,z0:zm,z1:st.z1},{k:1,a0:am,a1:st.a1,z0:zm,z1:st.z1}].map(f=>Object.assign(f,{fn:laneFn(st,f.k)}));}
-function laneStrip(fn,a0,a1,w){const n=Math.max(6,Math.ceil(Math.abs(a1-a0)/1.5));const A=[],B=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;const q=fn(a);A.push([q.p[0]+q.n[0]*w,q.p[1]+q.n[1]*w]);B.push([q.p[0]-q.n[0]*w,q.p[1]-q.n[1]*w]);}return A.concat(B.reverse());}
 // fachada de diagonales: nodos cada 10° en tres planos escalonados
 function gridMembers(){const out=[];const G=D.grid;const nodes=[];for(let b=G.b0;b<=G.b1+1e-6;b+=G.step)nodes.push(b);
   for(const pl of G.planes){const z0=pl.z0,z1=z0+3-LV.slab;const skip=b=>pl.skip&&b>pl.skip[0]&&b<pl.skip[1];
@@ -47,7 +42,6 @@ const D=window.DATA, AC=window.AC, deg=Math.PI/180, LV=D.lv, C=D.C, S=D.S, F=D.F
 const v2=p=>new THREE.Vector2(p[0],p[1]);
 function shapeOf(P,holes){const s=new THREE.Shape(P.map(v2));(holes||[]).forEach(H=>s.holes.push(new THREE.Path(H.map(v2))));return s;}
 function extr(P,z0,z1,holes){const g=new THREE.ExtrudeGeometry(shapeOf(P,holes),{depth:z1-z0,bevelEnabled:false,curveSegments:2});g.rotateX(-Math.PI/2);g.translate(0,z0,0);return g;}
-function flat(P,z,holes){const g=new THREE.ShapeGeometry(shapeOf(P,holes));g.rotateX(-Math.PI/2);g.translate(0,z,0);return g;}
 function inset(P,d){const n=P.length,s=AC.pArea(P)>0?1:-1;return P.map((p,i)=>{const a=P[(i-1+n)%n],b=P[(i+1)%n];const tx=b[0]-a[0],ty=b[1]-a[1],l=Math.hypot(tx,ty)||1;return [p[0]+s*(-ty/l)*d,p[1]+s*(tx/l)*d];});}
 function walls(P,z0,z1,open){const pos=[];const n=P.length;for(let i=0;i<(open?n-1:n);i++){const a=P[i],b=P[(i+1)%n];pos.push(a[0],z0,-a[1],b[0],z0,-b[1],b[0],z1,-b[1],a[0],z0,-a[1],b[0],z1,-b[1],a[0],z1,-a[1]);}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();return g;}
 function mullions(P,z0,z1,step){const pos=[];let acc=0;const n=P.length;for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];const l=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=step-acc;while(t<l){const x=a[0]+(b[0]-a[0])*t/l,y=a[1]+(b[1]-a[1])*t/l;pos.push(x,z0,-y,x,z1,-y);t+=step;}acc=(acc+l)%step;}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));return g;}
@@ -71,15 +65,9 @@ function ribbon(samples,w,th,par,pt){const pos=[],idx=[];const m=samples.length;
     const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(p2,3));gg.setIndex(i2);gg.computeVertexNormals();gs.push(gg);}
   return mergeGeometries(gs);}
 const pt_w=.15;function push2(arr,q,o,dz){arr.push(q.p[0]+q.n[0]*o,q.z+dz,-(q.p[1]+q.n[1]*o));}
-function polySamples(P){const out=[];for(let i=0;i<P.length;i++){const a=P[Math.max(0,i-1)],b=P[Math.min(P.length-1,i+1)];const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;out.push({p:[P[i][0],P[i][1]],n:[-dy/l,dx/l],z:P[i][2]});}return out;}
-function ringSamples(t0,t1){const out=[];const n=Math.ceil((t1-t0)/1);for(let i=0;i<=n;i++){const t=t0+(t1-t0)*i/n;const R=AC.Rc(t);out.push({p:[C[0]+R*Math.cos(t*deg),C[1]+R*Math.sin(t*deg)],n:[Math.cos(t*deg),Math.sin(t*deg)],z:LV.ring});}return out;}
-function stairRibbon(fn,a0,a1,z0,z1,w,th){const n=Math.max(8,Math.ceil(Math.abs(a1-a0)/1.2));const s=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;const q=fn(a);s.push({p:q.p,n:q.n,z:z0+(z1-z0)*i/n});}return ribbon(s,w,th,0);}
-function treads(fn,a0,a1,z0,z1,w){const steps=Math.max(4,Math.round(Math.abs(z1-z0)/.167));const pos=[];for(let i=1;i<steps;i++){const t=i/steps,a=a0+(a1-a0)*t,z=z0+(z1-z0)*t+.01,q=fn(a);pos.push(q.p[0]+q.n[0]*w,z,-(q.p[1]+q.n[1]*w),q.p[0]-q.n[0]*w,z,-(q.p[1]-q.n[1]*w));}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));return g;}
 function sector(c,r0,r1,b0,b1){const A=[],B=[];const n=Math.ceil((b1-b0)/2);for(let i=0;i<=n;i++){const b=(b0+(b1-b0)*i/n)*deg;A.push([c[0]+r1*Math.cos(b),c[1]+r1*Math.sin(b)]);B.push([c[0]+r0*Math.cos(b),c[1]+r0*Math.sin(b)]);}return A.concat(B.reverse());}
-function frustum(b,t,h){const B=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]],T=[[t[0],t[1]],[t[2],t[1]],[t[2],t[3]],[t[0],t[3]]];const pos=[];for(let i=0;i<4;i++){const j=(i+1)%4;const v=[[B[i],0],[B[j],0],[T[j],h],[B[i],0],[T[j],h],[T[i],h]];for(const [q,z] of v)pos.push(q[0],z,-q[1]);}for(const [q,z] of [[T[0],h],[T[1],h],[T[2],h],[T[0],h],[T[2],h],[T[3],h]])pos.push(q[0],z,-q[1]);const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();return g;}
 
 
-function tube(a,b,r){const A=new THREE.Vector3(a[0],a[2],-a[1]),B=new THREE.Vector3(b[0],b[2],-b[1]);const len=A.distanceTo(B);const g=new THREE.CylinderGeometry(r,r,len,8);g.translate(0,len/2,0);const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize());g.applyQuaternion(q);g.translate(A.x,A.y,A.z);return g;}
 
 // ---------- construcción para el visor de Atlampa (sin contexto ni vidrios) ----------
 export const DX = 497.9986, DY = 392.0954, DZ = 0.52;   // con los módulos, donde están en Contexto.3dm (2026-10-09)

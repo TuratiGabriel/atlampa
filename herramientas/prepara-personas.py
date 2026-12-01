@@ -20,12 +20,14 @@ import json
 import math
 import pickle
 import random
+import re
 import sys
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 from scipy.sparse.csgraph import dijkstra
+from shapely.geometry import Point, Polygon
 
 AQUI = Path(__file__).resolve().parent.parent
 SIM = AQUI.parent
@@ -49,10 +51,190 @@ def carga():
 E = carga()
 RES = 0.5
 ny, nx = E.camina.shape
-camina = E.camina
+# ---- mobiliario del mercado (2026-11-30, Gabriel: «que no puedan pasar por encima de nada, ni bancas») ----
+# La simulación no trae el mobiliario: se rasteriza aquí de atlampa-mercado.js (bancas, mesas, puestos, arriates,
+# humedales, plataformas, escaleras, tanques, jardineras…). Cuenta todo lo que tenga algo entre 0.45 y 2.0 m de alto
+# (de la rodilla a la cabeza): lo de la planta alta (≥ 4.28) y los pisos no estorban.
+MER = json.loads(re.search(r"=\s*(\{.*\})\s*;?\s*$", (AQUI / "atlampa-mercado.js").read_text(encoding="utf8"), re.M).group(1))
+BANDA = (0.45, 2.0)
+
+
+def raster_tris(arr, M):
+    a = np.asarray(arr, float).reshape(-1, 3, 3)
+    for A, B, C in a:
+        L = max(np.linalg.norm(B - A), np.linalg.norm(C - A), np.linalg.norm(C - B))
+        n = max(1, int(math.ceil(L / 0.2)))
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1)); k = (i + j) <= n
+        P = A + np.outer(i[k] / n, B - A) + np.outer(j[k] / n, C - A)
+        P = P[(P[:, 2] > BANDA[0]) & (P[:, 2] < BANDA[1])]
+        if not len(P):
+            continue
+        jj = ((P[:, 0] - E.u0) / RES).astype(int); ii = ((P[:, 1] - E.v0) / RES).astype(int)
+        ok = (ii >= 0) & (ii < ny) & (jj >= 0) & (jj < nx)
+        M[ii[ok], jj[ok]] = True
+    return M
+
+
+MUEBLE = np.zeros((ny, nx), bool)
+for k in ("plataforma", "escalera", "local", "banca", "humedal", "agua_p", "arriate"):
+    raster_tris(MER["paso3"][k], MUEBLE)
+MESAS = raster_tris(MER["paso3"]["mesa"], np.zeros((ny, nx), bool)) | raster_tris(MER["sur"]["mesa_pb"], np.zeros((ny, nx), bool))
+MUEBLE |= MESAS
+for k in ("tanque", "cama", "columna", "escalera", "cubo", "local_pb", "jardinera"):
+    raster_tris(MER["sur"][k], MUEBLE)
+# el paisaje del Modo historia (Boceto 01d, atlampa-historia-paisaje.js): arbustivas, jardín inundable, agua y troncos.
+# Los cubresuelos de pasto y pétreo sí se pisan. (La simulación sólo trae el paisaje viejo: laguna, estanques y filtros.)
+HP = json.loads(re.search(r"=\s*(\{.*\})\s*;?\s*$", (AQUI / "atlampa-historia-paisaje.js").read_text(encoding="utf8"), re.M).group(1))
+
+
+def poli(pol):
+    out = []
+    for p in pol:
+        anillos = [[(r[i], r[i + 1]) for i in range(0, len(r) - 1, 2)] for r in p]
+        g = Polygon(anillos[0], [a for a in anillos[1:] if len(a) >= 3]).buffer(0)
+        if not g.is_empty:
+            out.append(g)
+    return out
+
+
+PAISAJE = np.zeros((ny, nx), bool)
+for m in HP["manchas"]:
+    if m["cat"] in ("Arbustiva", "Jardín inundable"):
+        for g in poli(m["pol"]):
+            PAISAJE |= E.raster(g)
+for a in HP["agua"]:
+    for g in poli(a["pol"]):
+        PAISAJE |= E.raster(g)
+for t in HP["arboles"]:
+    PAISAJE |= (E.X - t["c"][0]) ** 2 + (E.Y - t["c"][1]) ** 2 < 0.6 ** 2
+MUEBLE |= PAISAJE
+print("paisaje de historia: m2 bloqueados", PAISAJE.sum() * RES * RES)
+LIBRE0 = E.camina & ~MUEBLE                                   # sin holgura: para hallar el adentro de los puestos
+lab0, nl0 = ndimage.label(LIBRE0, structure=np.ones((3, 3)))
+area0 = ndimage.sum(np.ones_like(lab0), lab0, index=np.arange(1, nl0 + 1)) * RES * RES
+PRINCIPAL0 = lab0 == 1 + int(np.argmax(area0))
+BLOQ_M = ndimage.binary_dilation(MUEBLE, iterations=1)        # 0.5 m de holgura alrededor de cada mueble
+# el muro de fachada de las naves ya lo pone la simulación (con sus puertas provisionales): lo que el modelo del mercado
+# dibuja a ≤ 1.2 m del perímetro (sus propias fachadas y cortinas) no cuenta, para que esas puertas no se cierren
+for _nv in E.naves:
+    _franja = E.raster(_nv["huella"].exterior.buffer(1.2))
+    MUEBLE &= ~_franja
+    BLOQ_M &= ~_franja
+camina = E.camina & ~BLOQ_M
+
+# ---- estaciones de Ecobici dentro del predio (sólo se ven con el proyecto completo; aquí ya estorban) ----
+# SUPUESTO: 10 anclajes (8 o 6 si no cabe) a 0.85 m + tótem, 2.2 m de fondo, a cielo abierto, a 2.6–8.2 m del borde del predio y paralelas a él, a ≥ 3 m
+# de un acceso y a ≥ 40 m entre sí; se buscan en las orillas de BUSCA_ECOBICI (la poniente no tiene lugar: todo es techo o acceso).
+N_ANCLA, PASO_ANCLA, FONDO = 10, 0.85, 2.2
+LARGO_EST = N_ANCLA * PASO_ANCLA + 1.4
+pred = E.s["pred"]
+
+
+def rect_celdas(c, t, largo, fondo, margen):
+    """Celdas del rectángulo centrado en c, eje largo t, con margen."""
+    n = (-t[1], t[0])
+    hl, hf = largo / 2 + margen, fondo / 2 + margen
+    poly = Polygon([(c[0] + t[0] * a * hl + n[0] * b * hf, c[1] + t[1] * a * hl + n[1] * b * hf) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    return E.raster(poly)
+
+
+ECOBICI = []
+# bajo techo: la caja de cada edificio de planta baja (industria, cultura, naves) con 3 m de alero; ahí no van
+TECHADO = np.zeros((ny, nx), bool)
+for _z in ("industria", "cultura", "mercado norte", "mercado sur"):
+    TECHADO |= E.raster(E.zonas[_z].envelope.buffer(3.0))
+_borde = pred.exterior
+# SUPUESTO: dónde se buscan (orillas del predio que quedan a cielo abierto en «El proyecto», vistas desde arriba: la
+# vivienda cubre buena parte del predio): norte (Eulalia Guzmán), poniente (Fresno) y sur (Clavel).
+BUSCA_ECOBICI = [("norte", (488.0, 488.3)), ("poniente", (448.0, 412.0)), ("sur", (485.0, 322.2))]
+def busca_estacion(ap, nA):
+    largo = nA * PASO_ANCLA + 1.4
+    for d in np.arange(0.0, 60.0, 1.0):
+        for sg in (1, -1):
+            s0 = _borde.project(Point(ap)) + sg * d          # a lo largo del borde
+            q = _borde.interpolate(s0 % _borde.length); q2 = _borde.interpolate((s0 + 0.5) % _borde.length)
+            t = (q2.x - q.x, q2.y - q.y); lt = math.hypot(*t) or 1; t = (t[0] / lt, t[1] / lt)
+            n = (-t[1], t[0])
+            for off in np.arange(2.6, 9.0, 0.8):
+                c = (q.x + n[0] * off, q.y + n[1] * off)
+                if not pred.contains(Point(c)):
+                    c = (q.x - n[0] * off, q.y - n[1] * off)
+                if not pred.contains(Point(c)) or any(math.hypot(c[0] - e["c"][0], c[1] - e["c"][1]) < 40 for e in ECOBICI):
+                    continue
+                if any(math.hypot(c[0] - b["punto"][0], c[1] - b["punto"][1]) < 3 + largo / 2 for b in E.accesos):
+                    continue
+                R = rect_celdas(c, t, largo, FONDO, 0.6)
+                if R.sum() and (camina[R] & E.en_predio[R] & (E.zona_id[R] == 0) & ~TECHADO[R]).all():   # a cielo abierto
+                    # la bici asoma hacia el lado del predio (por donde se toma)
+                    mira = (n[0], n[1]) if pred.contains(Point(c[0] + n[0] * 3, c[1] + n[1] * 3)) else (-n[0], -n[1])
+                    return dict(c=(float(c[0]), float(c[1])), t=t, mira=mira, n=nA, largo=largo)
+    return None
+
+
+for nombre_eb, ap in BUSCA_ECOBICI:
+    for nA in (N_ANCLA, 8, 6):         # si no cabe la de 10 anclajes, una más corta
+        mejor = busca_estacion(ap, nA)
+        if mejor:
+            mejor["acceso"] = nombre_eb
+            ECOBICI.append(mejor)
+            camina = camina & ~rect_celdas(mejor["c"], mejor["t"], mejor["largo"], FONDO, 0.5)
+            break
+print("ecobici", [(e["acceso"], e["n"], [round(x, 1) for x in e["c"]]) for e in ECOBICI])
+
+# ---- dónde atienden y dónde se sientan (se eligen antes del grafo: el asiento también estorba) ----
+azar_e = random.Random(20261130)
+_dt, (_ii, _jj) = ndimage.distance_transform_edt(~PRINCIPAL0, return_indices=True)
+PUESTOS = []     # (celda, (fu, fv) hacia el pasillo, celdas del puesto)
+for l, a in enumerate(area0, start=1):
+    if not (1.0 <= a <= 12.0):
+        continue
+    cs = np.argwhere(lab0 == l)
+    if PRINCIPAL0[cs[0][0], cs[0][1]] or not E.en_predio[cs[0][0], cs[0][1]]:
+        continue
+    cen = cs.mean(axis=0)
+    c = tuple(int(x) for x in cs[np.argmin(((cs - cen) ** 2).sum(axis=1))])
+    if _dt[c] * RES > 3.0:        # sin pasillo cerca: no es un puesto (bodega, hueco)
+        continue
+    m = (_ii[c], _jj[c]); fu, fv = m[1] - c[1], m[0] - c[0]; lf = math.hypot(fu, fv) or 1
+    PUESTOS.append((c, (fu / lf, fv / lf), set(map(tuple, cs.tolist()))))
+labM, nM = ndimage.label(MESAS, structure=np.ones((3, 3)))
+ASIENTOS = []    # (celda, (fu, fv) hacia la mesa o al frente de la banca, tipo)
+OCUPA = np.zeros((ny, nx), bool)
+for l in range(1, nM + 1):
+    sel = labM == l
+    cs = np.argwhere(sel)
+    if len(cs) < 2:
+        continue
+    cen = cs.mean(axis=0)
+    anillo = ndimage.binary_dilation(sel, iterations=2) & ~ndimage.binary_dilation(sel, iterations=1) & camina
+    cand = [tuple(int(x) for x in q) for q in np.argwhere(anillo)]
+    azar_e.shuffle(cand)
+    cuantos, puestos_m = azar_e.choice((1, 2, 2, 3)), []
+    for q in cand:
+        if len(puestos_m) >= cuantos:
+            break
+        if any(abs(q[0] - p[0]) + abs(q[1] - p[1]) < 3 for p in puestos_m):
+            continue
+        puestos_m.append(q)
+    for q in puestos_m:
+        fu, fv = cen[1] - q[1], cen[0] - q[0]; lf = math.hypot(fu, fv) or 1
+        ASIENTOS.append((q, (fu / lf, fv / lf), "mesa"))
+        OCUPA[q] = True
+for b in MER.get("bancas_patio", []):
+    c = E.celda((b[0], b[1]))
+    if not (0 <= c[0] < ny and 0 <= c[1] < nx):
+        continue
+    m = (_ii[c], _jj[c]); fu, fv = m[1] - c[1], m[0] - c[0]; lf = math.hypot(fu, fv) or 1   # al lado libre más cercano
+    ASIENTOS.append((c, (fu / lf, fv / lf), "banca"))
+camina = camina & ~OCUPA
+print("puestos", len(PUESTOS), "asientos", len(ASIENTOS))
+
+_lab, _n = ndimage.label(camina, structure=np.ones((3, 3)))
+_ar = ndimage.sum(np.ones_like(_lab), _lab, index=np.arange(1, _n + 1)) * RES * RES
+camina = _lab == 1 + int(np.argmax(_ar))       # sólo lo que se alcanza desde los accesos (ni el adentro de los puestos ni lo cercado por jardineras)
+print("caminable: componentes", _n, "m2 de la principal", round(float(_ar.max())), "(las demás quedan fuera)")
+E.camina = camina
 holgado = ndimage.binary_erosion(camina, iterations=1)      # 0.5 m de las cosas: el jalado de cuerda no roza
-idx = -np.ones(camina.shape, dtype=np.int64)
-idx[camina] = np.arange(int(camina.sum()))
 G, idx = E.grafo()
 
 
@@ -110,6 +292,8 @@ def camino(a, b):
     """Celdas de a a b (desde b hacia atrás por los predecesores de a)."""
     if a == b:
         return [a]
+    if a is None or b is None or idx[a] < 0 or idx[b] < 0:     # una celda que el mobiliario tapó: no hay camino
+        return None
     d, pre = desde(a)
     s = int(idx[a]); k = int(idx[b])
     if not np.isfinite(d[k]):
@@ -143,6 +327,8 @@ def lista(p, k=1):
 def puntos_en(zona, n, minsep=0.0):
     zid = E.zona_nombres.index(zona)
     ok = np.argwhere((E.zona_id == zid) & holgado & E.en_predio)
+    if len(ok) < n:      # la zona quedó cercada (el pasto de cultura rodeado de arbustivas): a su orilla, por fuera
+        ok = np.argwhere(ndimage.binary_dilation(E.zona_id == zid, iterations=16) & holgado & E.en_predio)
     azar.shuffle(ok.tolist())
     ls = ok.tolist(); azar.shuffle(ls)
     return [tuple(c) for c in ls[:n]]
@@ -192,6 +378,9 @@ def sube_nucleo(nuc):
 
 
 nucs = [n for n in E.nodos_nucleo if n["celda"]]
+for n in nucs:      # la celda frente a la puerta del núcleo, otra vez sobre lo caminable (el mobiliario pudo taparla)
+    n["celda"] = libre(n["nodo"], 4.0)
+nucs = [n for n in nucs if n["celda"]]
 dos = list(range(len(accesos)))
 for r in range(PERFILES["residente"]):
     nuc = nucs[r % len(nucs)]
@@ -222,6 +411,7 @@ for r in range(PERFILES["comprador"]):
     a = accesos[azar.choice(dos)]
     meta = puntos_en(nombre, 1)
     if not meta or not dentro_p or not fuera_p:
+        print("  comprador sin puerta", nombre, bool(meta), dentro_p, fuera_p)
         continue
     t = une(tramo(acc_cel[a["id"]], fuera_p), tramo(fuera_p, dentro_p), tramo(dentro_p, meta[0]))
     agrega("comprador", lista(t) if t else None, nombre)
@@ -300,9 +490,61 @@ for k, p in enumerate(LAMINA):
     t = une(*[tramo(a, b) for a, b in zip(cs[:-1], cs[1:])])
     agrega("lamina", lista(t) if t else None, "lámina %d" % (k + 1))
 
+# ---- estancias (2026-11-30): quien atiende los puestos y quien se sienta (bancas y mesas); algunos se paran y se van ----
+# Cada ruta con "e": [pausa al inicio (s), pausa al final (s), modo (1 sentado al inicio, 2 atiende), fu, fv (a dónde mira
+# en las pausas)]. El visor hace el ciclo: pausa 0 → camina → pausa 1 → regresa. SUPUESTOS editables: 3 de cada 4 puestos
+# atendidos; la mitad de los sentados no se para; los que se paran van a un acceso o a una puerta de las naves.
+def r2(x):
+    return round(float(x), 2)
+
+
+for c, (fu, fv), cs in PUESTOS:
+    if azar_e.random() > 0.75:
+        continue
+    p = pt(c)
+    pts = [(r2(p[0]), r2(p[1]), Z0, 1)]
+    ok = False
+    for sgn in (1, -1):        # se mueve a lo largo del mostrador (perpendicular a donde mira), si cabe
+        q = (p[0] - fv * 0.8 * sgn, p[1] + fu * 0.8 * sgn)
+        if E.celda(q) in cs:
+            pts.append((r2(q[0]), r2(q[1]), Z0, 1)); ok = True
+            break
+    if not ok:
+        pts.append((r2(p[0] + fu * 0.15), r2(p[1] + fv * 0.15), Z0, 1))
+    rutas.append({"p": "sirve", "pts": pts, "n": "puesto", "e": [r2(4 + azar_e.random() * 10), r2(4 + azar_e.random() * 10), 2, r2(fu), r2(fv)]})
+
+destinos = [acc_cel[a["id"]] for a in accesos] + [c for c in (libre(p, 4.0) for _, p in puertas) if c]
+for c, (fu, fv), tp in ASIENTOS:
+    p = pt(c)
+    asiento = (r2(p[0]), r2(p[1]), Z0, 1)
+    se_va = azar_e.random() < 0.5
+    t = None
+    if se_va:
+        ini = libre((p[0] - fu * 0.8, p[1] - fv * 0.8), 3.0) if tp == "mesa" else libre((p[0] + fu * 0.8, p[1] + fv * 0.8), 3.0)
+        dest = azar_e.choice(destinos)
+        t = tramo(ini, dest) if ini else None
+    if t:
+        rutas.append({"p": "sienta", "pts": [asiento] + lista(t), "n": tp,
+                      "e": [r2(20 + azar_e.random() * 45), r2(1 + azar_e.random() * 4), 1, r2(fu), r2(fv)]})
+    else:
+        rutas.append({"p": "sienta", "pts": [asiento, (r2(p[0] + fu * 0.2), r2(p[1] + fv * 0.2), Z0, 1)], "n": tp,
+                      "e": [99999, 0, 1, r2(fu), r2(fv)]})
+
+# ---- las rutas de «El proyecto» del Modo historia (andadores del Boceto 01d): eran rectas de punta a punta y cruzaban
+# puestos y jardineras; aquí se trazan por la retícula. Las de los pisos altos (rutasAlto) se quedan como están.
+HIST = []
+for r in HP["rutas"]:
+    a0, b0 = libre((r[0], r[1]), 4.0), libre((r[2], r[3]), 4.0)
+    t = tramo(a0, b0) if a0 and b0 else None
+    if t and len(t) >= 2:
+        HIST.append([x for q in t for x in (round(q[0], 2), round(q[1], 2))])
+print("rutas de historia", len(HIST), "de", len(HP["rutas"]))
+
 # ---- verificación: ningún punto ni tramo (salvo dentro de núcleos, k = 0) cae en lo bloqueado ----
 malos = 0
 for r in rutas:
+    if "e" in r:          # estancias: el asiento y el puesto están dentro del mueble a propósito
+        continue
     prev = None
     for u, v, z, k in r["pts"]:
         if k == 0:
@@ -313,10 +555,28 @@ for r in rutas:
             # el último punto de un tramo (la cara del núcleo) puede quedar sobre el borde: se tolera a < 0.8 m
             malos += 0 if any(math.hypot(u - n["cara"][0], v - n["cara"][1]) < 0.3 for n in nucs) else 1
         prev = (u, v)
-print("rutas", len(rutas), {p: sum(1 for r in rutas if r["p"] == p) for p in PERFILES | {"lamina": 3}}, "puntos fuera:", malos)
+# y nada cruza el mobiliario (muestreo cada 0.1 m; las estancias, desde que salen del asiento o del puesto)
+cruces = 0
+for r in rutas:
+    P = r["pts"][1:] if "e" in r else r["pts"]
+    for (u0, v0, z0, k0), (u1, v1, z1, k1) in zip(P[:-1], P[1:]):
+        if k0 == 0 or k1 == 0:
+            continue
+        n = int(math.hypot(u1 - u0, v1 - v0) / 0.1) + 1
+        for q in range(n + 1):
+            i, j = cel((u0 + (u1 - u0) * q / n, v0 + (v1 - v0) * q / n))
+            if 0 <= i < ny and 0 <= j < nx and MUEBLE[i, j]:
+                cruces += 1
+                print("  cruza", r["p"], r["n"], round(u0, 1), round(v0, 1), "->", round(u1, 1), round(v1, 1))
+                break
+print("tramos que cruzan mobiliario:", cruces)
+print("rutas", len(rutas), {p: sum(1 for r in rutas if r["p"] == p) for p in PERFILES | {"lamina": 3, "sirve": 0, "sienta": 0}}, "puntos fuera:", malos)
 
 datos = {
-    "rutas": [{"p": r["p"], "n": r["n"], "pts": [x for q in r["pts"] for x in q]} for r in rutas],
+    "rutas": [dict({"p": r["p"], "n": r["n"], "pts": [x for q in r["pts"] for x in q]}, **({"e": r["e"]} if "e" in r else {})) for r in rutas],
+    # estaciones de Ecobici: [u, v, tu, tv (eje largo), mu, mv (hacia donde asoman las bicis), anclajes]
+    "historia": HIST,
+    "ecobici": [[r2(e["c"][0]), r2(e["c"][1]), r2(e["t"][0]), r2(e["t"][1]), r2(e["mira"][0]), r2(e["mira"][1]), e["n"]] for e in ECOBICI],
     "laguna": [round(lc[0], 2), round(lc[1], 2), lag["r"]],
     "nave_puertas": [{"n": n, "p": [round(p[0], 2), round(p[1], 2)]} for n, p in puertas],
     "accesos": [{"id": a["id"], "p": [round(acc_pt(a)[0], 2), round(acc_pt(a)[1], 2)]} for a in accesos],
