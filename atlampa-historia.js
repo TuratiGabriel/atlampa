@@ -378,6 +378,8 @@ export async function crea(api) {
   let semP = 91;
   const azarP = () => { semP = (semP * 16807) % 2147483647; return (semP - 1) / 2147483646; };
   const distEqH = () => PA.mod.distEq(api.camaraEstado().h), lodP = d => G.lodK('personas', d);
+  // sobre el fondo negro (2026-11-30): relleno oscuro y contorno claro; al alejarse se aclaran (la silueta clara de siempre)
+  const estiloH = F => { if (F) F.estilo('#141516', '#b9bbb8', '#e2dfd8', '#b9bbb8'); return F; };
   // defs: [{ p: [[u, v]…] o [[u, v, z]…], z, n, vel, lado: () => m, perfil }] → una flota (una ruta por def, n personas en ella)
   function flotaHist(defs, padre, ro) {
     if (!PA) return null;
@@ -387,7 +389,7 @@ export async function crea(api) {
       rutas.push({ pts });
       for (let k = 0; k < d.n; k++) { const q = PA.mod.persona(azarP, rutas.length - 1, L, d.perfil || 'paseo', d.lado ? d.lado() : 0); q.vel *= d.vel || 1; personas.push(q); }
     });
-    return PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 });
+    return estiloH(PA.mod.flota(rutas, personas, { padre, renderOrder: ro || 9 }));
   }
   const mueveFlota = (F, ms, op, vert, lod) => { if (F) F.actualiza(quieto.matches ? 0 : ms, distEqH(), op == null ? 1 : op, vert, lod || lodP); };
   const gPer = new THREE.Group(); gPer.name = 'historia-personas'; gPer.visible = false; gH.add(gPer);
@@ -2327,7 +2329,7 @@ export async function crea(api) {
           for (let q = 0; q < 2; q++) { const p = PA.mod.persona(azarP, rutasE.length - 1, L, 'residente', 0); p.vel = Math.abs(p.vel) * (q ? -1 : 1); persE.push(p); }
         }
       });
-      FE = PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 });
+      FE = estiloH(PA.mod.flota(rutasE, persE, { padre: g, renderOrder: 14 }));
     }
     MARCA.estacionamiento = { g, piezas: [], rotulos: [], dur: 15000, durSale: 1600,
       aplica(k) {
@@ -2356,21 +2358,32 @@ export async function crea(api) {
     const P = window.ATLAMPA_HISTORIA_PAISAJE;
     const g = marcaEn(gH, 'gente'), az = G.aleatorio(41);
     const defs = [];
-    if (P) P.rutas.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 1.6 }));
+    // (2026-11-30) los andadores van por la retícula de navegación (prepara-personas.py: rodean puestos, mesas, bancas y
+    // jardineras); sólo si faltan esos datos, rectos de punta a punta como antes. Poco lado: el andador ya va despegado.
+    const HR = PA && PA.datos.historia;
+    if (HR && HR.length) HR.forEach(r => { const p = []; for (let i = 0; i < r.length; i += 2) p.push([r[i], r[i + 1]]); defs.push({ p, z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 0.4 }); });
+    else if (P) P.rutas.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: 0.25, n: 2 + (az() < 0.5 ? 1 : 0), vel: 1, lado: () => (az() - 0.5) * 1.6 }));
     if (P && P.rutasAlto) P.rutasAlto.forEach(r => defs.push({ p: [[r[0], r[1]], [r[2], r[3]]], z: r[4] + 0.02, n: 1 + (az() < 0.5 ? 1 : 0), vel: 0.9, lado: () => (az() - 0.5) * 0.5 }));
-    const GU = G.GU, esq = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]], mitad = G.PRED.map((q, i) => [(q[0] + esq[i][0]) / 2, (q[1] + esq[i][1]) / 2]);
-    defs.push({ p: mitad.concat([mitad[0]]), z: 0.25, n: 26, vel: 1, lado: () => (az() - 0.5) * 1.6 });
+    // la banqueta: más cerca del predio que de la guarnición (los árboles de la banqueta van del lado de la calle)
+    const GU = G.GU, esq = [[GU.o, GU.s], [GU.e, GU.s], [GU.e, GU.n], [GU.o, GU.n]], mitad = G.PRED.map((q, i) => [q[0] + (esq[i][0] - q[0]) * 0.33, q[1] + (esq[i][1] - q[1]) * 0.33]);
+    defs.push({ p: mitad.concat([mitad[0]]), z: 0.25, n: 26, vel: 1, lado: () => (az() - 0.5) * 0.6 });
     const F1 = flotaHist(defs, g, 14);
     // por el predio: las rutas de la retícula de navegación (accesos, puertas de las naves, núcleos), a la vista (sólo planta baja)
     let F2 = null;
     if (PA) {
       const pob = PA.mod.poblacion(PA.datos, W, G.aleatorio(53), perfil => perfil !== 'lamina' && perfil !== 'paseo');
-      F2 = PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 });
+      F2 = estiloH(PA.mod.flota(pob.rutas, pob.personas, { padre: g, renderOrder: 14 }));
+    }
+    // Gabriel (2026-11-30): las estaciones de Ecobici del predio, sólo con el proyecto completo (esta marca: «El proyecto» y el cierre)
+    let F3 = null;
+    if (PA && PA.mod.ecobici && PA.datos.ecobici) {
+      const eb = PA.mod.ecobici(PA.datos, W, G.aleatorio(67));
+      if (eb.personas.length) F3 = estiloH(PA.mod.flota(eb.rutas, eb.personas, { padre: g, renderOrder: 14 }));
     }
     let opGente = 0;
     MARCA.gente = { g, piezas: [], rotulos: [], dur: 2600, durSale: 900,
-      aplica(k) { opGente = k; if (k <= 0) { if (F1) F1.grupo.visible = false; if (F2) F2.grupo.visible = false; } },
-      latido(ms) { if (opGente > 0) { mueveFlota(F1, ms, opGente, false); mueveFlota(F2, ms, opGente, false); } }
+      aplica(k) { opGente = k; if (k <= 0) [F1, F2, F3].forEach(F => { if (F) F.grupo.visible = false; }); },
+      latido(ms) { if (opGente > 0) [F1, F2, F3].forEach(F => mueveFlota(F, ms, opGente, false)); }
     };
     mueveFlota(F1, 0, 0, false);
   }

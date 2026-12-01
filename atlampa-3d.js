@@ -336,6 +336,9 @@ const FRAG = /* glsl */`
     vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
     if (dot(n, vN) < 0.0) n = -n;
     float lam = clamp(dot(n, normalize(uLuz)) * 0.5 + 0.5, 0.0, 1.0);
+    #ifdef FADE_INST
+      lam = 0.78;   // autos (2026-11-30): relleno plano, sin luz; la forma la da el contorno (atlampa-autos.js)
+    #endif
     vec3 col;
     // vidrio: se ve a través (lo único transparente); más reflejo de canto
     if (uModo > 2.5) {
@@ -2515,7 +2518,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      (2026-11-30) Figuras humanas 3D low-poly a escala real, estilo CAD (atlampa-personas.js: una geometría fusionada por
      tipología, caminata y recorrido en el shader). Las rutas salen de la retícula de navegación de la simulación de
      circulación (atlampa-personas-datos.js, por herramientas/prepara-personas.py): entran por los accesos y las puertas, esquivan
-     columnas, núcleos, laguna y muros, y suben por los núcleos (escalera o elevador: sólo se ven si el núcleo se muestra).
+     columnas, núcleos, laguna, muros, el mobiliario del mercado y las jardineras, y suben por los núcleos (escalera o elevador: sólo se ven si el núcleo se muestra).
      LOD: escala real y fundido por G.lodK('personas'): desde la vista general del predio ya no se ven. */
   const gPers = new THREE.Group(); gPers.visible = false; escena.add(gPers);
   const RUTAS_PEAT = [];   // las circulaciones peatonales de la lámina (sólo las flechas; la gente va por la retícula)
