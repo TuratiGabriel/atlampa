@@ -1,0 +1,72 @@
+// Control en primera persona: mando de Xbox (Gamepad API, mapeo estándar) o teclado + ratón.
+import { alturaPiso } from './mundo.js';
+
+const ZM = 0.16;
+const zona = (x, y) => { const m = Math.hypot(x, y); if (m < ZM) return [0, 0]; const k = Math.min(1, (m - ZM) / (1 - ZM)) ** 1.6 / m; return [x * k, y * k]; };
+
+export class Control {
+  constructor(canvas, cam, mundo) {
+    this.cam = cam; this.mundo = mundo;
+    this.x = -32; this.z = 0; this.y = 0.15; this.yaw = -Math.PI / 2; this.pitch = 0.02;
+    this.vx = 0; this.vz = 0; this.paso = 0; this.vel = 0; this.mando = false;
+    this.teclas = new Set(); this.dm = [0, 0];
+    addEventListener('keydown', (e) => this.teclas.add(e.code));
+    addEventListener('keyup', (e) => this.teclas.delete(e.code));
+    canvas.addEventListener('click', () => canvas.requestPointerLock && canvas.requestPointerLock());
+    addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { this.dm[0] += e.movementX; this.dm[1] += e.movementY; } });
+    addEventListener('gamepadconnected', () => (this.mando = true));
+  }
+
+  vibra(fuerza = 0.5, ms = 200) {
+    const g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
+    g && g.vibrationActuator && g.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: fuerza, weakMagnitude: fuerza });
+  }
+
+  actualiza(dt) {
+    let mx = 0, mz = 0, lx = 0, ly = 0, corre = false;
+    const g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
+    if (g) {
+      [mx, mz] = zona(g.axes[0] || 0, g.axes[1] || 0);
+      [lx, ly] = zona(g.axes[2] || 0, g.axes[3] || 0);
+      corre = (g.buttons[10] && g.buttons[10].pressed) || (g.buttons[5] && g.buttons[5].pressed) || (g.buttons[7] && g.buttons[7].value > 0.5);
+    }
+    const T = this.teclas;
+    if (T.has('KeyW') || T.has('ArrowUp')) mz -= 1; if (T.has('KeyS') || T.has('ArrowDown')) mz += 1;
+    if (T.has('KeyA')) mx -= 1; if (T.has('KeyD')) mx += 1;
+    if (T.has('ArrowLeft')) lx -= 0.8; if (T.has('ArrowRight')) lx += 0.8;
+    if (T.has('ShiftLeft') || T.has('ShiftRight')) corre = true;
+    const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    // mirada
+    this.yaw -= lx * 2.3 * dt + this.dm[0] * 0.0022;
+    this.pitch -= ly * 1.7 * dt + this.dm[1] * 0.0022;
+    this.dm = [0, 0];
+    this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch));
+    // marcha con inercia
+    const fat = this.cansancio || 0; // fatiga del modelo neuro: paso más corto y lento
+    const v = (corre ? 3.6 - 1.4 * fat : 1.45) * (1 - 0.3 * fat);
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const tx = (fx * -mz + rx * mx) * v, tz = (fz * -mz + rz * mx) * v;
+    const k = 1 - Math.exp(-dt * 7);
+    this.vx += (tx - this.vx) * k; this.vz += (tz - this.vz) * k;
+    this.mueve(this.vx * dt, this.vz * dt);
+    this.vel = Math.hypot(this.vx, this.vz);
+    this.paso += this.vel * dt * 4.2;
+    this.y += (alturaPiso(this.x) - this.y) * Math.min(1, dt * 10);
+    // cámara: ojo a 1.62 m con balanceo de paso
+    const bob = Math.min(1, this.vel / 1.45) * (1 + 0.6 * (this.cansancio || 0));
+    const c = this.cam;
+    c.position.set(this.x + Math.cos(this.yaw) * Math.sin(this.paso * 0.5) * 0.025 * bob, this.y + 1.62 + Math.abs(Math.sin(this.paso * 0.5)) * 0.04 * bob, this.z);
+    c.rotation.set(this.pitch + Math.sin(this.paso) * 0.004 * bob, this.yaw, Math.sin(this.paso * 0.5) * 0.006 * bob, 'YXZ');
+  }
+
+  mueve(dx, dz) {
+    const R = 0.3;
+    const choca = (x, z) => {
+      for (const b of this.mundo.solidos) if (x > b.x0 - R && x < b.x1 + R && z > b.z0 - R && z < b.z1 + R) return true;
+      for (const c of this.mundo.circulos) if (Math.hypot(x - c.x, z - c.z) < c.r + R) return true;
+      return Math.abs(z) > 125 || x < -33.7 || x > 60;
+    };
+    if (!choca(this.x + dx, this.z)) this.x += dx;
+    if (!choca(this.x, this.z + dz)) this.z += dz;
+  }
+}

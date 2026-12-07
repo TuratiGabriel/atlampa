@@ -1,0 +1,180 @@
+// Texturas procedurales (canvas): nada se descarga.
+import * as THREE from 'three';
+
+export function azar(semilla) {
+  let a = semilla >>> 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+export function lienzo(n, dibuja, m = n) {
+  const c = document.createElement('canvas'); c.width = n; c.height = m;
+  dibuja(c.getContext('2d'), n, m); return c;
+}
+
+export function tex(c, { srgb = true, rep = 1 } = {}) {
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = 8; return t;
+}
+
+// normal map desde la luminancia del lienzo
+export function normalDe(c, fuerza = 2) {
+  const n = c.width, m = c.height, src = c.getContext('2d').getImageData(0, 0, n, m).data;
+  const out = lienzo(n, () => {}, m), g = out.getContext('2d'), img = g.createImageData(n, m), d = img.data;
+  const L = (x, y) => { x = (x + n) % n; y = (y + m) % m; const i = (y * n + x) * 4; return (src[i] + src[i + 1] + src[i + 2]) / 765; };
+  for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) {
+    const dx = (L(x + 1, y) - L(x - 1, y)) * fuerza, dy = (L(x, y + 1) - L(x, y - 1)) * fuerza;
+    const l = Math.hypot(dx, dy, 1), i = (y * n + x) * 4;
+    d[i] = (-dx / l * 0.5 + 0.5) * 255; d[i + 1] = (dy / l * 0.5 + 0.5) * 255; d[i + 2] = (1 / l * 0.5 + 0.5) * 255; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); return out;
+}
+
+function motas(g, n, r, cant, colores, tam = [1, 3]) {
+  for (let i = 0; i < cant; i++) {
+    g.fillStyle = colores[(r() * colores.length) | 0];
+    const s = tam[0] + r() * (tam[1] - tam[0]);
+    g.fillRect(r() * n, r() * n, s, s);
+  }
+}
+function manchas(g, n, r, cant, color, alfa, rad) {
+  g.save(); g.globalAlpha = alfa; g.fillStyle = color;
+  for (let i = 0; i < cant; i++) {
+    const x = r() * n, y = r() * n, a = rad[0] + r() * (rad[1] - rad[0]);
+    for (const [ox, oy] of [[0, 0], [n, 0], [-n, 0], [0, n], [0, -n]]) { g.beginPath(); g.ellipse(x + ox, y + oy, a, a * (0.4 + r() * 0.8), r() * 3, 0, 7); g.fill(); }
+  }
+  g.restore();
+}
+
+export function asfalto() {
+  const r = azar(11);
+  return lienzo(1024, (g, n) => {
+    g.fillStyle = '#3c3c3e'; g.fillRect(0, 0, n, n);
+    manchas(g, n, r, 30, '#2a2a2c', 0.18, [40, 160]);
+    manchas(g, n, r, 20, '#55534f', 0.12, [30, 120]);
+    motas(g, n, r, 60000, ['#29292b', '#4a4a4c', '#5c5a56', '#323234', '#6a6762'], [1, 2.6]);
+    g.strokeStyle = 'rgba(20,20,22,.7)'; g.lineWidth = 1.4;
+    for (let k = 0; k < 14; k++) {
+      let x = r() * n, y = r() * n; g.beginPath(); g.moveTo(x, y);
+      for (let s = 0; s < 40; s++) { x += (r() - 0.5) * 18; y += (r() - 0.3) * 14; g.lineTo(x, y); }
+      g.stroke();
+    }
+  });
+}
+
+export function concretoBanqueta() {
+  const r = azar(23);
+  return lienzo(1024, (g, n) => {
+    g.fillStyle = '#b8b2a7'; g.fillRect(0, 0, n, n);
+    manchas(g, n, r, 40, '#9d978c', 0.15, [30, 120]);
+    manchas(g, n, r, 25, '#c9c4ba', 0.15, [30, 100]);
+    motas(g, n, r, 40000, ['#a8a297', '#c5bfb4', '#99938a', '#d1ccc2'], [1, 2.2]);
+    g.fillStyle = 'rgba(40,38,35,.55)';
+    for (let k = 0; k < 70; k++) { const x = r() * n, y = r() * n; g.beginPath(); g.arc(x, y, 2 + r() * 4, 0, 7); g.fill(); }
+    g.fillStyle = '#6f6a62'; const h = n / 2; // juntas cada metro (lienzo = 2 m)
+    for (let i = 0; i <= 2; i++) { g.fillRect(i * h - 2, 0, 4, n); g.fillRect(0, i * h - 2, n, 4); }
+  });
+}
+
+export function adoquin() {
+  const r = azar(37);
+  return lienzo(1024, (g, n) => { // 3 m: piezas de 0.20 × 0.40, cuatrapeado
+    g.fillStyle = '#5b554c'; g.fillRect(0, 0, n, n);
+    const px = n / 3, w = 0.4 * px, h = 0.2 * px;
+    for (let j = 0; j < 15; j++) for (let i = -1; i < 9; i++) {
+      const x = i * w + (j % 2) * w / 2, y = j * h, t = r();
+      const c = t < 0.33 ? [168, 158, 142] : t < 0.66 ? [150, 141, 128] : [181, 170, 152];
+      const v = (r() - 0.5) * 18;
+      g.fillStyle = `rgb(${c[0] + v},${c[1] + v},${c[2] + v})`;
+      g.fillRect(x + 2, y + 2, w - 4, h - 4);
+    }
+    motas(g, n, r, 30000, ['rgba(90,84,75,.35)', 'rgba(210,200,185,.3)'], [1, 2]);
+  });
+}
+
+export function concretoAparente() {
+  const r = azar(51);
+  return lienzo(1024, (g, n) => { // 2.4 m: tableros de 1.2 × 2.4 con moños cada 0.6
+    g.fillStyle = '#aaa69e'; g.fillRect(0, 0, n, n);
+    for (let i = 0; i < 2; i++) { g.fillStyle = `rgba(${150 + r() * 20},${146 + r() * 20},${138 + r() * 20},.35)`; g.fillRect(0, i * n / 2, n, n / 2); }
+    manchas(g, n, r, 30, '#8e8a83', 0.12, [20, 90]);
+    motas(g, n, r, 50000, ['#9c988f', '#b9b5ad', '#8f8b84', '#c4c0b8'], [1, 2]);
+    g.fillStyle = '#7d7972'; g.fillRect(0, n / 2 - 1, n, 3); g.fillRect(0, 0, n, 2); g.fillRect(0, 0, 2, n);
+    g.fillStyle = '#5f5b55';
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.beginPath(); g.arc((x + 0.5) * n / 4, (y + 0.5) * n / 4, 5, 0, 7); g.fill(); }
+  });
+}
+
+export function aplanado() {
+  const r = azar(63);
+  return lienzo(512, (g, n) => {
+    g.fillStyle = '#e8e4dc'; g.fillRect(0, 0, n, n);
+    manchas(g, n, r, 40, '#cfc9bd', 0.2, [10, 60]);
+    motas(g, n, r, 20000, ['#d9d4ca', '#f2efe9', '#c9c3b8'], [1, 2]);
+    g.fillStyle = 'rgba(70,60,50,.12)'; g.fillRect(0, n * 0.9, n, n * 0.1);
+  });
+}
+
+export function madera() {
+  const r = azar(71);
+  return lienzo(512, (g, n) => {
+    g.fillStyle = '#8a5e3a'; g.fillRect(0, 0, n, n);
+    for (let i = 0; i < 160; i++) { g.strokeStyle = `rgba(${60 + r() * 60},${35 + r() * 30},${18 + r() * 15},.35)`; g.lineWidth = 1 + r() * 2; const x = r() * n; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + r() * 8 - 4, n / 3, x + r() * 8 - 4, 2 * n / 3, x, n); g.stroke(); }
+  });
+}
+
+export function corteza() {
+  const r = azar(83);
+  return lienzo(256, (g, n) => {
+    g.fillStyle = '#4f4338'; g.fillRect(0, 0, n, n);
+    for (let i = 0; i < 220; i++) { g.strokeStyle = `rgba(${30 + r() * 70},${25 + r() * 55},${20 + r() * 40},.6)`; g.lineWidth = 1 + r() * 3; const x = r() * n; g.beginPath(); g.moveTo(x, r() * n); g.lineTo(x + (r() - 0.5) * 6, r() * n); g.stroke(); }
+  });
+}
+
+// hojas en tarjeta (alfa recortado)
+function hojuela(g, x, y, l, a, ang, color) {
+  g.save(); g.translate(x, y); g.rotate(ang); g.fillStyle = color;
+  g.beginPath(); g.ellipse(0, -l / 2, a, l / 2, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -l); g.stroke();
+  g.restore();
+}
+export function hojasFresno() {
+  const r = azar(91);
+  return lienzo(512, (g, n) => {
+    for (let k = 0; k < 9; k++) { // hojas compuestas pinadas
+      const x0 = n * (0.2 + r() * 0.6), y0 = n * (0.25 + r() * 0.6), ang = r() * 6.28, L = n * (0.22 + r() * 0.12);
+      g.save(); g.translate(x0, y0); g.rotate(ang);
+      g.strokeStyle = '#3f5a2a'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -L); g.stroke();
+      for (let i = 1; i <= 4; i++) for (const s of [-1, 1]) {
+        const v = 40 + r() * 50, col = `rgb(${50 + v * 0.4},${95 + v},${30 + v * 0.3})`;
+        hojuela(g, 0, -L * i / 4.6, n * 0.07, n * 0.022, s * (1.0 + r() * 0.3), col);
+      }
+      hojuela(g, 0, -L, n * 0.07, n * 0.022, 0, `rgb(70,${130 + r() * 40},45)`);
+      g.restore();
+    }
+  });
+}
+export function floresJacaranda() {
+  const r = azar(97);
+  return lienzo(512, (g, n) => {
+    for (let k = 0; k < 6; k++) { // follaje fino
+      const x = n * (0.15 + r() * 0.7), y = n * (0.15 + r() * 0.7);
+      for (let i = 0; i < 18; i++) hojuela(g, x + (r() - 0.5) * 60, y + (r() - 0.5) * 60, 22, 4, r() * 6.3, `rgb(60,${100 + r() * 40},45)`);
+    }
+    for (let k = 0; k < 14; k++) { // racimos lila
+      const cx = n * (0.12 + r() * 0.76), cy = n * (0.12 + r() * 0.76), R = n * (0.06 + r() * 0.06);
+      for (let i = 0; i < 70; i++) {
+        const a = r() * 6.28, d = Math.sqrt(r()) * R, v = r();
+        g.fillStyle = `rgb(${120 + v * 50},${95 + v * 40},${190 + v * 50})`;
+        g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 1.3, 5 + r() * 4, 3 + r() * 3, r() * 3, 0, 7); g.fill();
+      }
+    }
+  });
+}
+export function hojasArbusto() {
+  const r = azar(101);
+  return lienzo(256, (g, n) => {
+    for (let i = 0; i < 160; i++) { const v = r(); hojuela(g, n * (0.08 + r() * 0.84), n * (0.08 + r() * 0.84), 22 + r() * 10, 7 + r() * 3, r() * 6.3, `rgb(${30 + v * 30},${70 + v * 50},${28 + v * 20})`); }
+  });
+}
