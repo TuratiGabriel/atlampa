@@ -184,6 +184,7 @@ for (const s of ESTRATEGIAS) if (zona[s.id]) s.en = zona[s.id];
 const neuro = new Neuro();
 let medalla = 0;
 const hud = new Hud(ESTRATEGIAS);
+hud.fecha = [5, HORA]; // 12 de mayo, 15:30
 neuro.alGanar = (s) => { hud.gana(s.id); medalla = 1; ctl.vibra(0.35, 90); setTimeout(() => ctl.vibra(0.6, 160), 180); };
 
 // ---------- tramos de cine (sin texto) ----------

@@ -99,6 +99,22 @@ export class Hud {
     const lat = 0.5 + 0.5 * Math.sin(this.t * 6.283 * (1 + 0.9 * (e.estres || 0)));
     g.fillStyle = `rgba(${mezcla(BIEN, MAL, e.estres || 0)},0.9)`; g.beginPath(); g.arc(cx, cy, u * (0.2 + 0.06 * lat), 0, 6.283); g.fill();
     g.restore();
+    // fecha sin texto, arriba a la izquierda: 12 puntos = meses (el del juego encendido) y arco del día con el sol
+    if (this.fecha) {
+      const fx = u * 1.9, fy = u * 1.9, fr = u * 1.15, [mes, hora] = this.fecha;
+      g.save(); g.globalAlpha = Math.min(1, this.visible * 1.6);
+      g.fillStyle = 'rgba(10,14,16,0.28)'; g.beginPath(); g.arc(fx, fy, fr + u * 0.45, 0, 6.283); g.fill();
+      for (let k = 0; k < 12; k++) {
+        const a = -Math.PI / 2 + k / 12 * 6.283, on = k === mes - 1;
+        g.fillStyle = on ? 'rgb(255,150,70)' : 'rgba(255,255,255,0.35)';
+        g.beginPath(); g.arc(fx + Math.cos(a) * fr, fy + Math.sin(a) * fr, u * (on ? 0.16 : 0.08), 0, 6.283); g.fill();
+      }
+      // arco del día de 6 a 20 h y el sol en su hora
+      g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = u * 0.06; g.beginPath(); g.arc(fx, fy + u * 0.25, u * 0.62, Math.PI, 0); g.stroke();
+      const t = Math.min(1, Math.max(0, (hora - 6) / 14)), as = Math.PI + t * Math.PI;
+      g.fillStyle = 'rgb(255,190,80)'; g.beginPath(); g.arc(fx + Math.cos(as) * u * 0.62, fy + u * 0.25 + Math.sin(as) * u * 0.62, u * 0.17, 0, 6.283); g.fill();
+      g.restore();
+    }
     // bandeja de medallas: arriba a la derecha
     const n = this.est.length, s = u * 0.62;
     this.est.forEach((id, i) => {
