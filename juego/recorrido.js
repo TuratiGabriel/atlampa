@@ -182,3 +182,36 @@ export function recamara() {
   };
   return { grupo: g, O, cama, mundo, actualiza: (dt) => { aspa.rotation.y += dt * 3.5; } };
 }
+
+// ---------- mobiliario: luminarias (postes reales de ATLAMPA_DATOS) y bancas (SUPUESTO: alrededor de la laguna y en la plaza)
+export function mobiliario(mundo, D, G, aX, aZ) {
+  const grupo = new THREE.Group(), bancas = [];
+  const acero = new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.4, metalness: 0.7 });
+  const madera = new THREE.MeshStandardMaterial({ map: tex(texMadera()), color: 0xb98a5c, roughness: 0.7 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, emissive: 0xfff3d6, emissiveIntensity: 0.15 });
+  const postes = [], cabezas = [], tablas = [], patas = [];
+  for (const [u, v] of D.postes) {
+    const x = aX(u), z = aZ(v);
+    postes.push(new THREE.CylinderGeometry(0.07, 0.1, 8, 8).translate(x, 4, z).toNonIndexed());
+    postes.push(new THREE.CylinderGeometry(0.035, 0.035, 1.6, 6).rotateZ(Math.PI / 2).translate(x + 0.75, 7.9, z).toNonIndexed());
+    cabezas.push(new THREE.BoxGeometry(0.6, 0.12, 0.28).translate(x + 1.45, 7.85, z).toNonIndexed());
+    const i = mundo.bloq.i(u, v); if (i >= 0) mundo.bloq.a[i] = 1;
+  }
+  const banca = (u, v, ang) => {
+    const x = aX(u), z = aZ(v), m = new THREE.Matrix4().makeRotationY(ang).setPosition(x, 0.15, z);
+    for (let k = 0; k < 4; k++) tablas.push(new THREE.BoxGeometry(1.8, 0.035, 0.1).translate(0, 0.45, -0.18 + k * 0.12).applyMatrix4(m).toNonIndexed());
+    for (let k = 0; k < 2; k++) tablas.push(new THREE.BoxGeometry(1.8, 0.1, 0.03).translate(0, 0.62 + k * 0.13, -0.24).applyMatrix4(m).toNonIndexed());
+    for (const s of [-0.75, 0.75]) patas.push(new THREE.BoxGeometry(0.06, 0.45, 0.5).translate(s, 0.22, -0.02).applyMatrix4(m).toNonIndexed());
+    bancas.push({ x, z });
+  };
+  // laguna: un anillo de bancas mirando al agua, fuera del borde de piedra
+  const L = G.PAI.laguna;
+  for (let k = 0; k < 9; k++) {
+    const a = k / 9 * 6.283 + 0.3, r = L.borde + 2.2, u = L.c[0] + Math.cos(a) * r, v = L.c[1] + Math.sin(a) * r;
+    let libre = true; for (let d = -1; d <= 1 && libre; d += 0.5) if (mundo.bloqueado(aX(u + Math.cos(a + 1.57) * d), aZ(v + Math.sin(a + 1.57) * d))) libre = false;
+    if (libre && mundo.tipoEn(aX(u), aZ(v)) !== 4) banca(u, v, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI);
+  }
+  const malla = (gs, mat) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = me.receiveShadow = true; grupo.add(me); };
+  malla(postes, acero); malla(cabezas, lamp); malla(tablas, madera); malla(patas, acero);
+  return { grupo, bancas };
+}

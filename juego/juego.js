@@ -8,7 +8,7 @@ import { Control } from './control.js';
 import { Neuro, ESTRATEGIAS } from './neuro.js';
 import { Hud } from './hud.js';
 import { Secuencia } from './secuencia.js';
-import { METAS, puestos, Guia, recamara } from './recorrido.js';
+import { METAS, puestos, Guia, recamara, mobiliario } from './recorrido.js';
 import { autos } from './autos.js';
 
 const CAL = {
@@ -103,6 +103,7 @@ const fijos = [[455, 460, 2.2], [462, 455, -0.9], [488, 418, 1.4], [497, 392, -2
   .map(([u, v, rot]) => ({ x: aX(u), z: aZ(v), rot }));
 // tránsito y autos estacionados (flujos de OSM)
 const AU = autos(window.ATLAMPA_DATOS, mundo, aX, aZ, aU, aV); esc.add(AU.grupo);
+const MOB = mobiliario(mundo, window.ATLAMPA_DATOS, G, aX, aZ); esc.add(MOB.grupo);
 // mercado: puestos en la nave sur, con su marchante
 const PU = puestos(mundo, aX, aZ); esc.add(PU.grupo);
 for (const p of PU.lista) fijos.push({ x: p.vendedor.x, z: p.vendedor.z, rot: p.vendedor.rot });
@@ -164,7 +165,8 @@ function estimulos(x, z) {
   for (const p of _gente) { const d = Math.hypot(x - p.c.position.x, z - p.c.position.z); if (d < 4) g += 0.35 * (1 - d / 4); }
   const demanda = sup === 'calle' ? 1 : predio ? 0.08 : 0.45;
   const comida = cercaPuesto(x, z) && ctl.vel < 0.4 ? 1 : 0;
-  return { calor, ruido, verde: Math.min(1, verde), agua, refugio, gente: Math.min(1, g), demanda, comida, asiento: 0, recamara: 0, ...mov };
+  const asiento = ctl.vel < 0.2 && MOB.bancas.some((b) => Math.hypot(x - b.x, z - b.z) < 1.4) ? 1 : 0;
+  return { calor, ruido, verde: Math.min(1, verde), agua, refugio, gente: Math.min(1, g), demanda, comida, asiento, recamara: 0, ...mov };
 }
 
 // zonas de las estrategias sobre el proyecto real (SUPUESTO: cuáles son las formales lo confirma Gabriel)
