@@ -7,6 +7,7 @@ import { poblacion } from './personas.js';
 import { Control } from './control.js';
 import { Neuro, ESTRATEGIAS } from './neuro.js';
 import { Hud } from './hud.js';
+import { Secuencia } from './secuencia.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -165,11 +166,51 @@ let medalla = 0;
 const hud = new Hud(ESTRATEGIAS);
 neuro.alGanar = (s) => { hud.gana(s.id); medalla = 1; ctl.vibra(0.35, 90); setTimeout(() => ctl.vibra(0.6, 160), 180); };
 
+// ---------- tramos de cine (sin texto) ----------
+const seq = new Secuencia(cam, ctl);
+const W3 = (u, v, y) => [aX(u), y, aZ(v)];
+// llegada: vuelo sobre Atlampa en la tarde caliente, baja hasta la banqueta de Fresno
+const rielLlegada = [
+  { p: W3(600, 330, 120), m: W3(505, 410, 0) },
+  { p: W3(560, 520, 85), m: W3(505, 410, 5) },
+  { p: W3(470, 540, 45), m: W3(490, 430, 6) },
+  { p: W3(425, 490, 14), m: W3(470, 452, 4) },
+  { p: W3(437.6, 452, 1.77), m: W3(460, 452, 1.6) },
+];
+// aro: la primera vez que se entra bajo el aro, la cámara sube a la losa y la recorre un tramo
+function rielAro(x, z) {
+  const u = aU(x), v = aV(z), rm = (A0.ri + A0.re) / 2, y = A0.z + 1.95, ap = Math.atan2(v - A0.v, u - A0.u);
+  // tramos libres de muros a la altura del ojo (cada 0.05 rad); se usa el más cercano al jugador
+  const libre = (b) => { for (const r of [rm - 1.5, rm, rm + 1.5]) { const i = mundo.zmin.i(A0.u + Math.cos(b) * r, A0.v + Math.sin(b) * r); if (i >= 0 && mundo.zmin.a[i] < y + 0.5 && mundo.zmax.a[i] > y - 0.6) return false; } return true; };
+  const N = 126, ok = Array.from({ length: N }, (_, k) => libre(k * 0.05)), tramos = [];
+  for (let k = 0; k < N; k++) if (ok[k] && !ok[(k + N - 1) % N]) { let n = 0; while (n < N && ok[(k + n) % N]) n++; tramos.push([k, n]); }
+  let a0 = ap, L = 0.6, mejor = 1e9;
+  for (const [k, n] of tramos) if (n >= 10) { const c = (k + n / 2) * 0.05, d = Math.abs(Math.atan2(Math.sin(c - ap), Math.cos(c - ap))); if (d < mejor) { mejor = d; a0 = k * 0.05 + 0.05; L = Math.min(1.3, n * 0.05 - 0.1); } }
+  const pa = (da, r = rm) => [aX(A0.u + Math.cos(a0 + da) * r), y, aZ(A0.v + Math.sin(a0 + da) * r)];
+  const ma = (da) => { const q = pa(da + 0.25); return q; };
+  const fuera = (da, dy) => { const q = pa(da, A0.re + 7); q[1] = dy; return q; };
+  return [
+    { p: [x, 1.77, z], m: pa(0, A0.re + 7).map((c, i) => (i === 1 ? 4 : c)) },
+    { p: fuera(-0.05, 7), m: pa(0.1) },
+    { p: pa(0.03), m: ma(L * 0.3) },
+    { p: pa(L * 0.5), m: ma(L * 0.75) },
+    { p: pa(L), m: [aX(A0.u), y - 3, aZ(A0.v)] },
+  ];
+}
+let vistoAro = false;
+const dentroAro = (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); return r > A0.ri && r < A0.re; };
+if (qs.has('sincine') || qs.has('uv') || qs.has('cam')) seq.fundido(0, 800);
+else { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada' }); }
+
+const _dv = new THREE.Vector3();
 // ---------- ciclo ----------
 const reloj = new THREE.Clock(); let t = 0, lento = 0, latido = 0;
 function cuadro() {
   const dt = Math.min(0.05, reloj.getDelta()); t += dt; U.t.value = t; mCielo.uniforms.uT.value = t;
-  ctl.actualiza(dt);
+  if (!seq.actualiza(dt)) {
+    ctl.actualiza(dt);
+    if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true }); }
+  }
   gente.actualiza(dt, t);
   mundo.M.olaTex.offset.x += dt * 0.012; mundo.M.olaTex.offset.y += dt * 0.007;
   calor += (calorObjetivo(ctl.x, ctl.z) - calor) * (1 - Math.exp(-dt / 2.2));
@@ -179,15 +220,18 @@ function cuadro() {
   latido -= dt; if (neuro.e.estres > 0.6 && latido <= 0) { ctl.vibra(0.12 + 0.25 * (neuro.e.estres - 0.6), 60); latido = 60 / (70 + 60 * neuro.e.estres); }
   cielo.position.copy(cam.position);
   // sombra que sigue al jugador, ajustada a la retícula del mapa (sin parpadeo)
-  const paso = 120 / Q.sombra, fx = cam.position.x - Math.sin(ctl.yaw) * 28, fz = cam.position.z - Math.cos(ctl.yaw) * 28;
+  // la sombra cubre más cuando la cámara sube (tramos de cine)
+  const ext = Math.min(260, Math.max(60, cam.position.y * 1.6)), sc = sol.shadow.camera;
+  if (Math.abs(sc.right - ext) > 1) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
+  const paso = 2 * ext / Q.sombra, dv = cam.getWorldDirection(_dv), dl = Math.hypot(dv.x, dv.z) || 1, fx = cam.position.x + dv.x / dl * ext * 0.45, fz = cam.position.z + dv.z / dl * ext * 0.45;
   sol.target.position.set(Math.round(fx / paso) * paso, 0, Math.round(fz / paso) * paso);
   sol.position.copy(sol.target.position).addScaledVector(SOL, 200);
   motor.render(esc, cam, { t, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
-  hud.dibuja(dt, neuro.e, neuro.medallas, ctl.vel < 0.3);
+  hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
   if (lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
   requestAnimationFrame(cuadro);
 }
 requestAnimationFrame(cuadro);
 
-window.JUEGO = { hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

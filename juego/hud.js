@@ -43,7 +43,7 @@ export class Hud {
   dibuja(dt, e, medallas, quieto) {
     this.t += dt;
     // se desvanece mientras se camina; vuelve al detenerse (no estorba la vista)
-    this.visible += ((quieto ? 1 : 0.35) - this.visible) * Math.min(1, dt * 2);
+    this.visible += ((quieto === null ? 0 : quieto ? 1 : 0.35) - this.visible) * Math.min(1, dt * 2); // null: oculto (cine)
     const g = this.g, d = this.d, W = this.c.width, H = this.c.height, u = Math.min(W, H) / 22;
     g.clearRect(0, 0, W, H);
     // corona de estados: abajo a la izquierda

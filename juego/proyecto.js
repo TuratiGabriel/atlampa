@@ -86,7 +86,7 @@ function materiales(U) {
   M.sendero = new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.9, map: t(ban) }); M.sendero.userData.esc = 1.2;
   M.fondo = new THREE.MeshStandardMaterial({ color: 0x1d2a28, roughness: 1 });
   M.barrio = new THREE.MeshStandardMaterial({ map: t(T.fachadaBarrio()), vertexColors: true, roughness: 0.88 });
-  M.azotea = new THREE.MeshStandardMaterial({ color: 0x9c9690, roughness: 0.95 });
+  M.azotea = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   // agua: normal animado
   const ola = T.lienzo(256, (g, n) => {
     const r = T.azar(8); g.fillStyle = '#808080'; g.fillRect(0, 0, n, n);
@@ -187,7 +187,7 @@ export async function crearProyecto(U, raiz = '..') {
     sh.holes.push(new THREE.Path([new THREE.Vector2(aX(U0), -aZ(V0)), new THREE.Vector2(aX(U0), -aZ(V1)), new THREE.Vector2(aX(U1), -aZ(V1)), new THREE.Vector2(aX(U1), -aZ(V0))]));
     const lejos = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), M.banqueta.clone());
     { const p = lejos.geometry.attributes.position.array, uv = lejos.geometry.attributes.uv.array; for (let k = 0; k < uv.length / 2; k++) { uv[2 * k] = p[3 * k] / 2; uv[2 * k + 1] = p[3 * k + 2] / 2; } }
-    lejos.material.normalMap = null; lejos.material.color.set(0xb9b4aa);
+    lejos.material.normalMap = null; lejos.material.color.set(0x8f8a82);
     lejos.position.y = 0.0; lejos.receiveShadow = true; grupo.add(lejos);
   }
 
@@ -218,7 +218,13 @@ export async function crearProyecto(U, raiz = '..') {
     };
     const piedra = new THREE.MeshStandardMaterial({ color: 0xece8df, roughness: 0.7, side: THREE.DoubleSide }); piedra.userData.esc = 1;
     const sup = [], bordes = [];
-    for (const a of aguas) { const p = ccw(a); sup.push(forma(p, -0.08)); bordes.push(banda(p, -0.45, 0.5, 0.2, -0.5)); }
+    // el río: polilínea abierta → polígono cerrado de 2.6 m de ancho
+    const rio = pares(P.rio).filter((p, k, a) => !k || Math.hypot(p[0] - a[k - 1][0], p[1] - a[k - 1][1]) > 0.3), izq = [], der = [];
+    rio.forEach((p, k) => {
+      const a = rio[Math.max(0, k - 1)], b = rio[Math.min(rio.length - 1, k + 1)], du = b[0] - a[0], dv = b[1] - a[1], l = Math.hypot(du, dv) || 1;
+      izq.push([p[0] - dv / l * 1.3, p[1] + du / l * 1.3]); der.push([p[0] + dv / l * 1.3, p[1] - du / l * 1.3]);
+    });
+    for (const a of [...aguas, [...izq, ...der.reverse()]]) { const p = ccw(a); sup.push(forma(p, -0.08)); bordes.push(banda(p, -0.45, 0.5, 0.2, -0.5)); }
     malla(grupo, M.agua, sup, { sombra: false }).renderOrder = 1;
     malla(grupo, piedra, bordes, { uv: false });
     M.tezontle.polygonOffset = true; M.tezontle.polygonOffsetFactor = -2; M.tezontle.polygonOffsetUnits = -2;
@@ -343,7 +349,7 @@ export async function crearProyecto(U, raiz = '..') {
       }
       muros.push(g);
       const sh = new THREE.Shape(pts.map(([u, v]) => new THREE.Vector2(aX(u), -aZ(v))));
-      { const tg = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, h, 0).toNonIndexed(); tg.computeVertexNormals(); if (tg.attributes.normal.getY(0) < 0) { const p = tg.attributes.position.array; for (let k = 0; k < p.length; k += 9) for (let q = 0; q < 3; q++) { const t = p[k + 3 + q]; p[k + 3 + q] = p[k + 6 + q]; p[k + 6 + q] = t; } tg.computeVertexNormals(); } techos.push(tg); }
+      { const tg = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, h, 0).toNonIndexed(); tg.computeVertexNormals(); if (tg.attributes.normal.getY(0) < 0) { const p = tg.attributes.position.array; for (let k = 0; k < p.length; k += 9) for (let q = 0; q < 3; q++) { const t = p[k + 3 + q]; p[k + 3 + q] = p[k + 6 + q]; p[k + 6 + q] = t; } tg.computeVertexNormals(); } { const az = ['#9b4436', '#a5503f', '#8d8a84', '#7f7b75', '#b9b3a8', '#6f6b66', '#8c3e33'][(r() * 7) | 0]; const ca = new THREE.Color(az).convertSRGBToLinear(), cc = new Float32Array(tg.attributes.position.count * 3); for (let q = 0; q < cc.length; q += 3) { cc[q] = ca.r; cc[q + 1] = ca.g; cc[q + 2] = ca.b; } tg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); } techos.push(tg); }
       // tinaco negro en ~60 %
       if (r() < 0.6) { const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]); tinacos.push(new THREE.CylinderGeometry(0.55, 0.6, 1.3, 12).translate(aX(c[0]) + (r() - 0.5) * 3, h + 0.65, aZ(c[1]) + (r() - 0.5) * 3).toNonIndexed()); }
       tipo.poli(pts, (i) => { tipo.a[i] = TIPO.banqueta; });
