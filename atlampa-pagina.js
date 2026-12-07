@@ -71,12 +71,15 @@
   // El dibujo: atlampa-3d.js (Three.js); los datos del sitio, atlampa-geo.js.
   var VER = (document.currentScript && document.currentScript.src.split('?')[1]) || '';
   var estiloAct = 'plano', perspAct = false;
+  // la vista renderizada (atlampa-render.js): se queda prendida al cambiar de apartado
+  var renderAct = (function () { try { return JSON.parse(sessionStorage.getItem('atlampa-render')) === true; } catch (e) { return false; } })();
   var fachadaAct = 'norte', antesElevacion = null;
   var AZ_FACHADA = { norte: 180, sur: 0, este: 270, oeste: 90 };
   var antesNolli = null, NORTE_ARRIBA = -9.96;   // azimut con el norte arriba (el modelo está girado 9.96°)
   function creaDibujo() {
     var d = window.Atlampa3D.crea(svg, { escena: ESCENA, az: azMeta, el: elMeta });
     d.estilo(estiloAct); d.perspectiva(perspAct);
+    if (renderAct && d.render) d.render(true);
     return d;
   }
   var dib = null;
@@ -110,6 +113,8 @@
     if (ponMini) ponMini(az);
     escala();
   }
+  // (las vistas de IA del render también mueven la cámara por su cuenta: atlampa-vistas-ia.js)
+  window.addEventListener('atlampa-camara', sincronizaHistoria);
   function pasoHistoria(f) {
     if (!historiaActiva || !HIST) return { ok: false, reason: historiaActiva ? 'not_ready' : 'story_mode_inactive' };
     f(HIST);
@@ -124,6 +129,7 @@
     if (prendida('contexto')) ponContexto(false, true);   // la presentación trae su propia colonia
     cierraMenus(); cierraDatos(true); tooltip(null);
     historiaActiva = true;
+    if (dib.render) dib.render(false);   // (la presentación va con el dibujo del visor)
     dib.historia().then(function (h) {
       HIST = h;
       if (historiaActiva) h.entra({ mueve: function () { if (ponMini && dib.azimut) ponMini(dib.azimut()); }, fin: sincronizaHistoria });
@@ -137,6 +143,7 @@
     if (dib && dib.historiaModo) dib.historiaModo(false);   // por si una slide encendió la preexistencia
     if (HIST) HIST.sale({ fin: sincronizaHistoria });
     historiaActiva = false;
+    if (dib && dib.render && renderAct) dib.render(true);
     document.body.classList.remove('modo-historia');
     [].forEach.call(document.querySelectorAll('[data-modo-historia]'), function (b) { b.setAttribute('aria-pressed', 'false'); });
     historiaPresentacionAnterior = null;
@@ -161,6 +168,15 @@
     previous: function () { return pasoHistoria(function (h) { h.anterior(); }); },
     goTo: function (n) { return pasoHistoria(function (h) { h.ir(n); }); } };
   document.body.classList.toggle('modo-presentacion', modoPresentacion);
+  function ponRender(si) {
+    renderAct = !!si;
+    if (renderAct) tooltip(null);
+    if (dib && dib.render) dib.render(renderAct && !historiaActiva);
+    [].forEach.call(document.querySelectorAll('[data-modo-render]'), function (b) { b.setAttribute('aria-pressed', String(renderAct)); });
+    guarda('atlampa-render', renderAct);
+  }
+  // (el botón fijo de la barra, al día con lo guardado: el render sigue prendido al recargar)
+  [].forEach.call(document.querySelectorAll('[data-modo-render]'), function (b) { b.setAttribute('aria-pressed', String(renderAct)); });
   function ponModoPresentacion(si) {
     if (urbanRotationActive) stopUrbanRotation();
     if (!si && historiaActiva) salirHistoria();
@@ -333,7 +349,7 @@
     if (si) recorre(listo ? [[1, 1900, 'suave']] : [[0.05, 450, 'lenta'], [1, 1800, 'suave', function () { return listo; }]]);
     else recorre([[0, 1400, 'suave']]);
   }
-  function ponCapa(nombre, si) {
+  function ponCapa(nombre, si, suave) {   // (suave: con el clic, la perspectiva se abre sin salto)
     marca(boton(nombre), si);
     if (si && (nombre === 'planta' || nombre === 'nolli' || nombre === 'corte') && prendida('elevacion')) ponCapa('elevacion', false);
     if (nombre === 'separa') { dib.separa(si); escala(); return; }
@@ -356,7 +372,7 @@
       if (ponMini) ponMini(az);
       return;
     }
-    if (nombre === 'perspectiva') { perspAct = si; if (dib.perspectiva) dib.perspectiva(si); return; }
+    if (nombre === 'perspectiva') { perspAct = si; if (dib.perspectiva) dib.perspectiva(si, suave); return; }
     // Planta y Mapa Nolli: la cámara se va arriba (cenital) con el norte arriba, y al apagar ambos regresa
     if (nombre === 'nolli' || nombre === 'planta' || nombre === 'corte') {
       var arriba = prendida('nolli') || prendida('planta') || prendida('corte');
@@ -958,6 +974,7 @@
       (ap === 'vivienda' ? '<details class="hud-menu" name="hud" data-v4-menu><summary class="hud-menu__t">' + iconoMenu('partes') + '<span>Detalle</span></summary><div class="hud-panel hud-panel--v4" data-v4-opciones></div></details>' : '') +
       (['comercio', 'cultura', 'industria'].includes(ap) ? '<details class="hud-menu" name="hud" data-uso-menu><summary class="hud-menu__t">' + iconoMenu('partes') + '<span>Detalle</span></summary><div class="hud-panel hud-panel--v4" data-uso-opciones></div></details>' : '') +
       '<details class="hud-menu" name="hud"><summary class="hud-menu__t">' + iconoMenu('vista') + '<span>Vista</span></summary><div class="hud-panel">' + vista + '</div></details>' +
+      '<button class="hud-presentacion hud-render" type="button" data-modo-render aria-pressed="' + renderAct + '" title="Vista realista: materiales, sol y sombras">Renderizar</button>' +
       '<button class="hud-presentacion hud-historia" type="button" data-modo-historia aria-pressed="' + historiaActiva + '" aria-keyshortcuts="F9" title="Presentación (etapa 1); F9 para salir">Modo historia <span>(F9)</span></button>' +
       '<button class="hud-presentacion" type="button" data-modo-presentacion aria-pressed="' + modoPresentacion + '" aria-keyshortcuts="F8" title="Ocultar controles; F8 para recuperarlos">Modo presentación <span>(F8)</span></button>' +
       '<button class="hud-salir" type="button" data-aisla-sale>Salir <span aria-hidden="true">✕</span></button>';
@@ -1028,9 +1045,10 @@
     else if (aislado && !yendo) saleAislado();
   });
   document.addEventListener('click', function (ev) {
-    var b = ev.target.closest('[data-modo-historia], [data-modo-presentacion], [data-capa], [data-fachada], [data-resalta], [data-sotano], [data-zoom], [data-ir], [data-estilo], [data-oculta], [data-inspecciona], [data-aisla], [data-aisla-sale], [data-parte-oculta], [data-parte-mueve], [data-despiece], [data-corte-reset], [data-corte-invierte], [data-v4-separa], [data-v4-piso], [data-v4-depto], [data-v4-muro], [data-v4-explota], [data-v4-reinicia], [data-uso-separa], [data-uso-piso], [data-uso-zona], [data-ver-piso], [data-subuso]');
+    var b = ev.target.closest('[data-modo-render], [data-modo-historia], [data-modo-presentacion], [data-capa], [data-fachada], [data-resalta], [data-sotano], [data-zoom], [data-ir], [data-estilo], [data-oculta], [data-inspecciona], [data-aisla], [data-aisla-sale], [data-parte-oculta], [data-parte-mueve], [data-despiece], [data-corte-reset], [data-corte-invierte], [data-v4-separa], [data-v4-piso], [data-v4-depto], [data-v4-muro], [data-v4-explota], [data-v4-reinicia], [data-uso-separa], [data-uso-piso], [data-uso-zona], [data-ver-piso], [data-subuso]');
     if (!b) return;
     if (urbanRotationActive) stopUrbanRotation();
+    if (b.hasAttribute('data-modo-render')) { ponRender(!renderAct); return; }
     if (b.hasAttribute('data-modo-historia')) { previsualizaHistoria(); return; }
     if (b.hasAttribute('data-modo-presentacion')) { ponModoPresentacion(!modoPresentacion); return; }
     if (historiaActiva && !b.hasAttribute('data-zoom')) return;
@@ -1061,7 +1079,7 @@
     else if (b.hasAttribute('data-capa')) {
       var n = b.getAttribute('data-capa'), si = b.getAttribute('aria-pressed') !== 'true';
       if (n === 'contexto') ponContexto(si);
-      else ponCapa(n, si);
+      else ponCapa(n, si, true);
     } else if (b.hasAttribute('data-resalta')) { var v = b.getAttribute('data-resalta'); ponResalta(resAct === v ? '' : v); }
     else if (b.hasAttribute('data-estilo')) { estiloAct = b.getAttribute('data-estilo'); if (dib.estilo) dib.estilo(estiloAct); marcaGrupo('data-estilo', estiloAct); }
     else if (b.hasAttribute('data-sotano')) { var s = +b.getAttribute('data-sotano'); dib.sotano(s); marcaGrupo('data-sotano', s); }
@@ -1420,7 +1438,7 @@
   zona.addEventListener('pointermove', function (ev) {
     if (!dib) return;   // el motor 3D todavía carga
     var p = dedos[ev.pointerId];
-    if (!p) { if (!historiaActiva && ev.pointerType === 'mouse' && !yendo) tooltip(dib.apartadoEn(ev), ev); return; }
+    if (!p) { if (!historiaActiva && !renderAct && ev.pointerType === 'mouse' && !yendo) tooltip(dib.apartadoEn(ev), ev); return; }   // (en el render no se eligen usos)
     if (yendo) return;
     var r = zona.getBoundingClientRect(), n = Object.keys(dedos).length, dx = ev.clientX - p.x, dy = ev.clientY - p.y;
     recorrido += Math.abs(dx) + Math.abs(dy);
@@ -1444,6 +1462,7 @@
     if (era && uno && recorrido < 5 && ev.type === 'pointerup' && ev.button === 0 && !yendo && !historiaActiva) {
       if (detalleV4.etapa === 'piso') { var dep = dib.apartamentoEn(ev); if (dep) seleccionaDepartamentoV4(dep); return; }
       if (detalleV4.etapa === 'departamento') { var muro = dib.muroEn(ev); if (muro) seleccionaMuroV4(muro); return; }
+      if (renderAct) return;   // en el render, picarle a un uso no lo abre
       // dentro de un uso: picarle a una de sus partes la destaca (y quita los pisos de arriba)
       var up = usoPisos(), su = up && dib.subusoEn ? dib.subusoEn(ev) : null;
       if (su && su.ap === up) {
@@ -1474,6 +1493,7 @@
     if (historiaActiva) return;   // en la presentación el doble clic no reencuadra al proyecto
     if (yendo || !dib) return;
     if (clicPend) { clearTimeout(clicPend); clicPend = null; }
+    if (renderAct) { dib.reencuadra(); escala(); zona.classList.remove('con-zoom'); return; }   // (en el render no se aíslan usos)
     if (aislado === 'nave-norte' && !dib.apartadoEn(ev)) { saleAislado(); return; }
     if ((!aislado || aislado === 'comercio') && dib.naveNorteEn && dib.naveNorteEn(ev)) { aislar('nave-norte'); return; }
     var ap = aislado ? null : dib.apartadoEn(ev);

@@ -1854,13 +1854,19 @@ export async function crea(api) {
         const a = tramo(k, 0.02, 0.3); edif.visible = a > 0; armaCanal(UE, a);
         vanosEn(UPi, UE, tramo(k, 0.32, 0.42), tramo(k, 0.44, 0.58), CV, 0, 100); tapas.visible = a > 0 && k < 0.58;
         const v = tramo(k, 0.54, 0.68); vidrio.visible = v > 0; armaCanal(UG, v);
-        v7.visible = v > 0; if (v7cs) v7cs.visible = tramo(k, 0.6, 0.7) > 0;   // (su sombreador no tiene canal: entran de una)
+        v7En(k);
         const p = tramo(k, 0.62, 0.8); pasillos.visible = p > 0; armaCanal(UP, p);
         const n = tramo(k, 0.72, 0.92); nucleos.visible = n > 0; armaCanal(UN, n);
         const q = tramo(k, 0.8, 0.98); elevs.visible = q > 0; armaCanal(UEl, q);
       },
-      latido() {}
+      latido(ms, k) { v7En(k); }
     };
+    // las ventanas v7 y su control solar (su sombreador no tiene canal: entran de una). Tampoco se apagan con el foco, así
+    // que en las slides con sinVentanas (2026-12-01, Diego: en el estacionamiento «confunden y se ven muy invasivas») se quitan
+    function v7En(k) {
+      const s = GUION[idx], fuera = !!(s && s.sinVentanas);
+      v7.visible = tramo(k, 0.54, 0.68) > 0 && !fuera; if (v7cs) v7cs.visible = tramo(k, 0.6, 0.7) > 0 && !fuera;
+    }
   }
 
   /* ---------- 3j. Etapa 2: el paisaje ----------
@@ -2214,8 +2220,8 @@ export async function crea(api) {
   /* ---------- 3k. Etapa 2: el estacionamiento ----------
      Una slide (Diego, 2026-11-28): el suelo del predio se abre (se borra desde el centro) y queda sólo el
      estacionamiento; lo demás, en el foco, muy tenue. Los cuatro sótanos (losas, contorno y cajones), en gris; las
-     entradas y las helicoidales, en ámbar; los elevadores en dos tipos: los del estacionamiento al aro, en el color del aro, y los de los departamentos, en el de la
-     vivienda (con un disco en cada nivel donde paran). Luego los flujos:
+     entradas y las helicoidales, en ámbar; los elevadores del estacionamiento al aro, en el color del aro (con un disco
+     en cada nivel donde paran; los de los departamentos ya no van aquí, 2026-12-01). Luego los flujos:
      los coches entran por la calle, bajan por un carril de la helicoidal y suben por el otro; las personas van de los
      cajones a los elevadores y suben al conjunto. Datos: atlampa-estacionamiento.js (los del visor). */
   function armaEstacionamiento() {
@@ -2287,10 +2293,11 @@ export async function crea(api) {
     const gR = new THREE.Group(); pon(gR, mr, 'rampa', null, false, lr);
     const ram = conCanal(gR, UR); pinta(ram, AMBAR, '#ffd88a', 0.8, 1);
     g.add(ram);
-    // los elevadores, de dos tipos: A (estacionamiento → PB y piso del aro) y B (siempre al departamento), con sus paradas
+    // los elevadores: sólo los A (estacionamiento → PB y piso del aro), con sus paradas. Los B, que suben a los
+    // departamentos, se quitaron de esta slide (2026-12-01, Diego: los núcleos rosas de arriba confunden)
     const tope = (window.ATLAMPA_REVIT && window.ATLAMPA_REVIT.viviendaMaxZ) || 46.9;
     const ED = datosElevadores(), UL = canalNuevo();
-    const elev = armaElevadores(ED.A.concat(ED.B), { e, desde: FONDO - 1, c: UL });
+    const elev = armaElevadores(ED.A, { e, desde: FONDO - 1, c: UL });
     g.add(elev);
     // los flujos: puntos que recorren caminos 3D
     function flujo(caminos, o) {

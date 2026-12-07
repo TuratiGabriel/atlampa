@@ -162,6 +162,8 @@ const espacioDe = papel => DEL_PROYECTO.indexOf(papel) >= 0 ? (ESPACIO_DE[papel]
 const RESALTA_PAPELES = { modulos: ['modulo', 'social', 'vidrio-vivienda'], comercio: ['nave', 'modcom', 'vidrio'], cultura: ['cultura', 'plaza', 'vidrio-cultura'], industria: ['industria', 'vidrio-industria'], aro: ['aro'],
   paisajismo: ['verde', 'tezontle', 'agua', 'filtro', 'arbusto', 'copa'], estacionamiento: ['est', 'rampa'] };
 const LINEAS_PAISAJE = ['pasto', 'flor', 'junco', 'tronco', 'sendero', 'rayo'];
+// papeles teñidos (el paisaje del boceto, ver papelTenido): papel → su color propio
+const COLOR_PAPEL = {};
 // los árboles que se plantan con el proyecto son jóvenes (Gabriel: «no tienen tanto tiempo ahí»): 60 % del porte
 // de antes; los de banqueta (existentes) no cambian
 const ARBOL_JOVEN = 0.6;
@@ -257,6 +259,12 @@ function pareja(g) {
    arma una vez por sesión: CACHE (clave → geometrías; no se liberan al destruir). */
 let RENDERER = null, LIENZO = null;
 const CACHE = new Map();
+// los tramos del pasamanos del aro ([u, v] por pares, del sistema del visor): los arma el aro, una vez por sesión como
+// su geometría, y los usa el Revit de arte y cultura para no repetir ese barandal (ver sobreBarandalAro)
+let ARO_PASAMANOS = null;
+// el mismo barandal para el render (que apaga las líneas y lo dibuja con pasamanos, postes y vidrio): { rieles: [[a, b]],
+// postes: [[abajo, arriba]], alto }, en coordenadas de la escena (W)
+let ARO_BARANDAL = null, CINTA_BARANDAL = null;   // (y el de la cinta, del mismo modo)
 function fijas(c) {   // marca (en todo lo que contenga) las geometrías de la CACHE
   if (!c || typeof c !== 'object' || ArrayBuffer.isView(c)) return c;
   if (c.isBufferGeometry) c.userData.fija = true;
@@ -591,11 +599,15 @@ function crea(svg, op) {
      esquinas y va un poco chueco); apagado = aristas exactas, al paño. opacidad: factor sobre todas las
      aristas y líneas. grueso: factor sobre el rayado de las caras. WebGL dibuja las líneas a 1 px: más
      delgado que eso no se puede; lo que se baja es su peso (opacidad) y el del rayado. */
-  const TRAZO = { aMano: false, opacidad: 0.6, grueso: 0.7 };
+  // 2026-12-01, Diego: «regresa los vectores de mi versión pasada» (el contorno brillante de las volumetrías):
+  // vuelve el trazo de croquis a opacidad plena; el rayado de Rayado se queda más delgado.
+  const TRAZO = { aMano: true, opacidad: 1, grueso: 0.7 };
   /* Sin líneas en Plano (2026-11-30, Gabriel: «quítalas»): los volúmenes son superficies cerradas con relleno y luz, sus
      aristas no hacen falta. Se quedan donde sin ellas no se lee nada: Rayado (caras negras), Clay, inspeccionar la
-     estructura (lo demás va sólo en aristas), la elevación y el estacionamiento en rayos X. */
-  const sinLineas = () => estilo === ESTILOS.plano && !enEstr && !elevacionAct;
+     estructura (lo demás va sólo en aristas), la elevación y el estacionamiento en rayos X.
+     2026-12-01, Diego: en Plano vuelven las aristas (LINEAS_EN_PLANO = false las quita otra vez). */
+  const LINEAS_EN_PLANO = true;
+  const sinLineas = () => !LINEAS_EN_PLANO && estilo === ESTILOS.plano && !enEstr && !elevacionAct;
   let lineasListas = false;
   // Inspeccionando la estructura (no sólo mostrándola): de lo demás sólo
   // quedan los contornos (las aristas; las caras no se dibujan, no tapan), y
@@ -645,6 +657,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       : new THREE.Color('#dce3ed');
     if (espacioAct) { const e = espacioDe(papel); return e ? new THREE.Color(ESPACIO_COLOR[e]) : blanco; }
     if (papel === 'aro' && conAro()) return new THREE.Color(PROGRAMA.aro);
+    if (COLOR_PAPEL[papel]) return conColor ? new THREE.Color(COLOR_PAPEL[papel]) : blanco;   // (papelTenido)
     const pr = PROG_DE[papel];
     if (!conColor || !pr) return blanco;
     return new THREE.Color(PROGRAMA[pr]).lerp(blanco, 0.15);
@@ -672,6 +685,20 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* Sin nada elegido manda la planta baja: el paisaje, la plaza y lo que se desplanta
      en el piso suben; los módulos (arriba) bajan. */
   const PLANTA_BAJA = ['predio', 'plaza', 'verde', 'tezontle', 'agua', 'filtro', 'arbusto', 'copa', 'nave', 'cultura', 'industria'];
+  /* Un papel teñido: se porta como su papel base (estilo, Clay, Resaltar, Público / privado, planta baja) y, con Color,
+     toma su color propio en vez del de su programa (el paisaje del boceto: cada franja y cada especie con el suyo). */
+  function papelTenido(base, color) {
+    const p = base + '~' + color.replace('#', '').toLowerCase();
+    if (!COLOR_PAPEL[p]) {
+      COLOR_PAPEL[p] = color;
+      Object.values(ESTILOS).forEach(e => { if (e.papel && e.papel[base]) e.papel[p] = e.papel[base]; });
+      if (PROG_DE[base]) PROG_DE[p] = PROG_DE[base];
+      if (DEL_PROYECTO.indexOf(base) >= 0) DEL_PROYECTO.push(p);
+      Object.values(RESALTA_PAPELES).forEach(l => { if (l.indexOf(base) >= 0) l.push(p); });
+    }
+    if (PLANTA_BAJA.indexOf(base) >= 0 && PLANTA_BAJA.indexOf(p) < 0) PLANTA_BAJA.push(p);
+    return p;
+  }
   // Inspeccionando un apartado, lo demás casi desaparece (REF)
   const REF = 0.1;
   function enfasis(papel, ref) {
@@ -729,6 +756,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     // árboles de croquis: con Color, verde claro; tenues como referencia o si se resalta otra cosa
     const refArb = !GENERAL && ESC !== 'paisajismo', apArb = apagadaLinea('pasto');
     VEG.aplica(MATS_VEG, { clay: estilo === ESTILOS.clay, fondo: estilo.fondo, brillo: (refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1), espacio: espacioAct ? ESPACIO_COLOR.publico : null, color: conColor, tenue: apArb, infra: !!infraAct, estr: enEstr });
+    // los árboles del boceto: con Color, el follaje de su especie
+    if (conColor && estilo !== ESTILOS.clay && !espacioAct) VEG_TINTA.forEach(t => t.m.uniforms.uTinta.value.set(t.c));
     if (estiloPers) estiloPers();
     ajustaLod(true);
     suelos.forEach(o => { o.visible = !elevacionAct; });
@@ -954,11 +983,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
 
   const matArbol = VEG.matVeg(DIB.base), matArbusto = VEG.matVeg(DIB.base, { suave: 1, encoge: 1, lod: 'arbustos' }), MATS_VEG = [matArbol, matArbusto];
+  const VEG_TINTA = [];   // { m, c }: materiales de árbol con el color de su especie (el paisaje del boceto)
   ESCENAS_EST.add(aplicaEstilo);
   // LOD de lo que son líneas y puntos (pasto, flores, juncos): se funden con la distancia cámara–objetivo (G.LOD.pastos)
   const LOD_LINEAS = ['pasto', 'flor', 'junco'];
   function ajustaLod(fresco) {
-    const k = G.lodK('pastos', camP.position.distanceTo(base.c));
+    const k = G.lodK('pastos', MORF < 1 && cam === camP && !TOMA ? DIST_OJO : camP.position.distanceTo(base.c));
     Object.keys(LINEAS).forEach(n => {
       const m = LINEAS[n], b = m.userData.nombre.split('-')[0]; if (LOD_LINEAS.indexOf(b) < 0) return;
       if (fresco || m.userData.op0 === undefined) m.userData.op0 = m.opacity;
@@ -979,6 +1009,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const CDG = CD ? CACHE.get('cultura') : null;
   // el aro se ensancha sobre la azotea de arte y cultura (son uno)
   if (CD) G.ponPlataforma(CD.azotea);
+  // el paisaje del Boceto 01d (el de la presentación; ver paisajeBoceto). Con él no hay laguna y lo que no lleva
+  // franja (la plaza y los andadores) es piso, no área verde
+  const BOC = window.ATLAMPA_HISTORIA_PAISAJE || null;
   const pisado = (u, v) => !!CD && CD.pisa.some(q => G.dentro(u, v, q));
   const bajoLosa = (u, v) => !!CD && G.dentro(u, v, CD.losa1);
   // Comercio: la huella de la nave norte trae su propio piso (con la zanja y el
@@ -1035,7 +1068,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (CAJA_N) conHuecoN([PB.u0, PB.v0, PB.u1, PB.v1], 0.2, m, PRED);   // Comercio: la nave norte trae su propio piso
     else tapa(m, PRED, 0.2);
     // el área verde es del paisaje (se queda en su apartado) pero no se pica: picar el piso no abre nada
-    const verde = pon(gPredio, m, PAI ? 'verde' : 'predio', PAI ? 'paisajismo' : null, 1);
+    const verde = pon(gPredio, m, PAI && !BOC ? 'verde' : 'predio', PAI || BOC ? 'paisajismo' : null, 1);
     picables.splice(picables.indexOf(verde), 1);
     suelos.push(verde);
     // plaza cultural: rectángulo menos el aro (con su chipote): el borde de
@@ -1054,7 +1087,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
        barandal de 0.90 donde el vacío pasa de 0.30. */
     const VH = (HE[0] + HE[1]) / 2, Z0 = 0.27, ZP = 1.45, MED = 2.0, u0 = GU.o;
     const perfil = [[u0, Z0]];
-    const LG = PAI && PAI.laguna, dv = LG ? VH - LG.c[1] : 0;
+    const LG = PAI && !BOC && PAI.laguna, dv = LG ? VH - LG.c[1] : 0;   // (con el boceto no hay laguna: el paso va a nivel)
     if (LG && Math.abs(dv) < LG.borde) {
       const x = Math.sqrt(LG.borde * LG.borde - dv * dv), p0 = LG.c[0] - x - 1, p1 = LG.c[0] + x + 1;
       const nr = Math.ceil((ZP - Z0) / 0.48 - 1e-9), dz = (ZP - Z0) / nr, LR = nr * 6 + (nr - 1) * 1.2;
@@ -1069,10 +1102,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     }
     perfil.push([ESP_FIN, Z0]);
     const zEn = u => { for (let i = 1; i < perfil.length; i++) if (u <= perfil[i][0]) { const a = perfil[i - 1], b = perfil[i]; return a[1] + (b[1] - a[1]) * (u - a[0]) / ((b[0] - a[0]) || 1); } return Z0; };
-    const m = new Malla(), le = new Lineas();
-    const caja = (ua, ub, va, vb, za0, za1, zb0, zb1) => {   // caja inclinada a lo largo de u (z en ua y en ub)
+    // (los rieles y los durmientes van en mallas aparte, marcadas: el render los pinta de acero y madera; 2026-12-01, Diego:
+    // «que se vea más la espuela»)
+    const m = new Malla(), mR = new Malla(), mD = new Malla(), le = new Lineas();
+    const caja = (ua, ub, va, vb, za0, za1, zb0, zb1, M) => {   // caja inclinada a lo largo de u (z en ua y en ub)
       const P = [[ua, va, za0], [ub, va, zb0], [ub, vb, zb0], [ua, vb, za0], [ua, va, za1], [ub, va, zb1], [ub, vb, zb1], [ua, vb, za1]].map(q => W(q[0], q[1], q[2]));
-      [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].forEach(f => m.quad(P[f[0]], P[f[1]], P[f[2]], P[f[3]]));
+      [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].forEach(f => (M || m).quad(P[f[0]], P[f[1]], P[f[2]], P[f[3]]));
     };
     for (let i = 1; i < perfil.length; i++) {
       const [ua, za] = perfil[i - 1], [ub, zb] = perfil[i];
@@ -1080,7 +1115,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const alto = Math.max(za, zb) - Z0 > 0.05;
       caja(ua, ub, VH - MED, VH + MED, za - (alto ? 0.3 : 0.03), za, zb - (alto ? 0.3 : 0.03), zb);   // la losa del paso
       // los rieles (sobre los durmientes)
-      [-0.72, 0.72].forEach(o => caja(ua, ub, VH + o - 0.035, VH + o + 0.035, za + 0.08, za + 0.2, zb + 0.08, zb + 0.2));
+      [-0.72, 0.72].forEach(o => caja(ua, ub, VH + o - 0.035, VH + o + 0.035, za + 0.08, za + 0.2, zb + 0.08, zb + 0.2, mR));
       // barandal donde el paso va en alto
       if (alto) [-MED, MED].forEach(o => {
         [0.1, 0.5, 0.9].forEach(h => le.seg(W(ua, VH + o, za + h), W(ub, VH + o, zb + h)));
@@ -1088,13 +1123,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       });
     }
     // durmientes a cada metro
-    for (let u = u0 + 0.5; u < ESP_FIN - 0.3; u += 1.0) { const z = zEn(u); caja(u - 0.11, u + 0.11, VH - 1.3, VH + 1.3, z, z + 0.08, z, z + 0.08); }
+    for (let u = u0 + 0.5; u < ESP_FIN - 0.3; u += 1.0) { const z = zEn(u); caja(u - 0.11, u + 0.11, VH - 1.3, VH + 1.3, z, z + 0.08, z, z + 0.08, mD); }
     // pilas bajo el puente y las rampas, a cada 6 m
     for (let u = perfil[1] ? perfil[1][0] + 3 : u0; u < ESP_FIN; u += 6) {
       const z = zEn(u);
       if (z - Z0 > 0.5) [-1.5, 1.5].forEach(o => caja(u - 0.15, u + 0.15, VH + o - 0.15, VH + o + 0.15, 0.2, z - 0.3, 0.2, z - 0.3));
     }
-    pon(gPredio, m, 'proyecto', null, 30);
+    const mp = pon(gPredio, m, 'proyecto', null, 30); if (mp) mp.userData.espuela = 'paso';
+    [[mR, 'riel'], [mD, 'durmiente']].forEach(([M, k]) => { const o = pon(gPredio, M, 'proyecto', null, 30); if (o) o.userData.espuela = k; });
     ponLineas(gPredio, le, 'columna-espuela', 0xffffff);
     }
   }
@@ -1102,7 +1138,107 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* ===== 2. Paisaje ===== */
   const gPai = pieza('paisaje', 'paisajismo', 0.08);
   const gPlantas = pieza('plantas', 'paisajismo', 0.3);
-  if (PAI) {
+  /* El Boceto 01d de Atlampa Landscape (2026-12-01, Diego: «ya está en la presentación, que ese paisajismo también esté
+     en el visualizador normal»): el mismo de la presentación (atlampa-historia.js, 3j), con el estilo del visor. Cada
+     franja con su relleno y su contorno del color del boceto (con Color; sin él, en blanco; en Clay, sus tonos): los
+     jardines inundables y los espejos de agua con su fondo, las guarniciones, el pasto navajita, los cuatro pétreos y
+     la tierra de las arbustivas. Las arbustivas, los magueyes y las cañas como masas en su verde, con sus puntitos de
+     flor; los pastos, juncos y espigas en trazo; los árboles 3D por especie. Queda como en el boceto (sin el paso del
+     año, que es sólo de la presentación). Datos: atlampa-historia-paisaje.js (herramientas/prepara-paisaje-historia.py). */
+  function paisajeBoceto(P) {
+    const pares = G.pares, ESP = P.especies, ZQ = 0.34, ZI = 0.27, ZA = 0.24, azar = G.aleatorio(28), AP = 'paisajismo';
+    const ref = !GENERAL && ESC !== AP, Y = new THREE.Vector3(0, 1, 0);
+    // un polígono [ext, hoyo, …] (anillos planos [u, v, …]) como tapa a la altura z, con sus costados y su contorno
+    const tapaPol = (m, pol, z, lin, alto) => {
+      const [ext, ...hoyos] = pol.map(r => pares(r)), e = ccw(ext), todos = e.concat(...hoyos);
+      THREE.ShapeUtils.triangulateShape(e.map(q => new THREE.Vector2(q[0], q[1])), hoyos.map(h => h.map(q => new THREE.Vector2(q[0], q[1]))))
+        .forEach(t => m.tri(...t.map(k => W(todos[k][0], todos[k][1], z))));
+      [e].concat(hoyos).forEach(r => { if (alto) muros(m, r, z - alto, z); if (lin) lin.poli(r.map(q => W(q[0], q[1], z + 0.01)), true); });
+    };
+    // una capa de polígonos: relleno con su papel teñido y contorno (líneas de sendero) de su color
+    const capa = (nombre, pols, z, base, cara, linea, alto) => {
+      if (!pols.length) return;
+      const m = new Malla(), l = new Lineas();
+      pols.forEach(p => tapaPol(m, p, z, l, alto));
+      pon(gPai, m, papelTenido(base, cara), AP, false);
+      ponLineas(gPai, l, 'sendero-' + nombre, 0xffffff, linea, AP);
+    };
+    const claro = c => '#' + new THREE.Color(c).lerp(new THREE.Color(1, 1, 1), 0.16).getHexString();   // (los puntitos, un poco más claros)
+    const flores = (nombre, pts, c, px) => {
+      if (!pts.length) return;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      const m = new THREE.PointsMaterial({ color: 0xffffff, size: px, sizeAttenuation: false, transparent: true });
+      m.userData = { nombre: 'flor-' + nombre, color: 0xffffff, colorColor: claro(c) };
+      LINEAS['flor-' + nombre] = m;
+      const o = new THREE.Points(g, m); o.frustumCulled = false; gPlantas.add(o);
+    };
+    // 1 · el agua: los anillos inundables (en tonos de agua), los espejos y su fondo
+    const AGUA = { 'E-009': '#a9b8ff', 'E-005': '#6fb6ff', 'E-013': '#9fd8ff', 'E-065': '#c4e6ff' };
+    Object.keys(AGUA).forEach(id => capa('inundable-' + id, P.manchas.filter(m => m.id === id).flatMap(m => m.pol), ZI, 'agua', AGUA[id], AGUA[id], 0.12));
+    capa('espejos', P.agua.flatMap(a => a.pol), ZA, 'agua', '#8fd0ff', '#bfe6ff', 0.1);
+    const lf = new Lineas(); (P.fondos || []).forEach(r => lf.poli(pares(r).map(q => W(q[0], q[1], ZA + 0.012)), true));
+    ponLineas(gPai, lf, 'rayo-fondo', 0xffffff, '#5e9fc6', AP);
+    // 2 · los pisos: las guarniciones y el suelo de cada franja (la plaza y los andadores, sin franja: el piso del predio)
+    capa('guarniciones', P.guarniciones, ZQ + 0.08, 'tezontle', '#f2eee6', '#cfcac0', 0.3);
+    const SUELO = { 'E-060': ['#c8e07a', 'verde'], 'PT-1': ['#ff8a66', 'tezontle'], 'PT-2': ['#a8a29c', 'tezontle'], 'PT-3': ['#ffffff', 'tezontle'], 'PT-4': ['#d6d9d4', 'tezontle'] };
+    const TIERRA = ['#e0aa78', 'verde'], porSuelo = {};
+    P.manchas.forEach(m => { if (!AGUA[m.id]) (porSuelo[m.id] = porSuelo[m.id] || []).push(...m.pol); });
+    Object.keys(porSuelo).forEach(k => {
+      const [c, base] = SUELO[k] || TIERRA, lin = SUELO[k] ? c : (ESP[k] && ESP[k].boceto) || c;
+      capa('suelo-' + k, porSuelo[k], ZQ, base, c, lin, false);
+    });
+    // 3 · la vegetación: cada especie en su franja, con su forma y sus flores
+    const hojas = (n, alto, ancho, abre) => {   // n hojas que salen del centro (alto, ancho y apertura relativos a 1)
+      const p = [];
+      for (let i = 0; i < n; i++) {
+        const a = i / n * 2 * Math.PI + (i % 2) * 0.3, h = alto[i % alto.length], ca = Math.cos(a), sa = Math.sin(a), w = ancho, mx = ca * abre * 0.55, mz = sa * abre * 0.55;
+        p.push(0, 0, 0, mx - sa * w, h * 0.5, mz + ca * w, ca * abre, h, sa * abre);
+        p.push(0, 0, 0, ca * abre, h, sa * abre, mx + sa * w, h * 0.5, mz - ca * w);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g;
+    };
+    const GEO = { domo: VEG.ESPECIES.arbusto, roseta: hojas(10, [1, 0.62], 0.12, 1), cana: hojas(5, [1, 0.8, 0.9], 0.2, 0.42) };
+    const M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S4 = new THREE.Vector3(), P4 = new THREE.Vector3();
+    Object.keys(P.plantas).forEach(id => {
+      const e = ESP[id], L = P.plantas[id], n = L.length / 3; if (!e || !n) return;
+      const z0 = AGUA[id] ? ZI : ZQ, fl = [], florece = e.m.split('').some(c => c !== '.');
+      if (GEO[e.forma]) {   // masas en su verde (el color lo dan los puntitos de las flores)
+        const p = papelTenido('arbusto', e.follaje), mat = material(p + (ref ? '-ref' : '')); mat.userData.papel = p; mat.userData.ref = ref;
+        const im = new THREE.InstancedMesh(GEO[e.forma], mat, n); im.frustumCulled = false;
+        for (let i = 0, j = 0; i < L.length; i += 3, j++) {
+          const u = L[i], v = L[i + 1], s = L[i + 2], r = e.sep * (e.forma === 'domo' ? 0.6 : 0.5) * s, h = e.alto * s, w = W(u, v, z0);
+          Q4.setFromAxisAngle(Y, azar() * Math.PI * 2);
+          M4.compose(P4.set(w[0], w[1], w[2]), Q4, S4.set(r, h, r)); im.setMatrixAt(j, M4);
+          // las flores: puntitos sobre la copa del domo
+          if (e.forma === 'domo') for (let q = 0; q < 7; q++) { const a = azar() * Math.PI * 2, rr = r * 0.85 * Math.sqrt(azar()); fl.push(...W(u + Math.cos(a) * rr, v + Math.sin(a) * rr, z0 + h * Math.sqrt(Math.max(0, 1 - rr * rr / (r * r))) + 0.04)); }
+        }
+        im.instanceMatrix.needsUpdate = true; im.userData.ap = AP; gPlantas.add(im); picables.push(im);
+      } else {   // pastos, juncos y espigas: trazos del color del boceto
+        const l = new Lineas(), hojasN = e.forma === 'pasto' ? 5 : e.forma === 'junco' ? 4 : 3;
+        for (let i = 0; i < L.length; i += 3) {
+          const u = L[i], v = L[i + 1], s = L[i + 2], h = e.alto * s, w = e.sep * (e.forma === 'pasto' ? 0.38 : 0.16);
+          for (let b = 0; b < hojasN; b++) {
+            const a = azar() * Math.PI * 2, r = w * (0.4 + 0.6 * azar()), tu = u + Math.cos(a) * r, tv = v + Math.sin(a) * r, tz = z0 + h * (0.72 + 0.28 * azar());
+            l.seg(W(u + Math.cos(a) * r * 0.15, v + Math.sin(a) * r * 0.15, z0), W(tu, tv, tz));
+            if (e.forma === 'espiga' || (e.forma === 'junco' && b === 0) || (e.forma === 'pasto' && b < 2)) fl.push(...W(tu, tv, tz + 0.04));
+          }
+        }
+        ponLineas(gPlantas, l, (AGUA[id] ? 'junco-' : 'pasto-') + id, 0xffffff, e.boceto || e.follaje, AP);
+      }
+      if (florece) flores(id, fl, e.boceto || e.flor, e.forma === 'domo' ? 2.8 : 2.4);
+    });
+    // los árboles: 3D por especie, con el follaje de su especie
+    const TIPO = { 'E-046': 'tepozan', 'E-047': 'capulin', 'E-052': 'tejocote' };
+    Object.keys(TIPO).forEach(id => {
+      const L = P.arboles.filter(a => a.id === id); if (!L.length || !VEG.ESPECIES[TIPO[id]]) return;
+      const mat = VEG.matVeg(DIB.base), cF = (ESP[id] && ESP[id].follaje) || '#a8e063';
+      mat.userData.rColor = cF;   // (el follaje también en la vista renderizada)
+      MATS_VEG.push(mat); VEG_TINTA.push({ m: mat, c: cF });
+      VEG.poblar(gPlantas, L.map(t => ({ e: TIPO[id], p: W(t.c[0], t.c[1], ZQ), h: ((ESP[id] && ESP[id].alto) || 6) * (0.9 + 0.2 * azar()) })), mat);
+    });
+  }
+  if (BOC) paisajeBoceto(BOC);
+  else if (PAI) {
     const Z = 0.25, pares = G.pares;
     const tz = new Malla(); PAI.tezontle.forEach(t => tapa(tz, pares(t), Z)); pon(gPai, tz, 'tezontle', 'paisajismo', false);
     const fi = new Malla(); PAI.filtros.forEach(t => tapa(fi, pares(t), Z + 0.01)); pon(gPai, fi, 'filtro', 'paisajismo', 1);
@@ -1335,7 +1471,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       pone(gL, 'mesa', 'nave', 'comercio');        // barras, bancos de las fondas y barras-mirador
       pone(gL, 'arriate', 'tezontle', 'comercio'); // arriates y la jardinera de la orilla de la P2
       // patios del aro: bancas, bordillo del estanque y su agua
-      if (Q.banca || Q.humedal) { gT = pieza('mercado-patios', 'comercio', 0.06); pone(gT, 'banca', 'nave', 'comercio'); pone(gT, 'humedal', 'nave', 'comercio'); pone(gT, 'agua_p', 'agua', 'comercio'); }
+      if (Q.banca || Q.humedal) { gT = pieza('mercado-patios', 'comercio', 0.06); { const bc = pone(gT, 'banca', 'nave', 'comercio'); if (bc) bc.userData.banca = true; } pone(gT, 'humedal', 'nave', 'comercio'); pone(gT, 'agua_p', 'agua', 'comercio'); }
       const pl = (k, nombre, color, colorColor, g) => { if (Q[k]) ponLineas(g, Q[k], nombre, color, colorColor, 'comercio'); };
       pl('lamina', 'rayo-lamina', 0xffffff, null, gA);
       pl('baranda', 'columna-baranda', 0xffffff, null, gA);
@@ -1492,7 +1628,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   {
     const g = pieza('aro', 'aro', 0.6), n = 720, z1 = ANILLO.z, z0 = z1 - ANILLO.canto;
     ponGeos(g, fija('aro', () => {
-    const m = new Malla(), ln = new Lineas(), zb = z1 + ANILLO.baranda;
+    const m = new Malla(), ln = new Lineas(), zb = z1 + ANILLO.baranda, pasa = [];
+    const bar = { rieles: [], postes: [], alto: ANILLO.baranda };
     // ángulos: cada medio grado y, si hay cinta, justo donde empieza y donde acaba
     const ts = Array.from({ length: n }, (_, i) => i / n * 360);
     if (CINTA) ts.push(((CINTA.th0 % 360) + 360) % 360, ((CINTA.th1 % 360) + 360) % 360);
@@ -1519,8 +1656,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       // (2026-10-14) donde llegan las escaleras de arte y cultura (X3, X6) el barandal se abre
       const abierto = (p, q) => !!CD && !!CD.aberturas && CD.aberturas.some(P => G.dentro((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, P));
       const oi = abierto(a, b), oe = abierto(A, B);
-      if (!oi) ln.seg(W(a[0], a[1], zb), W(b[0], b[1], zb));
-      if ((!cin || z1 - zCinta((t + t2) / 2) > 0.3) && !oe) ln.seg(W(A[0], A[1], zb), W(B[0], B[1], zb));
+      if (!oi) { ln.seg(W(a[0], a[1], zb), W(b[0], b[1], zb)); pasa.push(a, b); bar.rieles.push([W(a[0], a[1], zb), W(b[0], b[1], zb)]); }
+      if ((!cin || z1 - zCinta((t + t2) / 2) > 0.3) && !oe) { ln.seg(W(A[0], A[1], zb), W(B[0], B[1], zb)); pasa.push(A, B); bar.rieles.push([W(A[0], A[1], zb), W(B[0], B[1], zb)]); }
       cabos[0].push({ p: a, o: oi }); cabos[1].push({ p: A, o: oe });
     });
     // (2026-10-14, v26) donde el barandal del aro se abre para una escalera, su cabo se une con el final del barandal
@@ -1528,18 +1665,21 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (CD && CD.bocas) for (const S of cabos) for (let i = 0; i < S.length; i++) {
       const s = S[i], prev = S[(i - 1 + S.length) % S.length]; if (s.o === prev.o) continue;
       let b = null, bd = 0.6; for (const q of CD.bocas) { const dd = Math.hypot(q[0] - s.p[0], q[1] - s.p[1]); if (dd < bd) { bd = dd; b = q; } }
-      if (b && bd > 0.03) ln.seg(W(s.p[0], s.p[1], zb), W(b[0], b[1], z1 + 0.95));
+      if (b && bd > 0.03) { ln.seg(W(s.p[0], s.p[1], zb), W(b[0], b[1], z1 + 0.95)); bar.rieles.push([W(s.p[0], s.p[1], zb), W(b[0], b[1], z1 + 0.95), true]); }   // (sin vidrio)
     }
-    // balaustres cada 2.4 m a lo largo de cada borde
+    // balaustres cada 2.4 m a lo largo de cada borde (y los postes del render, cada 1.2 m)
     [r => R(r)[0], r => R(r)[1]].forEach((borde, lado) => {
-      let d = 0, q = null;
+      let d = 0, d2 = 0, q = null;
       for (let i = 0; i <= 1440; i++) {
         const t = i / 4, b0 = borde(t), cin = lado === 1 && enCinta(t), c = lado === 1 ? corteEn(t) : 0, p = c > 1e-3 && Math.hypot(b0[0] - ANILLO.u, b0[1] - ANILLO.v) <= ANILLO.re + 0.01 ? P(t, ANILLO.re - c) : b0;
-        if (q) d -= Math.hypot(p[0] - q[0], p[1] - q[1]);
-        if (d <= 0 && (!cin || z1 - zCinta(t) > 0.3) && !(CD && CD.aberturas && CD.aberturas.some(P => G.dentro(p[0], p[1], P)))) { ln.seg(W(p[0], p[1], z1), W(p[0], p[1], zb)); d += 2.4; }
+        if (q) { const s = Math.hypot(p[0] - q[0], p[1] - q[1]); d -= s; d2 -= s; }
+        const libre = (!cin || z1 - zCinta(t) > 0.3) && !(CD && CD.aberturas && CD.aberturas.some(P => G.dentro(p[0], p[1], P)));
+        if (d <= 0 && libre) { ln.seg(W(p[0], p[1], z1), W(p[0], p[1], zb)); d += 2.4; }
+        if (d2 <= 0 && libre) { bar.postes.push([W(p[0], p[1], z1), W(p[0], p[1], zb)]); d2 += 1.2; }
         q = p;
       }
     });
+    ARO_PASAMANOS = pasa; ARO_BARANDAL = bar;
     return geos(m, 'aro', 30, ln);
     }), 'aro', 'aro');
     // columnas (las que no caen dentro de un pabellón); las de afuera en el tramo
@@ -1565,6 +1705,21 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.computeVertexNormals();
       const l = new Lineas(), b = CINTA.lineas;
       for (let i = 0; i < b.length; i += 3) l.p.push(...W(b[i], b[i + 1], b[i + 2]));
+      // el barandal para el render (ver ARO_BARANDAL): el pasamanos es la línea que tiene su zoclo 0.80 abajo
+      // (prepara-mercado.py los dibuja a +0.10 y +0.90); postes cada 1.2 m a lo largo de cada tramo
+      const bar = { rieles: [], postes: [], alto: ANILLO.baranda }, cl = (x, y) => Math.round(x * 50) + ',' + Math.round(y * 50);
+      const zs = new Map();
+      for (let i = 0; i + 5 < b.length; i += 6) { const k = cl(b[i], b[i + 1]) + '|' + cl(b[i + 3], b[i + 4]); let q = zs.get(k); if (!q) zs.set(k, q = []); q.push(b[i + 2]); }
+      let ult = null, falta = 0;
+      for (let i = 0; i + 5 < b.length; i += 6) {
+        const z0 = b[i + 2], z1 = b[i + 5], k = cl(b[i], b[i + 1]) + '|' + cl(b[i + 3], b[i + 4]);
+        if (Math.hypot(b[i + 3] - b[i], b[i + 4] - b[i + 1]) < 0.02 || !zs.get(k).some(z => Math.abs(z - (z0 - 0.8)) < 0.02)) continue;
+        bar.rieles.push([W(b[i], b[i + 1], z0), W(b[i + 3], b[i + 4], z1)]);
+        if (!ult || Math.hypot(b[i] - ult[0], b[i + 1] - ult[1]) > 0.05) falta = 0;   // (tramo nuevo: poste al arrancar)
+        if (falta <= 0) { bar.postes.push([W(b[i], b[i + 1], z0 - ANILLO.baranda), W(b[i], b[i + 1], z0)]); falta = 1.2; }
+        falta -= Math.hypot(b[i + 3] - b[i], b[i + 4] - b[i + 1]); ult = [b[i + 3], b[i + 4]];
+      }
+      CINTA_BARANDAL = bar;
       return geos(g, 'aro', false, l);
     }), 'aro', 'aro');
     if (MERCADO) parte('comercio', 'cinta', 'Cinta del aro', [gC]);
@@ -1763,6 +1918,112 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     ponLineas(gEstr, lin.losas, 'estr-losas', 0x6f7a82, null, null);
     ponLineas(gEstr, lin.cubos, 'estr-cubos', 0xffffff, null, null);
   }
+  // (2026-12-02, Diego: «faltan las columnas que van debajo de vivienda, ahorita está volada»; luego: «varias partes de la
+  // estructura no están conectadas o no cuadran, porque actualizamos vivienda y no la estructura… que cuadre y que conecte, y
+  // métele travesaños entre columnas, para los movimientos laterales»). Las columnas que arrancan en planta baja, macizas, con
+  // su sección girada con la retícula: las de atlampa-estructura.js, cada una del piso hasta el lecho de la vivienda que de
+  // verdad tiene encima (la del Revit, que es la actual). Las que ya no tienen vivienda encima, o la tienen a más de 17.5 m, se
+  // quitan. (Diego, después: «no le pongas contraventeos; en todo caso sólo travesaños, pero muy pocos, y columnas sí, todas
+  // las que necesite»): además, una columna en cada nodo de la retícula de su bloque (11 × 8 m) que tenga vivienda encima,
+  // salvo junto a otra columna o a un núcleo, sobre el aro o sobre la espuela; y un solo travesaño por vivienda y dirección,
+  // a media altura. Van con la vivienda (no sólo en la capa Estructura); en el render, blancas como las del aro.
+  const gColViv = pieza('vivienda-columnas', 'vivienda', 0.5);
+  if (ESTR) {
+    const CV = fija('vivienda-columnas', () => {
+      // el lecho de la vivienda en (u, v): la losa más baja que lo cubre (losas del Revit, repartidas en celdas de 4 m)
+      const CEL = 4, celdas = new Map(), losas = [], nucleos = [];
+      if (BIM && BIM.buffer) BIM.grupos.forEach(r => {
+        if (r.programa !== 'vivienda' || (r.categoria !== 'floors' && !(r.categoria === 'walls' && r.nivel === 0))) return;
+        const s = new Float32Array(BIM.buffer, r.offset, r.floats), o = BIM.origen;
+        for (let i = 0; i + 8 < s.length; i += 9) {
+          const t = [s[i] + o[0], s[i + 1] + o[1], s[i + 2] + o[2], s[i + 3] + o[0], s[i + 4] + o[1], s[i + 5] + o[2], s[i + 6] + o[0], s[i + 7] + o[1], s[i + 8] + o[2]];
+          if (r.categoria === 'walls') { for (let j = 0; j < 9; j += 3) if (t[j + 2] < 0.6) nucleos.push([t[j], t[j + 1]]); continue; }   // (los núcleos llegan al piso)
+          const d = (t[4] - t[7]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[1] - t[7]); if (Math.abs(d) < 1e-6) continue;   // (de canto)
+          t.push(d); const k = losas.push(t) - 1;
+          for (let a = Math.floor(Math.min(t[0], t[3], t[6]) / CEL); a <= Math.floor(Math.max(t[0], t[3], t[6]) / CEL); a++)
+            for (let b = Math.floor(Math.min(t[1], t[4], t[7]) / CEL); b <= Math.floor(Math.max(t[1], t[4], t[7]) / CEL); b++) {
+              const kk = a + ',' + b; if (!celdas.has(kk)) celdas.set(kk, []); celdas.get(kk).push(k);
+            }
+        }
+      });
+      const lecho1 = (u, v) => {
+        let z = Infinity;
+        for (const k of celdas.get(Math.floor(u / CEL) + ',' + Math.floor(v / CEL)) || []) {
+          const t = losas[k], d = t[9];
+          const l1 = ((t[4] - t[7]) * (u - t[6]) + (t[6] - t[3]) * (v - t[7])) / d, l2 = ((t[7] - t[1]) * (u - t[6]) + (t[0] - t[6]) * (v - t[7])) / d, l3 = 1 - l1 - l2;
+          if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+          const h = l1 * t[2] + l2 * t[5] + l3 * t[8]; if (h > 5 && h < z) z = h;
+        }
+        return z;
+      };
+      const lecho = (u, v) => Math.min(lecho1(u, v), ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => lecho1(u + (MEX[0] * i + MEY[0] * j) * 0.15, v + (MEX[1] * i + MEY[1] * j) * 0.15)));
+      const sirve = z => z >= 8 && z <= 17.5;
+      // 1. las de la estructura, hasta su lecho (algunas vienen dos veces, a 10.84 y a 12.04: una)
+      const cols = [], vistas = new Set();
+      Object.values(ESTR.bloques).forEach(b => (b.miembros.columna || []).forEach(c => {
+        const k = Math.round(c[0] * 20) + ',' + Math.round(c[1] * 20);
+        if (Math.min(c[2], c[5]) > 1 || vistas.has(k)) return; vistas.add(k);
+        const z = lecho(c[0], c[1]); if (sirve(z)) cols.push({ u: c[0], v: c[1], z1: z, hu: c[6] / 2, hv: c[7] / 2 });
+      }));
+      // 2. las que faltan: una en cada nodo de la retícula de su bloque con vivienda encima
+      const aEspuela = (u, v) => {
+        let d = Infinity;
+        for (let k = 0; k + 1 < (ESPUELA || []).length; k++) {
+          const [ax, ay] = ESPUELA[k], [bx, by] = ESPUELA[k + 1], L2 = (bx - ax) ** 2 + (by - ay) ** 2;
+          const t = L2 ? Math.max(0, Math.min(1, ((u - ax) * (bx - ax) + (v - ay) * (by - ay)) / L2)) : 0;
+          d = Math.min(d, Math.hypot(u - ax - t * (bx - ax), v - ay - t * (by - ay)));
+        }
+        return d;
+      };
+      Object.values(ESTR.bloques).forEach(b => {
+        const todas = b.miembros.columna || []; if (!todas.length) return;
+        const o = todas[0], q = c => [((c[0] - o[0]) * MEX[0] + (c[1] - o[1]) * MEX[1]) / 11, ((c[0] - o[0]) * MEY[0] + (c[1] - o[1]) * MEY[1]) / 8];
+        const ij = todas.map(q), i0 = Math.floor(Math.min(...ij.map(p => p[0]))) - 2, i1 = Math.ceil(Math.max(...ij.map(p => p[0]))) + 2;
+        const j0 = Math.floor(Math.min(...ij.map(p => p[1]))) - 2, j1 = Math.ceil(Math.max(...ij.map(p => p[1]))) + 2;
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const u = o[0] + MEX[0] * 11 * i + MEY[0] * 8 * j, v = o[1] + MEX[1] * 11 * i + MEY[1] * 8 * j, z = lecho(u, v);
+          if (!sirve(z) || cols.some(c => Math.hypot(c.u - u, c.v - v) < 4) || nucleos.some(p => Math.hypot(p[0] - u, p[1] - v) < 3)) continue;
+          const r = Math.hypot(u - ANILLO.u, v - ANILLO.v);
+          if (r > ANILLO.ri - 0.6 && r < ANILLO.re + 0.6 && z > ANILLO.z - 0.5) continue;   // (no atraviesa el aro)
+          if (aEspuela(u, v) < 2) continue;   // (ni la vía)
+          cols.push({ u, v, z1: z, hu: 0.175, hv: 0.175, nueva: true });
+        }
+      });
+      const m = new Malla();
+      cols.forEach(({ u, v, z1, hu, hv }) => prisma(m, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) =>
+        [u + MEX[0] * i * hu + MEY[0] * j * hv, v + MEX[1] * i * hu + MEY[1] * j * hv]), 0, z1));
+      // 3. los travesaños: entre vecinas de la retícula (a 11 m sobre MEX o a 8 m sobre MEY), afuera de los edificios y con
+      // el lecho a la misma altura; uno por vivienda y dirección (el más cerca del centro del aro: se ve desde la explanada)
+      const barra = (p0, p1, w) => {
+        const A = W(...p0), B = W(...p1), d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(...d); if (L < 0.1) return;
+        let s = [d[2], 0, -d[0]]; const ls = Math.hypot(...s); s = s.map(x => x / ls);
+        const n = [s[1] * d[2] - s[2] * d[1], s[2] * d[0] - s[0] * d[2], s[0] * d[1] - s[1] * d[0]].map(x => x / L);
+        const c = (P, i, j) => [P[0] + (s[0] * i + n[0] * j) * w / 2, P[1] + (s[1] * i + n[1] * j) * w / 2, P[2] + (s[2] * i + n[2] * j) * w / 2];
+        const E = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (let k = 0; k < 4; k++) { const a = E[k], b = E[(k + 1) % 4]; m.quad(c(A, ...a), c(A, ...b), c(B, ...b), c(B, ...a)); }
+      };
+      const pares = [];
+      for (let a = 0; a < cols.length; a++) for (let b = a + 1; b < cols.length; b++) {
+        const A = cols[a], B = cols[b], du = B.u - A.u, dv = B.v - A.v, x = du * MEX[0] + dv * MEX[1], y = du * MEY[0] + dv * MEY[1];
+        const dir = Math.abs(Math.abs(x) - 11) < 0.6 && Math.abs(y) < 0.6 ? 'x' : Math.abs(Math.abs(y) - 8) < 0.6 && Math.abs(x) < 0.6 ? 'y' : null;
+        if (!dir || Math.abs(A.z1 - B.z1) > 0.4 || G.enEdificio(A.u, A.v) || G.enEdificio(B.u, B.v)) continue;
+        pares.push({ A, B, dir, viv: (A.v + B.v) / 2 > 410 ? 'n' : 's', c: [(A.u + B.u) / 2, (A.v + B.v) / 2] });
+      }
+      ['n', 's'].forEach(vv => ['x', 'y'].forEach(dir => {
+        const lista = pares.filter(p => p.viv === vv && p.dir === dir), elegidos = [];
+        while (elegidos.length < 1 && lista.length) {
+          let mejor = null, dm = -Infinity;
+          lista.forEach(p => { const dd = elegidos.length ? Math.min(...elegidos.map(e => Math.hypot(e.c[0] - p.c[0], e.c[1] - p.c[1]))) : -Math.hypot(p.c[0] - ANILLO.u, p.c[1] - ANILLO.v); if (dd > dm) { dm = dd; mejor = p; } });
+          if (elegidos.length && dm < 12) break;
+          elegidos.push(mejor); lista.splice(lista.indexOf(mejor), 1);
+        }
+        elegidos.forEach(({ A, B }) => { const z0 = Math.min(A.z1, B.z1) / 2; barra([A.u, A.v, z0], [B.u, B.v, z0], 0.22); });
+      }));
+      return geos(m, 'modulo', 30);
+    });
+    const me = ponGeos(gColViv, CV, 'modulo', 'vivienda');
+    if (me) me.userData.columnaViv = true;
+  }
 
   /* Los dos accesos siguen las bocas reales de las helicoidales. Se comparten
      entre la vista general (pavimento) y el diagrama de estacionamiento
@@ -1939,10 +2200,60 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
   const REVIT_SIN_LINEAS = [], CON_LINEAS = () => !sinLineas();
   let reparteSub = null;   // (lo pone la sección de subusos: las líneas nuevas también se tiñen por subuso)
+  /* Barandales (2026-12-01, Diego: en arte y cultura y en el aro «son muchos vectores y saturan la vista»). El Revit da
+     cada balaustre como una barra con 4 aristas verticales y 8 cortitas en sus tapas: unos 40 trazos por metro de
+     barandal. Se quitan las de las tapas y queda una sola vertical cada BALAUSTRE_PASO m (más grande = menos líneas). */
+  const BALAUSTRE_PASO = 0.6;   // (Diego, 2026-12-01: 0.3 → 0.6, «bájalo aún más»)
+  /* El barandal del aro, una sola vez (2026-12-01, Diego: «el barandal del arte y cultura se duplica con el del aro»):
+     el Revit de arte y cultura trae también el barandal del aro, a menos de 20 cm del pasamanos que dibuja el visor.
+     Donde un barandal o pasamanos del Revit corre a menos de ARO_DUPLICADO m de ese pasamanos, y a su altura, se quita
+     y queda el del aro, parejo en toda la vuelta. Los demás barandales de arte y cultura no cambian. */
+  const ARO_DUPLICADO = 0.45;
+  let gridAro = null;
+  function sobreBarandalAro(u, v, z) {
+    if (!ARO_PASAMANOS || z < ANILLO.z - 0.4 || z > ANILLO.z + ANILLO.baranda + 0.5) return false;
+    if (!gridAro) {
+      gridAro = new Map();
+      for (let i = 0; i + 1 < ARO_PASAMANOS.length; i += 2) {
+        const a = ARO_PASAMANOS[i], b = ARO_PASAMANOS[i + 1], k = Math.floor((a[0] + b[0]) / 2) + ',' + Math.floor((a[1] + b[1]) / 2);
+        if (!gridAro.has(k)) gridAro.set(k, []); gridAro.get(k).push([a, b]);
+      }
+    }
+    const cu = Math.floor(u), cv = Math.floor(v);
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (const [a, b] of gridAro.get((cu + x) + ',' + (cv + y)) || []) {
+      const du = b[0] - a[0], dv = b[1] - a[1], t = Math.max(0, Math.min(1, ((u - a[0]) * du + (v - a[1]) * dv) / (du * du + dv * dv || 1)));
+      if (Math.hypot(u - a[0] - t * du, v - a[1] - t * dv) < ARO_DUPLICADO) return true;
+    }
+    return false;
+  }
+  function raleaBalaustres(eg) {
+    const P = eg.attributes.position.array, out = [], celdas = new Map(), S = BALAUSTRE_PASO;
+    for (let i = 0; i < P.length; i += 6) {
+      const dx = P[i + 3] - P[i], dy = P[i + 4] - P[i + 1], dz = P[i + 5] - P[i + 2], L = Math.hypot(dx, dy, dz);
+      if (L < 0.08) continue;   // las tapas de los balaustres
+      if (Math.abs(dy) < 0.9 * L) { for (let j = 0; j < 6; j++) out.push(P[i + j]); continue; }   // lo que no es balaustre, igual
+      const x = (P[i] + P[i + 3]) / 2, z = (P[i + 2] + P[i + 5]) / 2, y = Math.min(P[i + 1], P[i + 4]);
+      const cx = Math.floor(x / S), cz = Math.floor(z / S), cy = Math.round(y / 0.5);
+      let cerca = false;   // ¿ya quedó una vertical a menos de S, a la misma altura?
+      for (let a = -1; a <= 1 && !cerca; a++) for (let b = -1; b <= 1 && !cerca; b++) for (let h = -1; h <= 1 && !cerca; h++) {
+        const ya = celdas.get((cx + a) + ',' + (cz + b) + ',' + (cy + h));
+        if (ya) cerca = ya.some(q => Math.hypot(q[0] - x, q[1] - z) < S && Math.abs(q[2] - y) < 0.5);
+      }
+      if (cerca) continue;
+      const k = cx + ',' + cz + ',' + cy; if (!celdas.has(k)) celdas.set(k, []); celdas.get(k).push([x, z, y]);
+      for (let j = 0; j < 6; j++) out.push(P[i + j]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
+    return g;
+  }
   function lineasRevit() {
     if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
     REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => FONDO.push(() => {
-      if (!c.eg) { c.eg = pareja(new THREE.EdgesGeometry(c.g, 35)); c.eg.userData.fija = true; }
+      if (!c.eg) {
+        let eg = new THREE.EdgesGeometry(c.g, 35);
+        if (/^revit-[a-z]+-railings-/.test(g.name)) { const r = raleaBalaustres(eg); eg.dispose(); eg = r; }
+        c.eg = pareja(eg); c.eg.userData.fija = true;
+      }
       ponGeos(g, { eg: c.eg }, papel, ap, false, true);
       const ar = g.children[g.children.length - 1];
       if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
@@ -1978,7 +2289,16 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
         if (!vertices.length) return;
         const clave = `revit-${r.programa}-${r.categoria}-${r.nivel}-${sector}${r.piezaId ? '-' + r.piezaId : ''}`;
         const c = fija(clave, () => {
-          const pos = new Float32Array(vertices.length), o = BIM.origen;
+          const o = BIM.origen;
+          if (r.programa === 'cultura' && (r.categoria === 'railings' || r.categoria === 'topRails')) {   // (sin el barandal del aro: ver sobreBarandalAro)
+            const q = [];
+            for (let i = 0; i < vertices.length; i += 9) {
+              const u = (vertices[i] + vertices[i + 3] + vertices[i + 6]) / 3 + o[0], v = (vertices[i + 1] + vertices[i + 4] + vertices[i + 7]) / 3 + o[1], z = (vertices[i + 2] + vertices[i + 5] + vertices[i + 8]) / 3 + o[2];
+              if (!sobreBarandalAro(u, v, z)) for (let j = 0; j < 9; j++) q.push(vertices[i + j]);
+            }
+            vertices = q;
+          }
+          const pos = new Float32Array(vertices.length);
           for (let i = 0; i < vertices.length; i += 3) {
             pos[i] = vertices[i] + o[0] - CEN[0];
             pos[i + 1] = vertices[i + 2] + o[2];
@@ -2522,7 +2842,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      LOD: escala real y fundido por G.lodK('personas'): desde la vista general del predio ya no se ven. */
   const gPers = new THREE.Group(); gPers.visible = false; escena.add(gPers);
   const RUTAS_PEAT = [];   // las circulaciones peatonales de la lámina (sólo las flechas; la gente va por la retícula)
-  let flotaP = null;
+  let flotaP = null, flotaP2 = null, tP2 = 0, t0P2 = 0;   // (flotaP2: la gente del aro y los interiores, ver armaPersonasExtra)
   {
     const img = (r, x, y) => [PB.u0 + (x - r[0]) / (r[2] - r[0]) * (PB.u1 - PB.u0), PB.v1 - (y - r[1]) / (r[3] - r[1]) * (PB.v1 - PB.v0)];
     const dentro = q => [Math.max(GU.o + 0.6, Math.min(GU.e - 0.6, q[0])), Math.max(GU.s + 0.6, Math.min(GU.n - 0.6, q[1]))];
@@ -2531,11 +2851,17 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       [[625, 106], [624, 130], [622, 160], [616, 200], [612, 230], [610, 255], [600, 280], [580, 295], [560, 308], [552, 330], [551, 355]],
       [[556, 210], [575, 205], [592, 190], [605, 170], [620, 160], [632, 158]]].forEach(p => RUTAS_PEAT.push(p.map(q => dentro(img(R3, q[0], q[1])))));
     if (PERSONAS_MOD && PERSONAS_DAT) {
-      const pob = PERSONAS_MOD.poblacion(PERSONAS_DAT, W, G.aleatorio(77));
+      // (2026-12-01, Diego: «pon las personas también en el aro y en los interiores, pero tampoco te excedas… mejor
+      // distribuye las que ya están y agrega pocas»): unas 100 menos caminando en planta baja; las del aro y los interiores
+      // van en una segunda flota (ver armaPersonasExtra)
+      const pob = PERSONAS_MOD.poblacion(PERSONAS_DAT, W, G.aleatorio(77), null, { escala: { comprador: 0.65, cultura: 0.7, industria: 0.7, ninos: 0.65, paseo: 0.65, lamina: 0.6 }, quietas: 16 });
       flotaP = PERSONAS_MOD.flota(pob.rutas, pob.personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
       estiloPers = () => {
         const clay = estilo === ESTILOS.clay, k = conEsquema ? TENUE_ESQ : 1;
-        if (clay) flotaP.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else flotaP.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
+        [flotaP, flotaP2].forEach(f => {
+          if (!f) return;
+          if (clay) f.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else f.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
+        });
       };
       estiloPers();
     }
@@ -2545,15 +2871,196 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   {
     const m = new Malla(), l = new Lineas();
     RUTAS_PEAT.forEach((r, k) => flechaDoble(m, l, (k === 2 ? r.slice().reverse() : r).map(q => [q[0], q[1], 0.3]), { ancho: 2.2, puntas: [true, k !== 2] }));
-    gPers.add(new THREE.Mesh(m.geo(), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+    const fl = new THREE.Mesh(m.geo(), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    fl.name = 'personas-flechas'; gPers.add(fl);   // (el render las quita: es diagrama)
     gPers.add(new THREE.LineSegments(l.geo(), new THREE.LineBasicMaterial({ color: 0xffffff })));
   }
   // ¿se están mostrando los núcleos / elevadores por donde suben? (si no, la persona que los usa se funde al entrar)
-  const nucleosVisibles = () => (capas.modulos && !ocultos.has('vivienda')) || gEst.visible;
+  // (en el render no: los núcleos de las rutas, B1 a B8, son los del modelo anterior y no los del Revit; la gente que sube
+  // por ellos se veía volando junto a la fachada sur del edificio norte. Ahí se funde al entrar)
+  const nucleosVisibles = () => !(window.AtlampaVista && window.AtlampaVista.renderActivo && window.AtlampaVista.renderActivo()) && ((capas.modulos && !ocultos.has('vivienda')) || gEst.visible);
   function camina(ms) {
     if (!capas.personas || !flotaP) return;
     ultimoPers = ms;
-    if (flotaP.actualiza(ms, PERSONAS_MOD.distEq(base.h), conEsquema ? 0.5 : 1, nucleosVisibles(), d => G.lodK('personas', d))) pide();
+    if (!flotaP2 && ms - tP2 > 1500) {
+      tP2 = ms;
+      try { armaPersonasExtra(ms); } catch (e) { tP2 = Infinity; console.warn('Sin personas en el aro ni en los interiores:', e); }
+    }
+    const dEq = PERSONAS_MOD.distEq(base.h), lod = d => G.lodK('personas', d);
+    const a = flotaP.actualiza(ms, dEq, conEsquema ? 0.5 : 1, nucleosVisibles(), lod), b = flotaP2 && flotaP2.actualiza(ms, dEq, conEsquema ? 0.5 : 1, nucleosVisibles(), lod);
+    if (a || b) pide();
+  }
+  /* La gente del aro y de los interiores (2026-12-01), cuando ya cargó el Revit. Una retícula de 0.5 m con los pisos (la
+     cara de arriba de las losas de Revit y del aro) y lo que estorba (muros, cancelería, columnas, barandales, escaleras,
+     mobiliario: su huella en planta, con su altura). Aro: tres carriles (como en la historia) donde hay losa, uno por
+     cada 40 m. Interiores (arte y cultura, la industria y el piso de arriba del comercio): paseos cortos, de 3 a 12 m,
+     que no se acercan a menos de 0.5 m de un borde ni cruzan lo que estorba; una persona por paseo (3 de cada 10, de pie). */
+  function armaPersonasExtra(ms) {
+    if (!t0P2) t0P2 = ms;
+    const C = 0.5, K = (x, z) => (Math.floor(x / C) + 50000) * 100000 + (Math.floor(z / C) + 50000);
+    const PISO = new Map(), ARO = new Map(), MURO = new Map(), TECHO = new Map(), progs = new Set(), pisos = [];
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+    const mete = (M, k, v) => { const L = M.get(k); if (L) L.push(v); else M.set(k, [v]); };
+    const lista = [];
+    escena.updateMatrixWorld();
+    escena.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes.position || o.userData.persona) return;
+      let rv = null, enAro = false;
+      for (let p = o; p && p !== escena; p = p.parent) { if (!rv && p.name && /^revit-/.test(p.name)) rv = p.name; if (p.name === 'aro') enAro = true; }
+      const m0 = o.userData.rMat || o.material, papel = m0 && m0.userData ? m0.userData.papel : '';
+      let tipo = null, prog = null;
+      if (rv) {
+        const q = rv.split('-'); prog = q[1];
+        if (!['cultura', 'industria', 'comercio', 'vivienda'].includes(prog)) return;
+        progs.add(prog);
+        if (q[2] === 'floors') tipo = /-aro$/.test(rv) ? 'aro' : 'piso';
+        else if (/^(roofs|ceilings)/.test(q[2])) tipo = 'techo';
+        else if (!/^doors/.test(q[2])) tipo = 'muro';
+      } else if (enAro && papel === 'aro') tipo = 'aro';
+      if (tipo) lista.push([o, tipo, prog]);
+    });
+    // (sin el Revit de los cuatro usos, se vuelve a intentar; a los 20 s, con lo que haya)
+    if ((progs.size < 4 && ms - t0P2 < 20000) || !progs.size) return;
+    lista.forEach(([o, tipo, prog]) => {
+      const geo = o.userData.rGeo || o.geometry;   // (la geometría del visor, aunque el render la haya cambiado)
+      const P = geo.attributes.position, I = geo.index, nt = (I ? I.count : P.count) / 3;
+      for (let t = 0; t < nt; t++) {
+        a.fromBufferAttribute(P, I ? I.getX(t * 3) : t * 3).applyMatrix4(o.matrixWorld);
+        b.fromBufferAttribute(P, I ? I.getX(t * 3 + 1) : t * 3 + 1).applyMatrix4(o.matrixWorld);
+        c.fromBufferAttribute(P, I ? I.getX(t * 3 + 2) : t * 3 + 2).applyMatrix4(o.matrixWorld);
+        n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)); const A2 = n.length(); if (A2 < 1e-6) continue; n.multiplyScalar(1 / A2);
+        if (tipo === 'muro') {   // su huella: en planta, cada 0.25 m, con la altura del triángulo
+          if (Math.abs(n.y) > 0.5) continue;
+          const y0 = Math.min(a.y, b.y, c.y), y1 = Math.max(a.y, b.y, c.y);
+          // (un triángulo vertical cae en planta sobre una sola línea: basta su arista más larga vista desde arriba)
+          let p = a, q = b, L = Math.hypot(b.x - a.x, b.z - a.z);
+          for (const [p2, q2] of [[b, c], [c, a]]) { const L2 = Math.hypot(q2.x - p2.x, q2.z - p2.z); if (L2 > L) { p = p2; q = q2; L = L2; } }
+          const m = Math.max(1, Math.ceil(L / 0.25));
+          for (let s = 0; s <= m; s++) mete(MURO, K(p.x + (q.x - p.x) * s / m, p.z + (q.z - p.z) * s / m), [y0, y1]);
+          continue;
+        }
+        if (tipo === 'techo' ? Math.abs(n.y) < 0.3 : n.y < 0.9) continue;   // de las losas, sólo la cara de arriba
+        const y = (a.y + b.y + c.y) / 3, M = tipo === 'aro' ? ARO : tipo === 'techo' ? TECHO : PISO;
+        const x0 = Math.floor(Math.min(a.x, b.x, c.x) / C), x1 = Math.floor(Math.max(a.x, b.x, c.x) / C), z0 = Math.floor(Math.min(a.z, b.z, c.z) / C), z1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
+        const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z); if (Math.abs(d) < 1e-9) continue;
+        for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+          const px = (i + 0.5) * C, pz = (j + 0.5) * C, u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / d, v = ((b.x - a.x) * (pz - a.z) - (px - a.x) * (b.z - a.z)) / d;
+          if (u >= -0.02 && v >= -0.02 && u + v <= 1.02) mete(M, K(px, pz), y);
+        }
+        if (tipo === 'piso' && !(prog === 'comercio' && y < 1.5)) pisos.push({ a: a.clone(), b: b.clone(), c: c.clone(), area: A2 / 2, prog });   // (la planta baja del mercado ya tiene su gente)
+      }
+    });
+    const libre = (M, x, z, y0) => {
+      const L = M.get(K(x, z)); if (!L) return null;
+      let y = null; for (const v of L) if (Math.abs(v - y0) < 0.3) { y = v; break; }
+      if (y == null) return null;
+      const B = MURO.get(K(x, z)); if (B) for (const r of B) if (r[0] < y + 1.9 && r[1] > y + 0.2) return null;
+      return y;
+    };
+    // ¿bajo techo? (la cubierta o la losa de arriba; en el comercio y la industria, para no pasearse por las azoteas)
+    const cubierto = (x, z, y) => [TECHO, PISO].some(M => (M.get(K(x, z)) || []).some(v => v > y + 2.2 && v < y + 25));
+    const holgado = (M, x, z, y0) => { const y = libre(M, x, z, y0); return y != null && libre(M, x + C, z, y) != null && libre(M, x - C, z, y) != null && libre(M, x, z + C, y) != null && libre(M, x, z - C, y) != null ? y : null; };
+    const az = G.aleatorio(91), rutas = [], personas = [];
+    // el aro: tres carriles donde hay losa (tramos de 10 m o más)
+    const A = G.ANILLO;
+    if (A && ARO.size) [A.ri + 1.4, (A.ri + A.re) / 2, A.re - 1.4].forEach(r => {
+      const N = Math.ceil(2 * Math.PI * r), tramo = [];
+      const cierra = () => {
+        if (tramo.length >= 11) {
+          const L = tramo.length - 1, i = rutas.length; rutas.push({ pts: tramo.slice(), p: 'paseo' });
+          for (let k = 0, nk = Math.max(1, Math.round(L / 40)); k < nk; k++) { const q = PERSONAS_MOD.persona(az, i, L, 'paseo', (az() - 0.5) * 1.2); q.vel *= 0.9; personas.push(q); }
+        }
+        tramo.length = 0;
+      };
+      for (let k = 0; k <= N; k++) {
+        const th = k / N * Math.PI * 2, w = W(A.u + r * Math.cos(th), A.v + r * Math.sin(th), A.z), y = libre(ARO, w[0], w[2], w[1]);
+        if (y == null) cierra(); else tramo.push([w[0], y + 0.02, w[2], 1]);
+      }
+      cierra();
+    });
+    // los interiores: paseos cortos (por uso, para que no se los lleve todos el que tiene más piso)
+    const META = { cultura: 18, industria: 12, comercio: 8 };
+    Object.keys(META).forEach(pr => {
+      const T = pisos.filter(t => t.prog === pr); if (!T.length) return;
+      let tot = 0; const acc = T.map(t => (tot += t.area));
+      const bajoTecho = pr !== 'cultura';
+      for (let hechos = 0, intentos = 0; hechos < META[pr] && intentos < META[pr] * 80; intentos++) {
+        const x = az() * tot; let lo = 0, hi = acc.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (acc[m] < x) lo = m + 1; else hi = m; }
+        const t = T[lo]; let u = az(), v = az(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+        let px = t.a.x + (t.b.x - t.a.x) * u + (t.c.x - t.a.x) * v, pz = t.a.z + (t.b.z - t.a.z) * u + (t.c.z - t.a.z) * v, py = holgado(PISO, px, pz, t.a.y);
+        if (py == null || (bajoTecho && !cubierto(px, pz, py))) continue;
+        const pts = [[px, py, pz, 1]], Lmax = 3 + az() * 9; let th = az() * Math.PI * 2, L = 0, gira = false;
+        while (L < Lmax) {
+          if (!gira && L >= Lmax / 2) { th += (az() - 0.5) * 2; gira = true; }   // (una vuelta a la mitad)
+          // sigue el espacio libre: si topa, gira un poco (los pisos de arte y cultura son franjas curvas con barandal)
+          let paso = null;
+          for (const dt of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1]) {
+            const t2 = th + dt, nx = px + Math.cos(t2) * 0.5, nz = pz + Math.sin(t2) * 0.5, ny = holgado(PISO, nx, nz, py);
+            if (ny != null && (!bajoTecho || cubierto(nx, nz, ny))) { paso = [nx, nz, ny, t2]; break; }
+          }
+          if (!paso) break;
+          [px, pz, py, th] = paso; L += 0.5; pts.push([px, py, pz, 1]);
+        }
+        if (L < 2.5) continue;
+        const i = rutas.length; rutas.push({ pts, p: pr === 'comercio' ? 'comprador' : pr });
+        const q = PERSONAS_MOD.persona(az, i, L, pr === 'comercio' ? 'comprador' : pr === 'industria' ? 'industria' : 'cultura', 0);
+        if (az() < 0.3) { q.vel = 0; q.s0 = az() * L; } else q.vel *= 0.75;   // (adentro se camina más despacio)
+        personas.push(q); hechos++;
+      }
+    });
+    // vivienda (2026-12-01, Diego: «que las personas estén en todos lados, para que se vea vivo… dentro de las habitaciones
+    // de vivienda, en las terrazas»; luego «no pongas personas en las azoteas, solo en las terrazas»): adentro de los
+    // departamentos, paseos de 1 a 4 m (la mitad, de pie); en las terrazas (techadas, con el vacío a menos de 2 m sin un
+    // muro de por medio), de 0.5 a 3 m, casi todas de pie. En lo que da al cielo (las azoteas), nadie
+    const aire = (x, z, y) => {   // ¿se llega al vacío (sin losa) en menos de 2 m, sin cruzar un muro?
+      for (const [dx, dz] of [[C, 0], [-C, 0], [0, C], [0, -C]]) for (let s = 1; s <= 4; s++) {
+        const px = x + dx * s, pz = z + dz * s, B = MURO.get(K(px, pz));
+        if (B && B.some(r => r[0] < y + 1.9 && r[1] > y + 0.2)) break;
+        if (!(PISO.get(K(px, pz)) || []).some(v => Math.abs(v - y) < 0.3)) return true;
+      }
+      return false;
+    };
+    // (las terrazas escalonadas dan al cielo pero están frente a un cuarto: a menos de 3 m, sobre la misma losa, un muro
+    // que sube desde su piso; las azoteas de hasta arriba no: ahí nadie)
+    const frente = (x, z, y) => {
+      for (const [dx, dz] of [[C, 0], [-C, 0], [0, C], [0, -C]]) for (let s = 1; s <= 6; s++) {
+        const px = x + dx * s, pz = z + dz * s, B = MURO.get(K(px, pz));
+        if (B && B.some(r => Math.abs(r[0] - y) < 0.4 && r[1] > y + 1.5)) return true;
+        if (!(PISO.get(K(px, pz)) || []).some(v => Math.abs(v - y) < 0.3)) break;
+      }
+      return false;
+    };
+    const lugar = (x, z, y) => cubierto(x, z, y) ? (aire(x, z, y) ? 'terraza' : 'adentro') : frente(x, z, y) ? 'terraza' : null;
+    const TV = pisos.filter(t => t.prog === 'vivienda');
+    if (TV.length) {
+      let tot = 0; const acc = TV.map(t => (tot += t.area));
+      [['adentro', 110, 1, 3, 0.5], ['terraza', 60, 0.5, 2.5, 0.7]].forEach(([donde, meta, L0, dL, quietas]) => {
+        for (let hechos = 0, intentos = 0; hechos < meta && intentos < meta * 120; intentos++) {
+          const x = az() * tot; let lo = 0, hi = acc.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (acc[m] < x) lo = m + 1; else hi = m; }
+          const t = TV[lo]; let u = az(), v = az(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+          let px = t.a.x + (t.b.x - t.a.x) * u + (t.c.x - t.a.x) * v, pz = t.a.z + (t.b.z - t.a.z) * u + (t.c.z - t.a.z) * v, py = holgado(PISO, px, pz, t.a.y);
+          if (py == null || lugar(px, pz, py) !== donde) continue;
+          const pts = [[px, py, pz, 1]], Lmax = L0 + az() * dL; let th = az() * Math.PI * 2, L = 0;
+          while (L < Lmax) {
+            let paso = null;
+            for (const dt of [0, 0.5, -0.5, 1.1, -1.1, 1.7, -1.7]) {
+              const t2 = th + dt, nx = px + Math.cos(t2) * 0.5, nz = pz + Math.sin(t2) * 0.5, ny = holgado(PISO, nx, nz, py);
+              if (ny != null && lugar(nx, nz, ny) === donde) { paso = [nx, nz, ny, t2]; break; }
+            }
+            if (!paso) break;
+            [px, pz, py, th] = paso; L += 0.5; pts.push([px, py, pz, 1]);
+          }
+          if (pts.length < 2) continue;
+          const i = rutas.length; rutas.push({ pts, p: 'paseo' });
+          const q = PERSONAS_MOD.persona(az, i, L, 'quieta', 0);   // (sin bicis, carriolas ni sillas: es su casa)
+          if (az() < quietas) { q.vel = 0; q.s0 = az() * L; } else q.vel *= 0.6;
+          personas.push(q); hechos++;
+        }
+      });
+    }
+    if (!rutas.length) return;
+    flotaP2 = PERSONAS_MOD.flota(rutas, personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
+    if (estiloPers) estiloPers();
   }
 
   /* ===== 12. Accesos (lámina): peatonales en rojo, vehiculares en azul =====
@@ -2960,6 +3467,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (BIM && gBIM.vivienda) gBIM.vivienda.forEach(g => {
       g.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda');
     });
+    gColViv.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda') && !gColViv.userData.oculto;
     if (VENT) { VENT.ventanas.visible = capas.ventanas !== false; VENT.controlSolar.visible = capas['control-solar'] !== false; }
     gPai.visible = gPlantas.visible = !n && capas.paisaje && !gPai.userData.oculto;
     gCol.visible = gEstr.visible = !n && capas.estructura;
@@ -3007,6 +3515,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   // (la cámara arranca con la altura y el giro del tablero: el primer encuadre ya es el bueno)
   let AZ = typeof op.az === 'number' ? ((op.az % 360) + 360) % 360 : 20, EL = typeof op.el === 'number' ? Math.max(2, Math.min(89, op.el)) : 30, X = -1, ASP = 1;
   let base = { c: new THREE.Vector3(), h: 100 }, eje = null;   // eje: el punto sobre el que se gira (ver pivote)
+  // FOV: el de la perspectiva (30°; una vista de IA lo cambia). TOMA: la cámara exacta de una vista de IA (ver tomaEnCamara)
+  let FOV = camP.fov, TOMA = null;
+  const T_MIRA = new THREE.Vector3();
+  // MORF: el paso de la axonométrica a la perspectiva (ver perspectiva()): 1 es la perspectiva de siempre; menos,
+  // la lente se cierra hacia la axonométrica y la cámara se aleja (con la misma media altura en el punto que mira)
+  let MORF = 1, DIST_OJO = 0;
+  const TAN_ORTO = Math.tan(0.25 * RAD), T_OJO = new THREE.Vector3();
   function caja() {   // [u0, u1, v0, v1, z0, z1] de lo que se encuadra
     if (aisl) return aisl.caja;
     if (capas.nolli) return [S.u0 - 110, S.u1 + 110, S.v0 - 90, S.v1 + 90, 0, 1];
@@ -3071,16 +3586,60 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const h = base.h, c = base.c;
     camO.left = -h * ASP; camO.right = h * ASP; camO.top = h; camO.bottom = -h;
     camO.position.copy(c).addScaledVector(d, -1500); camO.up.set(0, 1, 0); camO.lookAt(c); camO.updateProjectionMatrix();
-    const dist = h / Math.tan(camP.fov / 2 * RAD);
+    camP.fov = FOV;
+    // (a media transición a la axonométrica la cámara está lejísimos: el detalle, la vegetación y el pasto se quedan
+    // como en la perspectiva de llegada, para que nada brinque)
+    const tf = Math.tan(FOV / 2 * RAD), tm = MORF < 1 && cam === camP ? TAN_ORTO + (tf - TAN_ORTO) * MORF : tf;
+    if (tm !== tf) camP.fov = 2 * Math.atan(tm) / RAD;
+    const dist = h / tm; DIST_OJO = h / tf;
+    const lod = TOMA && TOMA.lod ? TOMA.lod : DIST_OJO;
     // LOD: una vez por cambio de cámara. Realce de autos: real hasta 600 m, hasta ESC_AUTO a 2 km (SUPUESTO, para que el flujo se lea a escala colonia)
-    LODU.dist = dist; LODU.auto.value.set(G.lodK('autos', dist), 1 + (ESC_AUTO - 1) * Math.max(0, Math.min(1, (dist - 600) / 1400)));
-    LODU.detalle.value = G.lodK('detalle', dist); LODU.lineasAuto.value = G.lodK('autos', dist);
+    // (con una toma de las vistas de IA, la distancia del LOD es la de la toma: como cuando se sacaron)
+    LODU.dist = lod; LODU.auto.value.set(G.lodK('autos', lod), 1 + (ESC_AUTO - 1) * Math.max(0, Math.min(1, (lod - 600) / 1400)));
+    LODU.detalle.value = G.lodK('detalle', lod); LODU.lineasAuto.value = G.lodK('autos', lod);
     camP.aspect = ASP; camP.position.copy(c).addScaledVector(d, -dist); camP.up.set(0, 1, 0); camP.lookAt(c);
     camP.near = dist < 100 ? Math.max(0.05, dist * 0.01) : Math.max(1, dist * 0.05);   // de cerca casi nada se recorta (se puede estar adentro)
-    camP.far = Math.max(dist * 20, 3000); camP.updateProjectionMatrix();
-    VEG.ponLod(camP.position); ajustaLod();
+    camP.far = Math.max(dist * 20, 3000);
+    if (TOMA) tomaEnCamara(TOMA); else if (camP.view && camP.view.enabled) camP.clearViewOffset();
+    camP.updateProjectionMatrix();
+    VEG.ponLod(tm !== tf && !TOMA ? T_OJO.copy(c).addScaledVector(d, -DIST_OJO) : camP.position); ajustaLod();
     pide();
   }
+  /* ----- vistas de IA (atlampa-vistas-ia.js): la cámara exacta de una toma -----
+     TOMA = { P, d (hacia dónde mira, unitario), fov (vertical, de la imagen), s (lente desplazada hacia
+     arriba: las verticales quedan rectas), aspecto (de la imagen, 16:9), recorte (0…1), near, lod }.
+     Es la cámara con la que se sacaron las vistas (RENDERS IA/camaras_vistas.json): la imagen llena el
+     lienzo y lo que sobra se recorta parejo (recorte 1); con recorte 0 es una cámara normal del lienzo
+     (para empezar un vuelo sin salto). El estado de giro (base, AZ, EL, FOV) lo sigue poniendo camaraIA. */
+  function tomaEnCamara(t) {
+    camP.position.copy(t.P); camP.up.set(0, 1, 0); camP.lookAt(T_MIRA.copy(t.P).add(t.d));
+    const w = trabajo.clientWidth || 1, hh = trabajo.clientHeight || 1, ia = t.aspecto || 16 / 9, s = t.s || 0;
+    const r = t.recorte === undefined ? 1 : t.recorte, Wc = ASP > ia ? w : hh * ia;
+    const Wi = w + (Wc - w) * r, Hi = hh + (Wc / ia - hh) * r;
+    camP.fov = 2 * Math.atan(Math.tan(t.fov / 2 * RAD) * (1 + 2 * s)) / RAD;
+    camP.aspect = Wi / (Hi * (1 + 2 * s));
+    camP.setViewOffset(Wi, Hi * (1 + 2 * s), (Wi - w) / 2, (Hi - hh) / 2, w, hh);
+    camP.near = t.near || 0.3; camP.far = 6000;
+  }
+  // el estado de giro { c, h, az, el, fov } (lo que falte se queda) y la toma (null la suelta)
+  function camaraIA(a, toma) {
+    if (a) {
+      if (a.c) base = { c: new THREE.Vector3(a.c[0], a.c[1], a.c[2]), h: a.h || base.h };
+      if (a.fov) FOV = a.fov;
+      if (a.az !== undefined) AZ = ((a.az % 360) + 360) % 360;
+      if (a.el !== undefined) EL = base.h <= H_INT + 1e-6 ? Math.max(EL_DENTRO[0], Math.min(EL_DENTRO[1], a.el)) : Math.max(EL_MIN, Math.min(EL_MAX, a.el));
+    }
+    TOMA = toma || null;
+    eje = null; vueloTok++; histTok++;
+    ponCamara();
+  }
+  function estadoIA() {
+    // ojo: de dónde se ve (en la axonométrica y a media transición, donde estaría la perspectiva)
+    const ojo = TOMA ? camP.position.clone() : base.c.clone().addScaledVector(direccion(), -base.h / Math.tan(FOV / 2 * RAD));
+    return { c: base.c.clone(), h: base.h, az: AZ, el: EL, fov: FOV, persp: cam === camP, dentro: dentro(), toma: TOMA, ASP, morf: MORF, ojo };
+  }
+  // sólo el fov (sin cortar el giro que va a la mitad): la cámara se aleja o se acerca con la misma media altura
+  function fovIA(f) { FOV = f; ponCamara(); }
 
   /* ===== Pintado (sólo cuando algo cambió) ===== */
   let pedido = false, muerto = false;
@@ -3160,8 +3719,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   function pinta() {
     pedido = false;
     if (muerto) return;
+    // (vistas de IA) con su render tapando todo el lienzo, el modelo no se pinta: la tarjeta descansa
+    if (IA && IA.tapa(cam)) return;
     if (VENT) VENT.lod(base.h);
+    if (RENDER) RENDER.antesDePintar(cam);
     renderer.render(escena, cam);
+    if (RENDER) RENDER.despuesDePintar(cam);
+    if (IA) IA.pinta(cam);
     dibujaSeccion();
     if (ext.pinta) ext.pinta(cam);
     if (histPinta) histPinta(cam);
@@ -3194,7 +3758,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const antes = !fija && eje && !elevacionAct ? marco() : null;
     if (az !== undefined) AZ = elevacionAct ? { norte: 180, sur: 0, este: 270, oeste: 90 }[fachadaAct] : ((az % 360) + 360) % 360;
     if (el !== undefined) EL = elevacionAct ? 0 : fija ? Math.max(EL_DENTRO[0], Math.min(EL_DENTRO[1], el)) : Math.max(EL_MIN, Math.min(EL_MAX, el));
-    if (fija) base.c.copy(fija).addScaledVector(direccion(), base.h / Math.tan(camP.fov / 2 * RAD));
+    if (fija) base.c.copy(fija).addScaledVector(direccion(), base.h / Math.tan(FOV / 2 * RAD));
     else if (antes) {   // orbita alrededor del eje: base.c guarda su posición relativa en el marco de la cámara
       const k = base.c.clone().sub(eje), m = marco();
       base.c.copy(eje).addScaledVector(m.r, k.dot(antes.r)).addScaledVector(m.u, k.dot(antes.u)).addScaledVector(m.d, k.dot(antes.d));
@@ -3232,6 +3796,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     return true;
   }
   function acerca(f, fx, fy) {
+    // (vistas de IA: a pie de calle después de una vista, alejarse regresa a donde se estaba antes)
+    if (f < 1 && IA && IA.alAlejar()) return;
     histTok++;
     eje = null;
     if (fx === undefined) { fx = 0.5; fy = 0.5; }
@@ -3249,11 +3815,22 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     }
     const h = Math.max(H_MIN, Math.min(H_MAX, base.h / f)), k = h / base.h;
     if (k === 1) return;
+    const sobrePiso = camP.position.y >= 1.5;
     // el punto bajo el cursor se queda quieto: la cámara y lo que mira se le acercan
     const P = puntoEn(fx, fy);
     vueloTok++;   // la mano manda: se corta el vuelo
     base.c.sub(P).multiplyScalar(k).add(P);
     base.h = h;
+    // saliendo de adentro con la mira hacia arriba (p. ej. desde una vista de IA), la mira baja poco a poco a la
+    // elevación mínima mientras uno se aleja (llega a los 4 × H_INT): si no, la cámara se metía debajo del piso
+    if (EL < EL_MIN && h > H_INT) {
+      EL += (EL_MIN - EL) * Math.min(1, (h - H_INT) / (3 * H_INT));
+      if (h >= 4 * H_INT) EL = EL_MIN;
+      window.dispatchEvent(new Event('atlampa-camara'));
+    }
+    // (y al alejarse desde la calle mirando una fachada alta, el punto que se mira bajaba y la cámara con él: en
+    // perspectiva el ojo no baja de 1.6 m, como adentro; si ya estaba bajo el piso —el sótano—, se deja)
+    if (k > 1 && cam === camP && sobrePiso) alOjo();
     ponCamara();
   }
   function mueve(dfx, dfy) {
@@ -3265,7 +3842,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
   // dentro, la cámara no se hunde bajo el piso: el ojo queda a ≥ 1.6 m del suelo del predio
   function alOjo() {
-    const camY = base.c.y - direccion().y * base.h / Math.tan(camP.fov / 2 * RAD);
+    const camY = base.c.y - direccion().y * base.h / Math.tan(FOV / 2 * RAD);
     if (camY < 1.6) base.c.y += 1.6 - camY;
   }
   // caminar (WASD / Q E): adelante y de lado en horizontal, arriba en vertical; dentro, a pasos de 0.5 m
@@ -3359,6 +3936,10 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   let vueloTok = 0;
   function vuelaA(dur) {
     const de = { c: base.c.clone(), h: base.h };
+    // (adentro se puede mirar hacia arriba; encuadrando, la mira vuelve a la elevación mínima en el vuelo: con la
+    // mira hacia arriba, al alejarse la cámara se metía debajo del piso)
+    const el0 = EL, el1 = Math.max(EL_MIN, EL);
+    EL = el1;
     encuadra();
     const a = { c: base.c.clone(), h: base.h }, t0 = performance.now(), tok = ++vueloTok;
     dur = dur || 900;
@@ -3369,8 +3950,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       if (muerto || tok !== vueloTok) return;
       const t = Math.min(1, (ms - t0) / dur), k = suave(t);
       base = { c: de.c.clone().lerp(a.c, k), h: de.h * Math.pow(a.h / de.h, k) * (1 + salto * Math.sin(Math.PI * k)) };
+      EL = el0 + (el1 - el0) * k;
       ponCamara();
-      if (t < 1) requestAnimationFrame(paso); else { base = a; ponCamara(); }
+      if (t < 1) requestAnimationFrame(paso); else { base = a; EL = el1; ponCamara(); if (el1 !== el0) window.dispatchEvent(new Event('atlampa-camara')); }
     })(t0);
   }
   // la cámara de otra escena (al cambiar de apartado): se arranca de ella y se vuela al encuadre
@@ -3697,6 +4279,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
   function destruye() {
     muerto = true; ESCENAS_EST.delete(aplicaEstilo);
+    if (IA) IA.destruye();
+    if (RENDER) RENDER.destruye();
     if (ext.destruye) ext.destruye();
     if (texto) texto.destruye();
     // (las geometrías de la CACHE se quedan para la próxima escena; el lienzo y el renderer, también)
@@ -3717,7 +4301,31 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   let persp = true;
   // en planta y en el Nolli, siempre ortográfica
   function camaraSegun() { cam = elevacionAct || capas.nolli || capas.planta || capas.corte ? camO : persp ? camP : camO; }
-  function perspectiva(si) { persp = !!si; camaraSegun(); ponCamara(); }
+  /* De la axonométrica a la perspectiva (y de regreso) sin salto, con suave: la perspectiva arranca lejísimos y con
+     lente larguísima (se ve igual que la axonométrica) y se acerca mientras la lente se abre, con la misma media
+     altura en el punto que mira (el «vértigo» del cine). MORF reparte la tangente del fov: así lo que crece lo de
+     cerca va parejo. Al revés, se cierra y al final pasa a la axonométrica. Devuelve cuándo acaba (morfListo). */
+  let morfTok = 0, morfP = Promise.resolve();
+  const MORF_MS = 950;
+  function perspectiva(si, suave) {
+    si = !!si;
+    const tok = ++morfTok, fija = elevacionAct || capas.nolli || capas.planta || capas.corte;
+    const de = cam === camP ? MORF : 0, a = si ? 1 : 0;
+    if (!suave || fija || de === a) { persp = si; MORF = 1; camaraSegun(); ponCamara(); morfP = Promise.resolve(); return morfP; }
+    persp = true; camaraSegun();
+    const dur = MORF_MS * Math.abs(a - de), t0 = performance.now();
+    const e = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    morfP = new Promise(res => {
+      (function paso(ms) {
+        if (muerto || tok !== morfTok) { res(); return; }
+        const k = Math.min(1, Math.max(0, (ms - t0) / dur));
+        MORF = de + (a - de) * e(k);
+        if (k < 1) { ponCamara(); requestAnimationFrame(paso); return; }
+        MORF = 1; persp = si; camaraSegun(); ponCamara(); res();
+      })(t0);
+    });
+    return morfP;
+  }
   function elevacionModo(si, lado) {
     elevacionAct = !!si;
     if (['norte', 'sur', 'este', 'oeste'].includes(lado)) fachadaAct = lado;
@@ -3732,6 +4340,12 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
      contexto). Devuelve, si quiere:
        capa(nombre, si)  · vista(x) (0 sitio → 1 contexto) · fluye(ms)
        preparaContexto(listo) · listo() · pinta(cam) (rótulos HTML) · destruye() */
+  /* ----- la vista renderizada (atlampa-render.js): «Renderizar» en el menú ----- */
+  const RENDER = window.AtlampaRender ? window.AtlampaRender.crea(THREE, { renderer, escena, pide, aroBarandal: k => (k === 'cinta' ? CINTA_BARANDAL : ARO_BARANDAL) }) : null;
+  /* ----- las vistas de IA (atlampa-vistas-ia.js): sólo con el render ----- */
+  const IA = window.AtlampaVistasIA && RENDER ? window.AtlampaVistasIA.crea(THREE, {
+    renderer, escena, pide, trabajo, render: RENDER, camara: () => cam, camP, camaraIA, estadoIA, fovIA, morfListo: () => morfP, H_INT, EL_MIN, VER
+  }) : null;
   const texto = TEXTO_MOD ? TEXTO_MOD.creaTexto({ THREE, trabajo, pide }) : null;
   const ext = EXTRAS && EXTRAS.crea ? EXTRAS.crea({
     THREE, G, W, rect, circ, ccw, Malla, Lineas, tapa, muros, prisma, pieza, pon, ponLineas, material, arista, linea,
@@ -3798,7 +4412,11 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     separaLados, progresoLateral: () => progresoLateral, pisosUso, aislaPisoUso, separaPisosUso, zonasProvisionales, aislaZonaProvisional,
     fluye(ms) { mueveInfra(ms); if (ext.fluye) ext.fluye(ms); }, camina, precarga() {}, suelo() {},
     minimapa: G.minimapa, limitesElevacion: [EL_MIN, EL_MAX], limitesDentro: EL_DENTRO, dentro, pasea, escena: ESC, tipos: MOD ? MOD.tipos : [],
-    aumento: () => 1, azimut: () => AZ, elevacion: () => EL, estilo: cambiaEstilo, perspectiva, estilos: Object.keys(ESTILOS), motor: '3d'
+    aumento: () => 1, azimut: () => AZ, elevacion: () => EL, estilo: cambiaEstilo, perspectiva, estilos: Object.keys(ESTILOS), motor: '3d',
+    // (2026-12-02: el render se prende con el fondo ya terminado —el reparto por subuso cambia las mallas del Revit; si el
+    // render las tomaba antes, el aro del Revit de cultura se quedaba blanco encima del aro—)
+    render: si => { if (si && RENDER && FONDO.length) { while (FONDO.length) FONDO.shift()(); aplicaEstilo(); } if (!si && IA) IA.suelta(); const r = RENDER ? RENDER.activa(si) : false; if (IA) IA.conRender(r); return r; },
+    renderActivo: () => !!(RENDER && RENDER.activo()), renderAjuste: () => RENDER, vistasIA: () => IA
   };
 }
 
