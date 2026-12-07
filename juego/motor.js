@@ -122,8 +122,8 @@ export class Motor {
     this.mSube = pase(F_SUBE, { tSrc: { value: null }, tSuma: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.mFin = pase(F_FINAL, {
       tEsc: { value: null }, tDepth: { value: null }, tAO: { value: null }, tBloom: { value: null }, uProjInv: { value: new THREE.Matrix4() },
-      uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: 0.08 }, uDensN: { value: 0.0028 }, uAO: { value: 0.8 },
-      uNiebla: { value: new THREE.Color(0.78, 0.78, 0.76) },
+      uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: 0.08 }, uDensN: { value: 0.0011 }, uAO: { value: 0.8 },
+      uNiebla: { value: new THREE.Color(0.62, 0.70, 0.80) },
     });
     this.tamano(); addEventListener('resize', () => this.tamano());
   }
@@ -194,8 +194,8 @@ float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s += a*ruido(p); p = 
 void main(){
   vec3 d = normalize(vDir);
   float h = max(d.y, 0.);
-  vec3 zen = vec3(0.10, 0.27, 0.68), hor = vec3(0.86, 0.85, 0.80);
-  vec3 c = mix(hor, zen, pow(h, 0.5));
+  vec3 zen = vec3(0.045, 0.19, 0.60), hor = vec3(0.60, 0.72, 0.86);
+  vec3 c = mix(hor, zen, pow(h, 0.42));
   float s = max(dot(d, uSol), 0.);
   c += vec3(1., .85, .6)*pow(s, 6.)*0.45 + vec3(1., .92, .75)*pow(s, 90.)*1.2;
   if (d.y > 0.) {

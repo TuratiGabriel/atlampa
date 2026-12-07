@@ -178,3 +178,72 @@ export function hojasArbusto() {
     for (let i = 0; i < 160; i++) { const v = r(); hojuela(g, n * (0.08 + r() * 0.84), n * (0.08 + r() * 0.84), 22 + r() * 10, 7 + r() * 3, r() * 6.3, `rgb(${30 + v * 30},${70 + v * 50},${28 + v * 20})`); }
   });
 }
+
+// ladrillo rojo de nave industrial (aparejo a soga, 24×6 cm + junta 1 cm); 1 tile = 2 m
+export function ladrillo() {
+  const r = azar(311);
+  return lienzo(1024, (g, n) => {
+    g.fillStyle = '#9a8f84'; g.fillRect(0, 0, n, n);
+    const px = n / 2, bh = 0.07 * px, bw = 0.25 * px;
+    for (let y = 0, f = 0; y < n; y += bh, f++) {
+      for (let x = -(f % 2) * bw / 2; x < n; x += bw) {
+        const v = r(), t = 0.75 + r() * 0.35, q = r() < 0.06;
+        const R = (q ? 120 : 150 + v * 40) * t, G = (q ? 60 : 62 + v * 22) * t, B = (q ? 45 : 46 + v * 14) * t;
+        g.fillStyle = `rgb(${R | 0},${G | 0},${B | 0})`; g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
+      }
+    }
+    motas(g, n, r, 30000, ['rgba(60,30,20,.25)', 'rgba(220,180,150,.18)'], [1, 2]);
+    manchas(g, n, r, 18, '#3b2a22', 0.12, [30, 120]);
+  });
+}
+
+// panel metálico blanco de los módulos (juntas verticales cada 1 m, horizontal cada 3.3 m); 1 tile = 3.3 m
+export function panelBlanco() {
+  const r = azar(77);
+  return lienzo(512, (g, n) => {
+    g.fillStyle = '#f1f1ee'; g.fillRect(0, 0, n, n);
+    manchas(g, n, r, 30, '#dcdcd6', 0.25, [20, 90]);
+    g.fillStyle = 'rgba(80,80,80,.35)';
+    for (let i = 0; i < 4; i++) g.fillRect(Math.round(i * n / 3.3) , 0, 2, n);
+    g.fillRect(0, n - 3, n, 3);
+    g.fillStyle = 'rgba(255,255,255,.6)';
+    for (let i = 0; i < 4; i++) g.fillRect(Math.round(i * n / 3.3) + 2, 0, 1, n);
+    motas(g, n, r, 6000, ['#e6e6e1', '#fafaf8'], [1, 2]);
+  });
+}
+
+// fachada de barrio: aplanado con ventanas por piso (3 m) y vano cada 3 m; se tiñe con color de vértice
+export function fachadaBarrio() {
+  const r = azar(905);
+  return lienzo(512, (g, n) => {
+    g.fillStyle = '#f0ece4'; g.fillRect(0, 0, n, n);
+    manchas(g, n, r, 50, '#d8d0c2', 0.3, [10, 70]);
+    const p = n / 2; // 1 tile = 2 vanos × 2 pisos = 6 m × 6 m
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const x = i * p + p * 0.22, y = j * p + p * 0.18, w = p * 0.56, h = p * 0.5;
+      const ciega = r() < 0.18;
+      g.fillStyle = ciega ? 'rgba(0,0,0,0)' : '#3a4048'; if (!ciega) g.fillRect(x, y, w, h);
+      if (!ciega) {
+        g.fillStyle = 'rgba(160,180,190,.35)'; g.fillRect(x + 3, y + 3, w * 0.45, h - 6);
+        g.strokeStyle = '#2a2a2a'; g.lineWidth = 2; for (let k = 1; k < 5; k++) { g.beginPath(); g.moveTo(x + k * w / 5, y); g.lineTo(x + k * w / 5, y + h); g.stroke(); }
+        g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x - 4, y + h, w + 8, 5);
+      }
+    }
+    g.fillStyle = 'rgba(60,50,40,.18)'; for (let j = 0; j < 2; j++) g.fillRect(0, j * p + p - 6, n, 6);
+    motas(g, n, r, 12000, ['#ddd6ca', '#f7f4ee', '#c8c0b2'], [1, 2]);
+  });
+}
+
+// tezontle: grava volcánica rojiza; 1 tile = 1.5 m
+export function tezontle() {
+  const r = azar(19);
+  return lienzo(512, (g, n) => {
+    g.fillStyle = '#6e3326'; g.fillRect(0, 0, n, n);
+    for (let i = 0; i < 9000; i++) {
+      const x = r() * n, y = r() * n, s = 2 + r() * 7, v = r();
+      g.fillStyle = `rgb(${(90 + v * 70) | 0},${(35 + v * 30) | 0},${(25 + v * 20) | 0})`;
+      g.beginPath(); g.ellipse(x, y, s, s * (0.6 + r() * 0.4), r() * 3, 0, 6.3); g.fill();
+    }
+    motas(g, n, r, 8000, ['rgba(20,8,5,.5)', 'rgba(200,120,90,.3)'], [1, 2]);
+  });
+}

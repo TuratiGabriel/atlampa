@@ -1,5 +1,4 @@
 // Control en primera persona: mando de Xbox (Gamepad API, mapeo estándar) o teclado + ratón.
-import { alturaPiso } from './mundo.js';
 
 const ZM = 0.16;
 const zona = (x, y) => { const m = Math.hypot(x, y); if (m < ZM) return [0, 0]; const k = Math.min(1, (m - ZM) / (1 - ZM)) ** 1.6 / m; return [x * k, y * k]; };
@@ -51,7 +50,7 @@ export class Control {
     this.mueve(this.vx * dt, this.vz * dt);
     this.vel = Math.hypot(this.vx, this.vz);
     this.paso += this.vel * dt * 4.2;
-    this.y += (alturaPiso(this.x) - this.y) * Math.min(1, dt * 10);
+    this.y += (this.mundo.alturaPiso(this.x, this.z) - this.y) * Math.min(1, dt * 10);
     // cámara: ojo a 1.62 m con balanceo de paso
     const bob = Math.min(1, this.vel / 1.45) * (1 + 0.6 * (this.cansancio || 0));
     const c = this.cam;
@@ -61,10 +60,12 @@ export class Control {
 
   mueve(dx, dz) {
     const R = 0.3;
+    const W = this.mundo, L = W.limites;
     const choca = (x, z) => {
-      for (const b of this.mundo.solidos) if (x > b.x0 - R && x < b.x1 + R && z > b.z0 - R && z < b.z1 + R) return true;
-      for (const c of this.mundo.circulos) if (Math.hypot(x - c.x, z - c.z) < c.r + R) return true;
-      return Math.abs(z) > 125 || x < -33.7 || x > 60;
+      if (x < L.x0 || x > L.x1 || z < L.z0 || z > L.z1) return true;
+      for (const [ox, oz] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) if (W.bloqueado(x + ox, z + oz)) return true;
+      for (const c of W.circulos) if (Math.abs(x - c.x) < 2 && Math.abs(z - c.z) < 2 && Math.hypot(x - c.x, z - c.z) < c.r + R) return true;
+      return false;
     };
     if (!choca(this.x + dx, this.z)) this.x += dx;
     if (!choca(this.x, this.z + dz)) this.z += dz;

@@ -43,16 +43,16 @@ const DIN = {
   sueno: { base: 0.0008, sube: {}, baja: { recamara: 0.05 } },
 };
 
-// ESTRATEGIAS = MEDALLAS. zona: dónde actúa; estado: qué debe mejorar; umbral: caída mínima dentro de la zona.
-// Lugar en coordenadas del prototipo (x este, z sur; esquemático).
+// ESTRATEGIAS = MEDALLAS. estado: qué debe mejorar; umbral: caída mínima desde el peor valor reciente, estando dentro.
+// en(x, z): dónde actúa; lo asigna juego.js con la geometría real del proyecto.
 export const ESTRATEGIAS = [
-  { id: 'sombra-arbolada', estado: 'calorCorp', umbral: 0.25, zona: { x0: -20, x1: -16, z0: -110, z1: 110 }, mueve: 'calor↓ en banqueta por fresnos' },
-  { id: 'portal-umbral', estado: 'estres', umbral: 0.10, zona: { x0: 29, x1: 44, z0: -6, z1: 6 }, mueve: 'ruido↓ refugio↑ al cruzar el pasaje' },
-  { id: 'pergola', estado: 'calorCorp', umbral: 0.20, zona: { x0: -10, x1: 6, z0: -4, z1: 4 }, mueve: 'calor↓ sombra parcial, refugio↑' },
-  { id: 'espejo-agua', estado: 'estres', umbral: 0.12, zona: { x0: -3, x1: 21, z0: -24, z1: -5 }, mueve: 'agua↑ calor↓ evaporación' },
-  { id: 'jardin-restaurador', estado: 'atencion', umbral: 0.15, zona: { x0: -15, x1: 29, z0: 4, z1: 30 }, mueve: 'verde↑ demanda↓' },
-  { id: 'mercado', estado: 'hambre', umbral: 0.40, zona: null, mueve: 'comida (pendiente: falta el mercado en el mundo)' },
-  { id: 'depa-fresco', estado: 'sueno', umbral: 0.40, zona: null, mueve: 'recámara fresca y oscura (pendiente: falta el interior)' },
+  { id: 'sombra-arbolada', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ bajo copas (árboles de calle y del predio)' },
+  { id: 'aro-sombra', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ refugio↑ bajo el aro (losa a +10 m)' },
+  { id: 'planta-libre', estado: 'estres', umbral: 0.12, mueve: 'refugio↑ calor↓ bajo los módulos sobre columnas' },
+  { id: 'laguna', estado: 'estres', umbral: 0.15, mueve: 'agua↑ calor↓ evaporación, vista abierta' },
+  { id: 'jardin-restaurador', estado: 'atencion', umbral: 0.15, mueve: 'verde↑ demanda↓ ruido↓' },
+  { id: 'mercado', estado: 'hambre', umbral: 0.3, mueve: 'comida en las naves de ladrillo' },
+  { id: 'depa-fresco', estado: 'sueno', umbral: 0.4, mueve: 'recámara fresca y oscura (pendiente: interior)' },
 ];
 
 export class Neuro {
@@ -77,8 +77,8 @@ export class Neuro {
       e[k] = Math.max(0, Math.min(1, e[k] + v * dt));
     }
     for (const s of ESTRATEGIAS) {
-      if (!s.zona || this.medallas.has(s.id)) continue;
-      const Z = s.zona, dentro = x > Z.x0 && x < Z.x1 && z > Z.z0 && z < Z.z1;
+      if (!s.en || this.medallas.has(s.id)) continue;
+      const dentro = s.en(x, z);
       if (dentro && this.entrada[s.id] === undefined) this.entrada[s.id] = Math.max(e[s.estado], this.pico(s.estado));
       if (!dentro) { delete this.entrada[s.id]; continue; }
       if (this.entrada[s.id] - e[s.estado] >= s.umbral) { this.medallas.add(s.id); this.alGanar && this.alGanar(s); }
