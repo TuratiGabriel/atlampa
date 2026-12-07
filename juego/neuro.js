@@ -36,7 +36,7 @@ export const ESTADOS = ['calorCorp', 'estres', 'atencion', 'fatiga', 'hambre', '
 // por segundo de juego; sube[k] multiplica el estímulo, baja[k] el alivio; base < 0 = recuperación propia en calma
 // calorX = calor por encima de confort (0.35 ≈ límite UTCI 'sin estrés térmico' en esta escala, supuesto)
 const DIN = {
-  estres: { base: -0.003, sube: { calorX: 0.008, ruido: 0.004, gente: 0.004, demanda: 0.004 }, baja: { verde: 0.010, agua: 0.008, refugio: 0.006 } },
+  estres: { base: -0.002, sube: { calorX: 0.008, ruido: 0.004, gente: 0.004, demanda: 0.004 }, baja: { verde: 0.007, agua: 0.006, refugio: 0.005 } },
   atencion: { base: -0.002, sube: { demanda: 0.010, ruido: 0.004 }, baja: { verde: 0.008, agua: 0.006 } },
   fatiga: { base: 0.0, sube: { marcha: 0.004, carrera: 0.012, calorX: 0.004 }, baja: { asiento: 0.03, refugio: 0.004, quieto: 0.004 } },
   hambre: { base: 0.0015, sube: { carrera: 0.002 }, baja: { comida: 0.08 } },
@@ -46,7 +46,7 @@ const DIN = {
 // ESTRATEGIAS = MEDALLAS. estado: qué debe mejorar; umbral: caída mínima desde el peor valor reciente, estando dentro.
 // en(x, z): dónde actúa; lo asigna juego.js con la geometría real del proyecto.
 export const ESTRATEGIAS = [
-  { id: 'sombra-arbolada', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ bajo copas (árboles de calle y del predio)' },
+  { id: 'sombra-arbolada', estado: 'calorCorp', umbral: 0.2, mueve: 'calor↓ bajo copas (árboles de calle y del predio)' },
   { id: 'aro-sombra', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ refugio↑ bajo el aro (losa a +10 m)' },
   { id: 'planta-libre', estado: 'estres', umbral: 0.12, mueve: 'refugio↑ calor↓ bajo los módulos sobre columnas' },
   { id: 'laguna', estado: 'estres', umbral: 0.15, mueve: 'agua↑ calor↓ evaporación, vista abierta' },

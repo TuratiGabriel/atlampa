@@ -222,6 +222,11 @@ else { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada' }); }
 
 // ---------- recorrido: metas en orden, guía de pétalos, entrada al depa y final ----------
 const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
+{ // la meta de la plaza cae bajo la copa real más cercana (la sombra arbolada se siente ahí)
+  const m = METAS[0]; let mejor = 1e9;
+  for (const c of A.copas) { const d = Math.hypot(aU(c.x) - m.u, aV(c.z) - m.v); if (d < mejor) { mejor = d; m.u2 = aU(c.x); m.v2 = aV(c.z); } }
+  if (mejor < 15) { m.u = m.u2 + 1.2; m.v = m.v2; }
+}
 let meta = 0, final = 0;
 const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r;
 async function entrarDepa() {
@@ -276,5 +281,6 @@ function cuadro() {
   requestAnimationFrame(cuadro);
 }
 requestAnimationFrame(cuadro);
+{ const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
 window.JUEGO = { AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

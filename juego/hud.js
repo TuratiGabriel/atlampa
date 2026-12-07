@@ -105,7 +105,7 @@ export class Hud {
       const x = W - u * 1.2 - (n - 1 - i) * s * 2.15, y = u * 1.2, b = this.brillo[id] || 0, ok = medallas.has(id);
       if (b > 0) this.brillo[id] = Math.max(0, b - dt / 4);
       const k = 1 + b * 0.6 * Math.sin(Math.min(1, b) * Math.PI);
-      g.save(); g.translate(x, y); g.scale(k, k);
+      g.save(); g.globalAlpha = Math.min(1, this.visible * 1.6); g.translate(x, y); g.scale(k, k);
       g.beginPath(); for (let q = 0; q < 6; q++) { const a = q / 6 * 6.283 + Math.PI / 6; g.lineTo(Math.cos(a) * s, Math.sin(a) * s); } g.closePath();
       g.fillStyle = ok ? 'rgba(240,182,42,0.95)' : 'rgba(10,14,16,0.3)'; g.fill();
       g.strokeStyle = ok ? 'rgba(255,236,170,1)' : 'rgba(255,255,255,0.35)'; g.lineWidth = u * 0.06; g.stroke();
