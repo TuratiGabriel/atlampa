@@ -274,7 +274,7 @@ function cuadro() {
   const dt = Math.min(0.05, reloj.getDelta()); t += dt; U.t.value = t; mCielo.uniforms.uT.value = t;
   if (!seq.actualiza(dt)) {
     ctl.actualiza(dt);
-    if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true }); }
+    if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true, desde: 0.22 }); }
     if (lugar === 'predio' && meta < METAS.length && cerca(METAS[meta])) { if (METAS[meta].id === 'depa') { lugar = 'subiendo'; entrarDepa(); } meta++; }
     // en la cama: la cámara se acuesta y mira el ventilador
     if (lugar === 'depa') {
