@@ -10,6 +10,7 @@ import { Hud } from './hud.js';
 import { Secuencia } from './secuencia.js';
 import { METAS, puestos, Guia, recamara, mobiliario } from './recorrido.js';
 import { autos } from './autos.js';
+import { Ambiente } from './audio.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -184,6 +185,7 @@ for (const s of ESTRATEGIAS) if (zona[s.id]) s.en = zona[s.id];
 const neuro = new Neuro();
 let medalla = 0;
 const hud = new Hud(ESTRATEGIAS);
+const sonido = new Ambiente();
 hud.fecha = [5, HORA]; // 12 de mayo, 15:30
 neuro.alGanar = (s) => { hud.gana(s.id); medalla = 1; ctl.vibra(0.35, 90); setTimeout(() => ctl.vibra(0.6, 160), 180); };
 
@@ -287,7 +289,9 @@ function cuadro() {
   gente.actualiza(dt, t, cam.position);
   mundo.M.olaTex.offset.x += dt * 0.012; mundo.M.olaTex.offset.y += dt * 0.007;
   calor += (calorObjetivo(ctl.x, ctl.z) - calor) * (1 - Math.exp(-dt / 2.2));
-  neuro.actualiza(dt, estimulos(ctl.x, ctl.z), ctl.x, ctl.z);
+  const est = estimulos(ctl.x, ctl.z);
+  neuro.actualiza(dt, est, ctl.x, ctl.z);
+  sonido.actualiza(dt, est, neuro.e, lugar, final > 0);
   ctl.cansancio = neuro.e.fatiga;
   medalla = Math.max(0, medalla - dt / 3.5);
   latido -= dt; if (neuro.e.estres > 0.6 && latido <= 0) { ctl.vibra(0.12 + 0.25 * (neuro.e.estres - 0.6), 60); latido = 60 / (70 + 60 * neuro.e.estres); }
@@ -309,4 +313,4 @@ function cuadro() {
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
