@@ -285,4 +285,4 @@ function cuadro() {
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

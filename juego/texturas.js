@@ -212,28 +212,6 @@ export function panelBlanco() {
   });
 }
 
-// fachada de barrio: aplanado con ventanas por piso (3 m) y vano cada 3 m; se tiñe con color de vértice
-export function fachadaBarrio() {
-  const r = azar(905);
-  return lienzo(512, (g, n) => {
-    g.fillStyle = '#f0ece4'; g.fillRect(0, 0, n, n);
-    manchas(g, n, r, 50, '#d8d0c2', 0.3, [10, 70]);
-    const p = n / 2; // 1 tile = 2 vanos × 2 pisos = 6 m × 6 m
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-      const x = i * p + p * 0.22, y = j * p + p * 0.18, w = p * 0.56, h = p * 0.5;
-      const ciega = r() < 0.18;
-      g.fillStyle = ciega ? 'rgba(0,0,0,0)' : '#3a4048'; if (!ciega) g.fillRect(x, y, w, h);
-      if (!ciega) {
-        g.fillStyle = 'rgba(160,180,190,.35)'; g.fillRect(x + 3, y + 3, w * 0.45, h - 6);
-        g.strokeStyle = '#2a2a2a'; g.lineWidth = 2; for (let k = 1; k < 5; k++) { g.beginPath(); g.moveTo(x + k * w / 5, y); g.lineTo(x + k * w / 5, y + h); g.stroke(); }
-        g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x - 4, y + h, w + 8, 5);
-      }
-    }
-    g.fillStyle = 'rgba(60,50,40,.18)'; for (let j = 0; j < 2; j++) g.fillRect(0, j * p + p - 6, n, 6);
-    motas(g, n, r, 12000, ['#ddd6ca', '#f7f4ee', '#c8c0b2'], [1, 2]);
-  });
-}
-
 // tezontle: grava volcánica rojiza; 1 tile = 1.5 m
 export function tezontle() {
   const r = azar(19);
