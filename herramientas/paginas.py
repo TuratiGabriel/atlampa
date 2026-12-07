@@ -21,7 +21,7 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261202-ia-21'
+V = '20261206-render-1'
 
 ICONOS = {
     'propuesto': '<path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/>',
@@ -188,7 +188,7 @@ def pagina(k):
 
 # capa: [clave, nombre, prendida de inicio, clases extra] (solo-general: sólo en
 # la general)
-CAPAS = [('modulos', 'Módulos', True, ''), ('paisaje', 'Paisaje', True, ''), ('sol', 'Sol', False, ''),
+CAPAS = [('modulos', 'Vivienda', True, ''), ('paisaje', 'Paisaje', True, ''), ('sol', 'Sol', False, ''),
          ('contexto', 'Contexto urbano', False, 'solo-general')]
 DIAGRAMAS = [('accesos', 'Accesos', False, ''), ('personas', 'Personas', False, ''),
              ('flujos', 'Flujos', False, ''), ('arboles', 'Árboles', False, ''), ('postes', 'Postes', False, ''),

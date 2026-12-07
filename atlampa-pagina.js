@@ -86,6 +86,55 @@
 
   function guarda(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } }
   function lee(k, borra) { try { var v = sessionStorage.getItem(k); if (borra) sessionStorage.removeItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+  // (2026-12-01) cortes y cámara sólo pasan de un apartado a otro; al abrir o recargar la página se empieza limpio
+  // (antes sobrevivían a la recarga en la misma pestaña y la vista salía cambiada sin que nada lo dijera)
+  if (!lee('atlampa-transicion')) { try { sessionStorage.removeItem('atlampa-cortes'); sessionStorage.removeItem('atlampa-camara'); } catch (e) { /* sin almacenamiento */ } }
+
+  /* ---------- Salud del visor (2026-12-01) ----------
+     Que nunca quede a medias en silencio: la carga se reintenta y muestra su avance; cualquier falla (de un módulo,
+     del trabajo de fondo, de la tarjeta de video) se avisa abajo a la izquierda con «Recargar»; si la tarjeta suelta
+     el contexto, la escena se vuelve a armar sola; si una animación no acaba, se termina de golpe. Un aviso aparte dice
+     cuando la vista no está como al abrir (algo oculto, sin color, un corte…) y la deja como al abrir con un clic.
+     body[data-visor-estado] = cargando | listo | falla, para herramientas/prueba-visor.py.
+     Pruebas: ?falla=bin (no baja el modelo), ?falla=fondo (falla una tarea de fondo); en consola, AtlampaSalud. */
+  var fallas = [], avisoEl = null, estadoEl = null, cambiosEl = null;
+  function ponEstado(e) { document.body.setAttribute('data-visor-estado', e); }
+  ponEstado('cargando');
+  function caja() {
+    if (!estadoEl) {
+      estadoEl = document.createElement('div');
+      estadoEl.className = 'ad-estado';
+      estadoEl.setAttribute('role', 'status');
+      estadoEl.setAttribute('aria-live', 'polite');
+      document.body.appendChild(estadoEl);
+    }
+    return estadoEl;
+  }
+  function recarga() { location.reload(); }
+  function avisa(texto, op) {
+    op = op || {};
+    if (!avisoEl) { avisoEl = document.createElement('div'); avisoEl.className = 'ad-aviso'; caja().insertBefore(avisoEl, caja().firstChild); }
+    avisoEl.className = 'ad-aviso' + (op.tipo ? ' ad-aviso--' + op.tipo : '');
+    avisoEl.innerHTML = '';
+    var t = document.createElement('span'); t.textContent = texto; avisoEl.appendChild(t);
+    if (op.recargar) { var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Recargar'; b.addEventListener('click', recarga); avisoEl.appendChild(b); }
+    var x = document.createElement('button'); x.type = 'button'; x.className = 'ad-aviso__x'; x.setAttribute('aria-label', 'Cerrar aviso'); x.textContent = '×';
+    x.addEventListener('click', quitaAviso); avisoEl.appendChild(x);
+  }
+  function quitaAviso() { if (avisoEl) { avisoEl.remove(); avisoEl = null; } }
+  function reportaFalla(donde, e) {
+    var msj = String((e && e.message) || e || '');
+    fallas.push({ donde: donde, mensaje: msj, t: Math.round(performance.now()) });
+    document.body.setAttribute('data-visor-fallas', String(fallas.length));
+    if (document.body.getAttribute('data-visor-estado') !== 'cargando') ponEstado('falla');
+    avisa('Una parte del modelo no se armó bien (' + donde + '). Recarga la página para verlo completo.', { tipo: 'falla', recargar: true });
+  }
+  window.addEventListener('atlampa:falla', function (ev) { reportaFalla(ev.detail.donde, ev.detail.mensaje); });
+  // errores sueltos de nuestros scripts (no los de extensiones del navegador)
+  window.addEventListener('error', function (ev) {
+    if (ev.filename && ev.filename.indexOf(location.origin) === 0) reportaFalla('script', ev.error || ev.message);
+  });
+  window.addEventListener('unhandledrejection', function (ev) { reportaFalla('tarea', ev.reason); });
   var modoPresentacion = lee('atlampa-modo-presentacion') === true;
   var historiaActiva = false;
   var historiaPresentacionAnterior = null;
@@ -187,6 +236,11 @@
       b.setAttribute('aria-pressed', String(modoPresentacion));
     });
     guarda('atlampa-modo-presentacion', modoPresentacion);
+    // antes de presentar: si algo falló o la vista no está como al abrir, se dice una vez
+    if (modoPresentacion) {
+      if (fallas.length) avisa('Ojo antes de presentar: una parte del modelo no se armó bien. Recarga la página.', { tipo: 'falla', recargar: true });
+      actualizaCambios();
+    }
   }
   window.AtlampaPresentacion = {
     activar: function () { ponModoPresentacion(true); },
@@ -1012,6 +1066,47 @@
      Desplegables de la barra de arriba (uno abierto a la vez, por el name
      del <details>); se cierran al picar fuera o con Escape. Un solo escucha
      para todos los botones: la ficha del apartado cambia entera. */
+  /* ---------- Vista cambiada (2026-12-01) ----------
+     Lo que se apaga o se esconde y no salta a la vista (la vivienda oculta, sin color, un corte) se dice abajo a la
+     izquierda, con «Restablecer»: la página se abre de nuevo como al principio (el modo presentación se queda). */
+  var NOMBRE_PARTE = { vivienda: 'Vivienda', comercio: 'Comercio', industria: 'Industria', cultura: 'Arte y cultura', aro: 'Aro',
+    paisajismo: 'Paisajismo', estacionamiento: 'Estacionamiento' };
+  function cambiosDeVista() {
+    var c = [];
+    Object.keys(ocultos).forEach(function (k) { if (ocultos[k] && k !== 'estructura') c.push((NOMBRE_PARTE[k] || k) + ' oculta'); });
+    if (boton('modulos') && !prendida('modulos')) c.push('Vivienda apagada (Capas)');
+    if (boton('paisaje') && !prendida('paisaje')) c.push('Paisaje apagado');
+    if (boton('color') && !prendida('color')) c.push('Sin color');
+    if (resAct) c.push('Resaltado: ' + (resAct === 'espacio' ? 'público / privado' : resAct === 'modulos' ? 'vivienda' : resAct));
+    if (['x', 'y', 'z'].some(function (e) { return cortes[e] < 0.999; })) c.push('Corte activo');
+    return c;
+  }
+  function actualizaCambios() {
+    var c = historiaActiva ? [] : cambiosDeVista();
+    if (!c.length) { if (cambiosEl) { cambiosEl.remove(); cambiosEl = null; } return; }
+    if (!cambiosEl) {
+      cambiosEl = document.createElement('div'); cambiosEl.className = 'ad-cambios';
+      cambiosEl.innerHTML = '<span class="ad-cambios__t"></span><button type="button" data-restablece>Restablecer</button>';
+      caja().appendChild(cambiosEl);
+    }
+    cambiosEl.firstChild.textContent = 'Vista cambiada: ' + c.join(' · ');
+  }
+  function restablece() {
+    ['atlampa-cortes', 'atlampa-camara', 'atlampa-tablero', 'atlampa-transicion'].forEach(function (k) { try { sessionStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } });
+    location.replace(location.pathname);
+  }
+  document.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-restablece]')) { restablece(); return; }
+    setTimeout(actualizaCambios, 0);   // después de que el tablero aplicó el clic
+  });
+  (function () {   // también siempre a la mano, al final del menú Vista
+    var pv = document.querySelector('.hud-panel--vista');
+    if (!pv) return;
+    var t = document.createElement('p'); t.className = 'hud-panel__t'; t.textContent = 'Vista';
+    var b = document.createElement('button'); b.className = 'hud-op'; b.type = 'button'; b.setAttribute('data-restablece', '');
+    b.innerHTML = '<span>Restablecer como al abrir</span>';
+    pv.appendChild(t); pv.appendChild(b);
+  })();
   function cierraMenus(salvo) {
     [].forEach.call(document.querySelectorAll('.hud-menu[open]'), function (d) { if (d !== salvo) d.open = false; });
   }
@@ -1024,6 +1119,7 @@
     if (!s || !dib) return;
     if (urbanRotationActive) stopUrbanRotation();
     ponCorte(s.getAttribute('data-corte-eje'), Number(s.value) / 100);
+    actualizaCambios();
   });
   // Esc: cierra el menú; aislado, sale
   document.addEventListener('keydown', function (ev) {
@@ -1153,12 +1249,51 @@
       if (a && b) a.textContent = b.textContent;
     });
   }
+  // (2026-12-01) red de seguridad: si una animación de armado no acaba (pestaña congelada, un error en su
+  // callback), a los 8 s se termina de golpe y los controles se sueltan; antes la página se quedaba «armando»
+  var vigia = null;
   function bloquea(si) {
     yendo = si;
     trabajo.classList.toggle('armando', si);
     if (pagina) pagina.classList.toggle('armando', si);
     if (si) { dedos = {}; zona.classList.remove('arrastra'); tooltip(null); }
+    clearTimeout(vigia);
+    if (si) vigia = setTimeout(function () {
+      if (!yendo) return;
+      console.warn('[Atlampa] el armado no terminó a tiempo: se completa de golpe');
+      if (dib && dib.completa) dib.completa();
+      termina();
+    }, 8000);
   }
+  // monta() con un segundo intento; si tampoco, se dice en pantalla
+  function montaSeguro() {
+    try { monta(); return true; } catch (e) {
+      reportaFalla('armar la escena', e);
+      try { if (dib && dib.destruye) dib.destruye(); } catch (e2) { /* ya estaba roto */ }
+      dib = null;
+      try { monta(); quitaAviso(); return true; } catch (e3) {
+        reportaFalla('armar la escena, 2.º intento', e3);
+        dib = null;
+        return false;
+      }
+    }
+  }
+  // la tarjeta de video soltó el contexto: se espera a que vuelva y se arma la escena de nuevo con el mismo tablero
+  var sinContexto = null;
+  window.addEventListener('atlampa:contexto', function (ev) {
+    if (ev.detail.perdido) {
+      avisa('La tarjeta de video soltó el modelo; recuperándolo…', { tipo: 'info' });
+      sinContexto = setTimeout(function () { avisa('La tarjeta de video no devolvió el modelo.', { tipo: 'falla', recargar: true }); }, 6000);
+      return;
+    }
+    clearTimeout(sinContexto);
+    if (!dib) return;
+    if (historiaActiva) salirHistoria();
+    if (aislado) saleAislado();
+    try { dib.destruye(); } catch (e) { /* el contexto viejo ya no sirve */ }
+    dib = null;
+    if (montaSeguro()) { quitaAviso(); if (dib.completa) dib.completa(); termina(); }
+  });
   function ir(ap, desdeHistoria) {
     if (yendo || !PAGINAS[ap]) return;
     if (ap === ESCENA) return;
@@ -1179,7 +1314,7 @@
         cambiaDom(d, ap);
         ESCENA = ap; GENERAL = ap === 'general';
         if (!desdeHistoria) history.pushState({ escena: ap }, '', PAGINAS[ap]);
-        monta();
+        if (!montaSeguro()) { document.body.classList.remove('cambia-pagina'); bloquea(false); return; }
         document.body.classList.remove('cambia-pagina');
         bloquea(false);   // ya se puede mover mientras se dibuja
         if (porAislar) { var pa = porAislar; porAislar = null; aislar(pa); termina(); return; }
@@ -1200,6 +1335,8 @@
   }
   function termina() {
     bloquea(false);
+    if (document.body.getAttribute('data-visor-estado') === 'cargando') ponEstado(fallas.length ? 'falla' : 'listo');
+    actualizaCambios();
     ocioso();
     arranca();
     if (GENERAL && dib && dib.preparaContexto) {
@@ -1538,29 +1675,74 @@
   if (quieto.addEventListener) quieto.addEventListener('change', function () { if (dib) dib.fluye(performance.now()); arranca(); });
 
   /* ---------- Arranque ----------
-     Primero se trae atlampa-3d.js (y Three.js, del CDN); si no carga, se avisa. */
+     Se traen a la vez el motor (atlampa-3d.js, Three.js de lib/) y los binarios del modelo. (2026-12-01) Cada binario
+     se pide hasta 3 veces (el 2.º y 3.º sin caché: una copia rota en caché ya no se queda pegada), se revisa su tamaño
+     y se ve su avance; si nada sirve, la pantalla lo dice y ofrece reintentar. */
   var h = location.hash.replace('#', '').split(',');
   var bim = window.ATLAMPA_REVIT;
   var vivienda4 = window.ATLAMPA_VIVIENDA4;
-  var modelo = bim ? fetch('./' + bim.archivo + (VER ? '?' + VER : '')).then(function (r) {
-    if (!r.ok) throw new Error('No cargó la geometría Revit: ' + r.status);
-    return r.arrayBuffer();
-  }).then(function (buffer) {
-    if (buffer.byteLength !== bim.bytes) throw new Error('La geometría Revit tiene otro tamaño');
-    bim.buffer = buffer;
-  }) : Promise.resolve();
-  var modeloVivienda4 = vivienda4 ? fetch('./' + vivienda4.file + (VER ? '?' + VER : '')).then(function (r) {
-    if (!r.ok) throw new Error('No cargó el nivel 4 sur: ' + r.status);
-    return r.arrayBuffer();
-  }).then(function (buffer) {
-    if (buffer.byteLength !== vivienda4.bytes) throw new Error('El nivel 4 sur tiene otro tamaño');
-    vivienda4.buffer = buffer;
-  }) : Promise.resolve();
-  Promise.all([import('./atlampa-3d.js' + (VER ? '?' + VER : '')), modelo, modeloVivienda4]).then(arranque, function (e) {
+  var PRUEBA_FALLA = (/[?&]falla=([a-z]+)/.exec(location.search) || [])[1] || '';
+  var carga = document.createElement('div');
+  carga.className = 'ad-carga';
+  carga.setAttribute('role', 'progressbar'); carga.setAttribute('aria-label', 'Cargando el modelo');
+  carga.innerHTML = '<span class="ad-carga__t">Cargando el modelo</span><span class="ad-carga__barra"><i></i></span>';
+  trabajo.appendChild(carga);
+  var total = (bim ? bim.bytes : 0) + (vivienda4 ? vivienda4.bytes : 0), llevo = {};
+  function avance(clave, n) {
+    llevo[clave] = n;
+    var s = 0; Object.keys(llevo).forEach(function (k) { s += llevo[k]; });
+    var pc = total ? Math.min(100, Math.round(s / total * 100)) : 100;
+    carga.querySelector('i').style.width = pc + '%';
+    carga.setAttribute('aria-valuenow', String(pc));
+  }
+  var lenta = setTimeout(function () { carga.querySelector('.ad-carga__t').textContent = 'Cargando el modelo · la conexión va lenta, sigue bajando'; }, 15000);
+  function traeBinario(ruta, bytes, nombre) {
+    var intento = 0;
+    function uno() {
+      intento++;
+      var url = './' + (PRUEBA_FALLA === 'bin' ? 'no-existe-' : '') + ruta + (VER ? '?' + VER : '');
+      return fetch(url, { cache: intento > 1 ? 'reload' : 'default' }).then(function (r) {
+        if (!r.ok) throw new Error('No cargó ' + nombre + ' (' + r.status + ')');
+        if (!r.body || !r.body.getReader) return r.arrayBuffer();
+        var lector = r.body.getReader(), partes = [], n = 0;
+        return (function sigue() {
+          return lector.read().then(function (p) {
+            if (p.done) { var b = new Uint8Array(n), o = 0; partes.forEach(function (x) { b.set(x, o); o += x.length; }); return b.buffer; }
+            partes.push(p.value); n += p.value.length; avance(ruta, n);
+            return sigue();
+          });
+        })();
+      }).then(function (buffer) {
+        if (buffer.byteLength !== bytes) throw new Error(nombre + ' llegó incompleto (' + buffer.byteLength + ' de ' + bytes + ' bytes)');
+        return buffer;
+      }).catch(function (e) {
+        avance(ruta, 0);
+        if (intento >= 3) throw e;
+        console.warn('[Atlampa] ' + e.message + '; otro intento');
+        return new Promise(function (ok) { setTimeout(ok, 700 * intento); }).then(uno);
+      });
+    }
+    return uno();
+  }
+  var modelo = bim ? traeBinario(bim.archivo, bim.bytes, 'la geometría del Revit').then(function (b) { bim.buffer = b; }) : Promise.resolve();
+  var modeloVivienda4 = vivienda4 ? traeBinario(vivienda4.file, vivienda4.bytes, 'el nivel 4 sur').then(function (b) { vivienda4.buffer = b; }) : Promise.resolve();
+  var hayWebGL = (function () { try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } })();
+  var motor = hayWebGL ? import('./atlampa-3d.js' + (VER ? '?' + VER : '')) : Promise.reject(new Error('sin WebGL'));
+  Promise.all([motor, modelo, modeloVivienda4]).then(function () {
+    clearTimeout(lenta); carga.remove();
+    arranque();
+  }, function (e) {
+    clearTimeout(lenta); carga.remove();
     console.error('No cargó el visor 3D:', e);
-    var p = document.createElement('p');
+    ponEstado('falla');
+    var p = document.createElement('div');
     p.className = 'ad-error';
-    p.textContent = 'No se pudo cargar el visor 3D (hace falta internet para Three.js, o un navegador con WebGL).';
+    var t = document.createElement('p');
+    t.textContent = !hayWebGL
+      ? 'Este navegador no tiene WebGL encendido: el modelo 3D no puede dibujarse. Prueba con Chrome o Edge actualizados (y la aceleración por hardware encendida).'
+      : 'No se pudo cargar el modelo: ' + ((e && e.message) || e) + '. Revisa la conexión y reintenta.';
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Reintentar'; b.addEventListener('click', recarga);
+    p.appendChild(t); if (hayWebGL) p.appendChild(b);
     trabajo.appendChild(p);
   });
   function arranque() {
@@ -1574,7 +1756,7 @@
     resAct = tab.resalta || '';
     if (tab.ocultos) ocultos = tab.ocultos;
   }
-  monta();
+  if (!montaSeguro()) { ponEstado('falla'); avisa('El modelo no se pudo armar en este navegador.', { tipo: 'falla', recargar: true }); return; }
   var vistaElevacion = h.filter(function (s) { return /^elevacion=(norte|sur|este|oeste)$/.test(s); })[0];
   if (vistaElevacion) seleccionaFachada(vistaElevacion.slice(10));
   h.forEach(function (s) {
