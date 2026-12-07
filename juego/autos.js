@@ -7,7 +7,7 @@ import { azar } from './texturas.js';
 
 const perfil = (pts) => { const s = new THREE.Shape(); pts.forEach(([a, b], i) => (i ? s.lineTo(a, b) : s.moveTo(a, b))); return s; };
 const ext = (pts, ancho, bisel) => new THREE.ExtrudeGeometry(perfil(pts), { depth: ancho - bisel * 2, bevelEnabled: true, bevelThickness: bisel, bevelSize: bisel, bevelSegments: 3, curveSegments: 4 })
-  .translate(0, 0, -(ancho - bisel * 2) / 2).toNonIndexed();
+  .translate(0, 0, -(ancho - bisel * 2) / 2); // ya es no indexada
 const MODELOS = {
   sedan: { cuerpo: [[-2.15, 0.32], [2.15, 0.32], [2.2, 0.62], [2.05, 0.82], [0.95, 0.9], [-1.75, 0.92], [-2.18, 0.85]], ancho: 1.74, cabina: [[1.0, 0.88], [0.45, 1.36], [-0.95, 1.4], [-1.68, 0.9]], techo: [[0.5, 1.33], [-0.95, 1.37], [-0.95, 1.44], [0.42, 1.41]], ruedas: 1.35, r: 0.32 },
   compacto: { cuerpo: [[-1.75, 0.3], [1.75, 0.3], [1.8, 0.62], [1.6, 0.82], [0.7, 0.9], [-1.55, 0.92], [-1.78, 0.8]], ancho: 1.64, cabina: [[0.78, 0.88], [0.25, 1.42], [-1.2, 1.44], [-1.55, 0.9]], techo: [[0.3, 1.4], [-1.2, 1.42], [-1.2, 1.48], [0.25, 1.46]], ruedas: 1.15, r: 0.3 },

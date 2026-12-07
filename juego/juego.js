@@ -221,7 +221,7 @@ function rielAro(x, z) {
 let vistoAro = false;
 const dentroAro = (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); return r > A0.ri && r < A0.re; };
 if (qs.has('sincine') || qs.has('uv') || qs.has('cam')) seq.fundido(0, 800);
-else { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada' }); }
+else { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada', desde: 0.5 }); } // la 2.ª mitad es el clip de Wan guiado por la profundidad de este mismo riel
 
 // ---------- recorrido: metas en orden, guía de pétalos, entrada al depa y final ----------
 const guia = new Guia(esc, mundo, aX, aZ, aU, aV);

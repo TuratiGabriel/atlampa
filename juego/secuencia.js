@@ -27,7 +27,8 @@ export class Secuencia {
 
   // riel: [{p:[x,y,z], m:[x,y,z]}], dur (s). Devuelve cuando termina.
   // corte: al final funde a negro y regresa la cámara al jugador como estaba
-  async cine(riel, dur, { video, alFinal, corte } = {}) {
+  // desde (0..1): el riel corre en el motor hasta esa fracción y ahí entra el clip (que cubre el resto del riel)
+  async cine(riel, dur, { video, alFinal, corte, desde = 0 } = {}) {
     if (this.activo) return;
     this.rapido = false;
     const P = new THREE.CatmullRomCurve3(riel.map((k) => new THREE.Vector3(...k.p)), false, 'centripetal');
@@ -35,10 +36,13 @@ export class Secuencia {
     const A = this.activo = { P, Mi, dur, t: 0, pausa: !!video, corte, yaw: this.ctl.yaw, pitch: this.ctl.pitch };
     this.franjas(true);
     if (video && await this.hayVideo(video)) {
-      await this.fundido(1, 500);
-      this.video.src = `./video/${video}.mp4`; this.video.style.opacity = '1';
+      if (desde > 0) { A.pausa = false; await new Promise((r) => { const mira = () => (A.t >= desde * dur ? r() : setTimeout(mira, 30)); mira(); }); A.pausa = true; }
+      this.video.src = `./video/${video}.mp4`; this.video.load();
+      await this.fundido(1, 350);
+      this.video.style.opacity = '1'; this.velo.style.opacity = '0';
       await this.video.play().catch(() => {});
-      await new Promise((r) => { this.video.onended = r; setTimeout(r, Math.max(1000, (this.video.duration || dur) * 1000 + 500)); });
+      await new Promise((r) => { this.video.onended = r; setTimeout(r, Math.max(1000, (this.video.duration || dur) * 1000 + 500)); const s = setInterval(() => { if (this.rapido || !this.activo) { clearInterval(s); r(); } }, 100); this.video.addEventListener('ended', () => clearInterval(s), { once: true }); });
+      this.video.pause();
       this.video.style.opacity = '0'; this.fundido(0, 500);
       A.t = dur; // salta al final del riel
     }
