@@ -39,7 +39,8 @@ export function autos(D, mundo, aX, aZ, aU, aV) {
     };
   }
   // ---- recorridos: flujos recortados a la zona y desdoblados en carriles
-  const zona = (u, v) => u > 395 && u < 615 && v > 285 && v < 525;
+  // fuera del predio: dentro, las calles de OSM (Heliotropo) ya son plaza del proyecto
+  const zona = (u, v) => u > 395 && u < 615 && v > 285 && v < 525 && !(u > 445.5 && u < 561 && v > 320 && v < 490.5);
   const carriles = [];
   for (const [, uno, poly] of D.flujos) {
     const pts = []; for (let i = 0; i < poly.length; i += 2) pts.push([poly[i], poly[i + 1]]);

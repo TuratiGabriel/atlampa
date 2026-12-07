@@ -232,10 +232,33 @@ const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
 }
 let meta = 0, final = 0;
 const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r;
+// subida al depa: la torre más alta del predio y, frente a ella, un punto de plaza a cielo abierto (ahí cae la meta)
+const TORRE = (() => {
+  const zg = mundo.zmin; let best = null;
+  for (let j = 0; j < zg.nv; j++) for (let i = 0; i < zg.nu; i++) {
+    const u = zg.u0 + (i + 0.5) * zg.h, v = zg.v0 + (j + 0.5) * zg.h, k = j * zg.nu + i;
+    if (u < 447 || u > 560 || v < 321 || v > 489 || zg.a[k] > 1e8) continue;
+    if (!best || mundo.zmax.a[k] > best.h) best = { u, v, h: mundo.zmax.a[k] };
+  }
+  return best;
+})();
+{
+  const m = METAS.find((q) => q.id === 'depa'); let mejor = null;
+  for (let d = 14; d <= 24 && !mejor; d += 2) for (let k = 0; k < 36; k++) {
+    const a = k / 36 * 6.2832, u = TORRE.u + Math.cos(a) * d, v = TORRE.v + Math.sin(a) * d, x = aX(u), z = aZ(v), i = mundo.zmin.i(u, v);
+    if (i < 0 || mundo.bloqueado(x, z) || mundo.zmin.a[i] < 25) continue;
+    const t = mundo.tipoEn(x, z); if (t !== TIPO.plaza && t !== TIPO.sendero) continue;
+    mejor = { u, v }; break;
+  }
+  if (mejor) { m.u = mejor.u; m.v = mejor.v; }
+}
+function rielDepa(x, z) {
+  const tx = aX(TORRE.u), tz = aZ(TORRE.v), h = TORRE.h, q = (f, y) => [x + (tx - x) * f, y, z + (tz - z) * f];
+  return [{ p: [x, 1.77, z], m: [tx, 4, tz] }, { p: q(0.3, 2.2), m: [tx, h * 0.55, tz] }, { p: q(0.5, 3.2), m: [tx, h + 4, tz] }];
+}
 async function entrarDepa() {
-  // sube con la mirada por la fachada y corta a la recámara (aquí entrará el clip 'depa' si existe)
-  const x = ctl.x, z = ctl.z;
-  await seq.cine([{ p: [x, 1.77, z], m: [x + 2, 6, z - 2] }, { p: [x - 3, 6, z + 4], m: [x + 1, 22, z - 3] }, { p: [x - 6, 14, z + 8], m: [x, 30, z - 2] }], 7, { video: 'depa', corte: true });
+  // sube con la mirada por la fachada y corta a la recámara (clip 'depa' de Wan si existe)
+  await seq.cine(rielDepa(ctl.x, ctl.z), 7, { video: 'depa', corte: true });
   lugar = 'depa';
   ctl.mundo = REC.mundo; ctl.x = REC.O.x + 1.2; ctl.z = REC.O.z - 1.2; ctl.y = 0; ctl.yaw = 2.6; ctl.pitch = -0.05;
   calor = 0.45;
@@ -286,4 +309,4 @@ function cuadro() {
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
