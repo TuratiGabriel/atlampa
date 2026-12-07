@@ -48,12 +48,15 @@ const esfera = (r, sx, sy, sz, color, deforma, seg = 16) => {
 };
 const nodo = (padre, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); padre.add(o); return o; };
 
-export const materialPersonas = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
+// tela: sheen da el brillo de borde que separa la silueta del fondo aun a contraluz
+export const materialPersonas = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.74, metalness: 0, sheen: 1, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.13, 0.125, 0.12), envMapIntensity: 1.15 });
+const osc = (c, k) => c.clone().multiplyScalar(k);
 
 function cuerpo(r) {
   const fem = r() < 0.5, piel = C(PIEL[(r() * PIEL.length) | 0]);
   const camisa = C(ROPA[(r() * ROPA.length) | 0]), pant = C(ROPA[(r() * ROPA.length) | 0]), zapato = C(r() < 0.5 ? '#1a1a1a' : ROPA[(r() * ROPA.length) | 0]);
-  const pelo = C(PELO[(r() * PELO.length) | 0]);
+  const pelo = C(PELO[(r() * PELO.length) | 0]), suela = C(r() < 0.6 ? '#e8e4dc' : '#1c1a18');
+  const cinto = C(r() < 0.6 ? '#2a201a' : '#5a3f2b'), escote = r() < 0.45;
   const falda = fem && r() < 0.4, corto = !falda && r() < 0.3, mangaLarga = r() < 0.35, ancho = 0.92 + r() * 0.25;
   const peinado = fem ? (r() < 0.55 ? 'largo' : 'coleta') : (r() < 0.3 ? 'gorra' : 'corto');
   const extra = r() < 0.22 ? 'sombrilla' : r() < 0.35 ? 'mochila' : r() < 0.45 ? 'bolsa' : null;
@@ -67,8 +70,14 @@ function cuerpo(r) {
     : [[0.0, -0.11], [0.12, -0.1], [0.16, -0.02], [0.16, 0.07], [0.145, 0.18], [0.155, 0.28], [0.175, 0.38], [0.185, 0.46], [0.16, 0.52], [0.07, 0.56], [0.055, 0.575]];
   const cintura = 0.03;
   add(pelvis, torno(T.map(([a, y]) => [a * ancho, y]), {
-    kz: 0.6, cortes: [cintura],
-    color: (t) => (t.y < cintura ? pant : camisa),
+    kz: 0.6, cortes: [cintura - 0.022, cintura + 0.022, 0.5],
+    color: (t) => {
+      if (Math.abs(t.y - cintura) < 0.022) return cinto; // cinturón
+      if (t.y > 0.5 && t.z > 0.02 && Math.abs(t.x) < 0.05 + (t.y - 0.5) * 0.6 && escote) return piel; // escote en V
+      const base = t.y < cintura ? pant : camisa;
+      const lado = Math.abs(t.x) / 0.18, sombra = 0.86 + 0.14 * Math.min(1, (t.y + 0.1) / 0.6) - 0.08 * lado * lado;
+      return osc(base, sombra);
+    },
     deforma: (v) => {
       if (v.y > 0.44 && v.y < 0.54) v.x *= 1 + 0.32 * Math.sin((v.y - 0.44) / 0.1 * Math.PI) * Math.min(1, Math.abs(v.x) / 0.1); // hombros
       if (v.z > 0 && v.y > 0.26 && v.y < 0.46) v.z *= 1 + (fem ? 0.38 : 0.16) * Math.sin((v.y - 0.26) / 0.2 * Math.PI); // pecho
@@ -89,6 +98,15 @@ function cuerpo(r) {
   const nariz = new THREE.ConeGeometry(0.017, 0.045, 6); nariz.rotateX(Math.PI * 0.62); nariz.translate(0, -0.005, 0.105);
   add(cabeza, pinta(nariz, piel));
   for (const s of [-1, 1]) add(cabeza, esfera(0.022, 0.45, 1, 0.8, piel, null, 8)).position.set(s * 0.093, 0, -0.005);
+  // cuencas, ojos y cejas: se leen a 5–15 m y dan dirección de mirada
+  const cuenca = osc(piel, 0.72), ojo = C('#1a1411'), ceja = osc(pelo, 0.9);
+  for (const s of [-1, 1]) {
+    add(cabeza, esfera(0.019, 1.25, 0.7, 0.45, cuenca, null, 8)).position.set(s * 0.036, 0.012, 0.086);
+    add(cabeza, esfera(0.0085, 1, 1, 0.6, ojo, null, 6)).position.set(s * 0.036, 0.012, 0.094);
+    const cj = new THREE.BoxGeometry(0.034, 0.007, 0.01); cj.rotateZ(-s * 0.12); cj.translate(s * 0.037, 0.03, 0.093);
+    add(cabeza, pinta(cj, ceja));
+  }
+  { const b = new THREE.BoxGeometry(0.03, 0.006, 0.008); b.translate(0, -0.045, 0.092); add(cabeza, pinta(b, osc(piel, 0.6))); } // boca
   // pelo
   const casco = (r0, sx, sy, sz, dy, dz, theta) => { const g = new THREE.SphereGeometry(r0, 18, 12, 0, Math.PI * 2, 0, theta); g.scale(sx, sy, sz); g.rotateX(-0.35); g.translate(0, dy, dz); return pinta(mergeVertices((g.deleteAttribute('uv'), g.deleteAttribute('normal'), g), 1e-5), pelo); };
   if (peinado === 'gorra') {
@@ -98,6 +116,7 @@ function cuerpo(r) {
     add(cabeza, pinta(v, gorra));
   } else {
     add(cabeza, casco(0.112, 0.94, 0.98, 1.06, 0.012, -0.012, peinado === 'corto' ? Math.PI * 0.52 : Math.PI * 0.6));
+    if (peinado !== 'corto' || r() < 0.4) { const f = add(cabeza, esfera(0.06, 1.5, 0.45, 0.7, pelo, null, 10)); f.position.set(r() < 0.5 ? -0.02 : 0.02, 0.075, 0.07); f.rotation.z = (r() - 0.5) * 0.5; } // fleco
     if (peinado === 'largo') add(cabeza, torno([[0.0, 0.03], [0.1, 0.0], [0.1, -0.12], [0.085, -0.24], [0.0, -0.26]], { kz: 0.45, color: pelo })).position.set(0, -0.02, -0.06);
     if (peinado === 'coleta') { const c = add(cabeza, esfera(0.035, 0.8, 2.2, 0.8, pelo, null, 10)); c.position.set(0, -0.02, -0.13); c.rotation.x = 0.5; }
   }
@@ -105,9 +124,9 @@ function cuerpo(r) {
   const brazos = [];
   for (const s of [-1, 1]) {
     const hombro = nodo(pelvis, s * 0.185 * ancho, 0.47, -0.01); hombro.rotation.z = s * 0.07;
-    add(hombro, torno([[0.0, 0.03], [0.056, 0.0], [0.056, -0.08], [0.047, -0.2], [0.04, -0.29], [0.0, -0.31]], { kz: 0.95, cortes: [-0.13], color: (t) => (mangaLarga || t.y > -0.13 ? camisa : piel) }));
+    add(hombro, torno([[0.0, 0.035], [0.04, 0.025], [0.056, 0.0], [0.056, -0.08], [0.047, -0.2], [0.041, -0.28], [0.034, -0.305], [0.018, -0.318], [0.0, -0.322]], { kz: 0.95, cortes: [-0.13], color: (t) => (mangaLarga || t.y > -0.13 ? osc(camisa, t.y > -0.115 || mangaLarga ? 0.95 : 0.8) : piel) }));
     const codo = nodo(hombro, 0, -0.29, 0);
-    add(codo, torno([[0.0, 0.01], [0.038, -0.005], [0.04, -0.07], [0.029, -0.23], [0.0, -0.255]], { kz: 0.85, color: mangaLarga ? camisa : piel }));
+    add(codo, torno([[0.0, 0.028], [0.022, 0.022], [0.036, 0.006], [0.04, -0.03], [0.04, -0.07], [0.029, -0.23], [0.02, -0.25], [0.0, -0.258]], { kz: 0.85, color: mangaLarga ? camisa : piel }));
     const mano = nodo(codo, 0, -0.245, 0);
     add(mano, esfera(0.04, 0.5, 2.0, 1.0, piel, null, 10)).position.set(0, -0.075, 0.005);
     brazos.push({ hombro, codo, mano });
@@ -116,14 +135,14 @@ function cuerpo(r) {
   const piernas = [];
   for (const s of [-1, 1]) {
     const cadera = nodo(pelvis, s * 0.09 * ancho, -0.04, 0);
-    add(cadera, torno([[0.0, 0.03], [0.096, 0.0], [0.092, -0.14], [0.07, -0.39], [0.0, -0.45]], { kz: 1.0, cortes: [-0.24], color: (t) => (falda ? piel : corto && t.y < -0.24 ? piel : pant) }));
+    add(cadera, torno([[0.0, 0.035], [0.06, 0.025], [0.096, 0.0], [0.092, -0.14], [0.072, -0.36], [0.066, -0.42], [0.05, -0.455], [0.025, -0.47], [0.0, -0.475]], { kz: 1.0, cortes: [-0.24], color: (t) => (falda ? piel : corto && t.y < -0.24 ? piel : pant) }));
     const rodilla = nodo(cadera, 0, -0.43, 0);
-    add(rodilla, torno([[0.0, 0.01], [0.064, -0.01], [0.066, -0.13], [0.05, -0.36], [0.044, -0.41], [0.0, -0.43]], {
+    add(rodilla, torno([[0.0, 0.035], [0.035, 0.028], [0.058, 0.008], [0.064, -0.02], [0.066, -0.13], [0.05, -0.36], [0.044, -0.41], [0.025, -0.428], [0.0, -0.433]], {
       kz: 1, color: falda || corto ? piel : pant,
       deforma: (v) => { if (v.z < 0 && v.y < -0.04 && v.y > -0.26) v.z *= 1 + 0.35 * Math.sin((-v.y - 0.04) / 0.22 * Math.PI); },
     }));
     const tobillo = nodo(rodilla, 0, -0.415, 0);
-    add(tobillo, esfera(0.05, 1, 0.85, 2.6, zapato, (v) => { if (v.y < -0.02) v.y = -0.02 - (v.y + 0.02) * 0.15; }, 12)).position.set(0, -0.035, 0.045);
+    add(tobillo, esfera(0.05, 1, 0.85, 2.6, (t) => (t.y < -0.016 ? suela : zapato), (v) => { if (v.y < -0.02) v.y = -0.02 - (v.y + 0.02) * 0.15; }, 12)).position.set(0, -0.035, 0.045);
     piernas.push({ cadera, rodilla, tobillo });
   }
   // accesorios
