@@ -85,7 +85,8 @@ function materiales(U) {
   M.tezontle = new THREE.MeshStandardMaterial({ map: t(tez), normalMap: t(T.normalDe(tez, 3), { srgb: false }), roughness: 0.95 }); M.tezontle.userData.esc = 1.5;
   M.sendero = new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.9, map: t(ban) }); M.sendero.userData.esc = 1.2;
   M.fondo = new THREE.MeshStandardMaterial({ color: 0x1d2a28, roughness: 1 });
-  M.barrio = new THREE.MeshStandardMaterial({ map: t(T.fachadaBarrio()), vertexColors: true, roughness: 0.88 });
+  M.barrio = new THREE.MeshStandardMaterial({ map: t(T.fachadaPiso()), vertexColors: true, roughness: 0.88 });
+  M.barrioPB = new THREE.MeshStandardMaterial({ map: t(T.fachadaPB()), vertexColors: true, roughness: 0.85 });
   M.azotea = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   // agua: normal animado
   const ola = T.lienzo(256, (g, n) => {
@@ -322,7 +323,7 @@ export async function crearProyecto(U, raiz = '..') {
   // --- contexto urbano: edificios extruidos con fachada de barrio y tinacos
   {
     const PAL = ['#f1d9c4', '#e9c7c9', '#d9e3cf', '#f3e3b5', '#cfdde6', '#efe7dc', '#e6cfb6', '#c9d6c8', '#f0c9a8', '#ddd2e6'];
-    const muros = [], techos = [], tinacos = [];
+    const muros = [], murosPB = [], techos = [], tinacos = [];
     const r = T.azar(55), col = new THREE.Color();
     const enPredio = (u, v) => u > 446 && u < 561 && v > 320 && v < 490;
     for (const e of D.edificios) {
@@ -331,30 +332,40 @@ export async function crearProyecto(U, raiz = '..') {
       col.set(PAL[(r() * PAL.length) | 0]).convertSRGBToLinear();
       let ar = 0; for (let k = 0; k < pts.length; k++) { const p = pts[k], q = pts[(k + 1) % pts.length]; ar += p[0] * q[1] - q[0] * p[1]; }
       if (ar < 0) pts.reverse(); // antihorario en (u,v): la normal exterior de cada lado es (dv, −du)
-      const P2 = [], C2 = [], UV = [];
+      const P2 = [], C2 = [], UV = [], PB2 = [], UVB = [], CB = [];
       let s = 0;
       for (let k = 0; k < pts.length; k++) {
         const [u0, v0] = pts[k], [u1, v1] = pts[(k + 1) % pts.length], L = Math.hypot(u1 - u0, v1 - v0);
         const x0 = aX(u0), z0 = aZ(v0), x1 = aX(u1), z1 = aZ(v1);
         // orden de vértices con normal hacia afuera (en mundo: (dv, 0, du))
-        P2.push(x0, 0, z0, x1, h, z1, x1, 0, z1, x0, 0, z0, x0, h, z0, x1, h, z1);
-        UV.push(s / 6, 0, (s + L) / 6, h / 6, (s + L) / 6, 0, s / 6, 0, s / 6, h / 6, (s + L) / 6, h / 6);
-        for (let q = 0; q < 6; q++) C2.push(col.r, col.g, col.b);
+        // planta baja (0–3 m) en su propio material; pisos altos repiten cada 3 m
+        const hb = Math.min(3, h), L6 = Math.round(L / 6) || 1, k6 = L6 / L; // vanos enteros por lado
+        PB2.push(x0, 0, z0, x1, hb, z1, x1, 0, z1, x0, 0, z0, x0, hb, z0, x1, hb, z1);
+        UVB.push(0, 0, L * k6, 1, L * k6, 0, 0, 0, 0, 1, L * k6, 1);
+        for (let q = 0; q < 6; q++) CB.push(col.r, col.g, col.b);
+        if (h > 3.2) {
+          P2.push(x0, hb, z0, x1, h, z1, x1, hb, z1, x0, hb, z0, x0, h, z0, x1, h, z1);
+          const vh = (h - 3) / 3;
+          UV.push(0, 0, L * k6, vh, L * k6, 0, 0, 0, 0, vh, L * k6, vh);
+          for (let q = 0; q < 6; q++) C2.push(col.r, col.g, col.b);
+        }
         s += L;
       }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3));
-      g.computeVertexNormals();
-      { // comprobar el primer lado y voltear todo si quedó hacia adentro
-        const n = g.attributes.normal, [u0, v0] = pts[0], [u1, v1] = pts[1];
+      const arma = (P_, UV_, C_) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(P_, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV_, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C_, 3));
+        g.computeVertexNormals();
+        const n = g.attributes.normal, [u0, v0] = pts[0], [u1, v1] = pts[1]; // voltear si quedó hacia adentro
         if (n.getX(0) * (v1 - v0) + n.getZ(0) * (u1 - u0) < 0) {
           const p = g.attributes.position.array, uvA = g.attributes.uv.array;
           for (let k = 0; k < p.length; k += 9) for (let q = 0; q < 3; q++) { const t = p[k + 3 + q]; p[k + 3 + q] = p[k + 6 + q]; p[k + 6 + q] = t; }
           for (let k = 0; k < uvA.length; k += 6) for (let q = 0; q < 2; q++) { const t = uvA[k + 2 + q]; uvA[k + 2 + q] = uvA[k + 4 + q]; uvA[k + 4 + q] = t; }
           g.computeVertexNormals();
         }
-      }
-      muros.push(g);
+        return g;
+      };
+      murosPB.push(arma(PB2, UVB, CB));
+      if (P2.length) muros.push(arma(P2, UV, C2));
       const sh = new THREE.Shape(pts.map(([u, v]) => new THREE.Vector2(aX(u), -aZ(v))));
       { const tg = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, h, 0).toNonIndexed(); tg.computeVertexNormals(); if (tg.attributes.normal.getY(0) < 0) { const p = tg.attributes.position.array; for (let k = 0; k < p.length; k += 9) for (let q = 0; q < 3; q++) { const t = p[k + 3 + q]; p[k + 3 + q] = p[k + 6 + q]; p[k + 6 + q] = t; } tg.computeVertexNormals(); } { const az = ['#9b4436', '#a5503f', '#8d8a84', '#7f7b75', '#b9b3a8', '#6f6b66', '#8c3e33'][(r() * 7) | 0]; const ca = new THREE.Color(az).convertSRGBToLinear(), cc = new Float32Array(tg.attributes.position.count * 3); for (let q = 0; q < cc.length; q += 3) { cc[q] = ca.r; cc[q + 1] = ca.g; cc[q + 2] = ca.b; } tg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); } techos.push(tg); }
       // tinaco negro en ~60 %
@@ -365,6 +376,7 @@ export async function crearProyecto(U, raiz = '..') {
       zmin.poli(pts, (i) => { zmin.a[i] = Math.min(zmin.a[i], 0); zmax.a[i] = Math.max(zmax.a[i], h); });
     }
     malla(grupo, M.barrio, muros, { uv: false });
+    malla(grupo, M.barrioPB, murosPB, { uv: false });
     malla(grupo, M.azotea, techos);
     malla(grupo, new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.6 }), tinacos, { uv: false });
   }

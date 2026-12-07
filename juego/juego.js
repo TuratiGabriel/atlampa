@@ -9,6 +9,7 @@ import { Neuro, ESTRATEGIAS } from './neuro.js';
 import { Hud } from './hud.js';
 import { Secuencia } from './secuencia.js';
 import { METAS, puestos, Guia, recamara } from './recorrido.js';
+import { autos } from './autos.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -100,6 +101,8 @@ const rutas = [
 ];
 const fijos = [[455, 460, 2.2], [462, 455, -0.9], [488, 418, 1.4], [497, 392, -2], [532, 440, 3.1], [437, 470, 1.5], [475, 452, 0.5]]
   .map(([u, v, rot]) => ({ x: aX(u), z: aZ(v), rot }));
+// tránsito y autos estacionados (flujos de OSM)
+const AU = autos(window.ATLAMPA_DATOS, mundo, aX, aZ, aU, aV); esc.add(AU.grupo);
 // mercado: puestos en la nave sur, con su marchante
 const PU = puestos(mundo, aX, aZ); esc.add(PU.grupo);
 for (const p of PU.lista) fijos.push({ x: p.vendedor.x, z: p.vendedor.z, rot: p.vendedor.rot });
@@ -151,7 +154,7 @@ function estimulos(x, z) {
   }
   const sup = mundo.superficie(x, z), dc = dCalle(x, z), u = aU(x), v = aV(z);
   const predio = u > 446.4 && u < 560.3 && v > 320.8 && v < 489.8;
-  const ruido = sup === 'calle' ? 1 : Math.min(1, 0.22 + 0.7 * Math.exp(-dc / 14) - (predio ? 0.1 : 0));
+  const ruido = Math.min(1, (sup === 'calle' ? 0.8 : 0.15 + 0.55 * Math.exp(-dc / 14) - (predio ? 0.1 : 0)) + 0.35 * AU.ruido(x, z));
   let verde = sup === 'jardin' ? 0.45 : sup === 'tezontle' ? 0.2 : 0;
   for (const c of A.copas) { const d = Math.hypot(x - c.x, z - c.z); if (d < 14) verde += 0.12 * (1 - d / 14); }
   const agua = Math.max(0, 1 - dAgua(x, z) / 10);
@@ -248,7 +251,7 @@ function cuadro() {
       if (k > 0) { cam.position.lerp(new THREE.Vector3(REC.cama.x, 0.85, REC.cama.z + 0.4), k); cam.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(1.35, 0, 0, 'YXZ')), k); }
     }
   }
-  PU.actualiza(dt, t); REC.actualiza(dt);
+  PU.actualiza(dt, t); REC.actualiza(dt); AU.actualiza(dt, ctl.x, ctl.z);
   guia.actualiza(dt, t, ctl.x, ctl.z, lugar === 'predio' ? METAS[meta] : null, !seq.activo && lugar === 'predio');
   gente.actualiza(dt, t);
   mundo.M.olaTex.offset.x += dt * 0.012; mundo.M.olaTex.offset.y += dt * 0.007;
@@ -274,4 +277,4 @@ function cuadro() {
 }
 requestAnimationFrame(cuadro);
 
-window.JUEGO = { guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

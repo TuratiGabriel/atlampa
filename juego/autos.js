@@ -1,0 +1,120 @@
+// Autos: tránsito por los flujos de OSM (ATLAMPA_DATOS.flujos: [nombre, sentido único 1/0, polilínea u,v]) y estacionados.
+// Tres carrocerías genéricas (sedán, compacto, camioneta) + taxi rosa y blanco de CDMX; instanciados por pieza.
+// Ceden el paso: si el jugador está en su carril adelante, frenan. SUPUESTOS: carriles a ±1.7 m, 22–32 km/h.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { azar } from './texturas.js';
+
+const perfil = (pts) => { const s = new THREE.Shape(); pts.forEach(([a, b], i) => (i ? s.lineTo(a, b) : s.moveTo(a, b))); return s; };
+const ext = (pts, ancho, bisel) => new THREE.ExtrudeGeometry(perfil(pts), { depth: ancho - bisel * 2, bevelEnabled: true, bevelThickness: bisel, bevelSize: bisel, bevelSegments: 3, curveSegments: 4 })
+  .translate(0, 0, -(ancho - bisel * 2) / 2).toNonIndexed();
+const MODELOS = {
+  sedan: { cuerpo: [[-2.15, 0.32], [2.15, 0.32], [2.2, 0.62], [2.05, 0.82], [0.95, 0.9], [-1.75, 0.92], [-2.18, 0.85]], ancho: 1.74, cabina: [[1.0, 0.88], [0.45, 1.36], [-0.95, 1.4], [-1.68, 0.9]], techo: [[0.5, 1.33], [-0.95, 1.37], [-0.95, 1.44], [0.42, 1.41]], ruedas: 1.35, r: 0.32 },
+  compacto: { cuerpo: [[-1.75, 0.3], [1.75, 0.3], [1.8, 0.62], [1.6, 0.82], [0.7, 0.9], [-1.55, 0.92], [-1.78, 0.8]], ancho: 1.64, cabina: [[0.78, 0.88], [0.25, 1.42], [-1.2, 1.44], [-1.55, 0.9]], techo: [[0.3, 1.4], [-1.2, 1.42], [-1.2, 1.48], [0.25, 1.46]], ruedas: 1.15, r: 0.3 },
+  camioneta: { cuerpo: [[-2.4, 0.36], [2.4, 0.36], [2.45, 0.7], [2.25, 0.95], [1.5, 1.05], [-2.4, 1.1]], ancho: 1.86, cabina: [[1.55, 1.02], [1.05, 1.72], [-2.3, 1.76], [-2.38, 1.08]], techo: [[1.05, 1.7], [-2.3, 1.74], [-2.3, 1.84], [1.0, 1.8]], ruedas: 1.55, r: 0.36 },
+};
+const COLORES = ['#e8e8e6', '#b3231d', '#2a2c30', '#8e949a', '#1f3c6e', '#d8c27a', '#f2f2f0', '#5a6066', '#7a1f2b', '#c9cdd1'];
+
+export function autos(D, mundo, aX, aZ, aU, aV) {
+  const r = azar(88), grupo = new THREE.Group(), lista = [];
+  const pint = new THREE.MeshPhysicalMaterial({ roughness: 0.3, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const vidrio = new THREE.MeshStandardMaterial({ color: 0x12181d, roughness: 0.05, metalness: 0.9, envMapIntensity: 1.5 });
+  const llanta = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.85 });
+  const rin = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, roughness: 0.3, metalness: 0.9 });
+  const faro = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d8, emissiveIntensity: 0.6 });
+  const calavera = new THREE.MeshStandardMaterial({ color: 0x8a1010, emissive: 0x9a0d0d, emissiveIntensity: 0.5 });
+  const piezas = {};
+  for (const [k, m] of Object.entries(MODELOS)) {
+    const w = m.ancho, rr = m.r, ruedas = [], rines = [];
+    for (const [a, b] of [[m.ruedas, w / 2 - 0.12], [m.ruedas, -w / 2 + 0.12], [-m.ruedas, w / 2 - 0.12], [-m.ruedas, -w / 2 + 0.12]]) {
+      ruedas.push(new THREE.CylinderGeometry(rr, rr, 0.22, 16).rotateX(Math.PI / 2).translate(a, rr, b).toNonIndexed());
+      rines.push(new THREE.CylinderGeometry(rr * 0.6, rr * 0.6, 0.235, 10).rotateX(Math.PI / 2).translate(a, rr, b).toNonIndexed());
+    }
+    const xf = Math.max(...m.cuerpo.map((p) => p[0])), xt = Math.min(...m.cuerpo.map((p) => p[0])), yf = m.cuerpo[1][1] + 0.28;
+    piezas[k] = {
+      cuerpo: mergeGeometries([ext(m.cuerpo, w, 0.07), ext(m.techo, w - 0.22, 0.03)]),
+      vidrio: ext(m.cabina, w - 0.26, 0.05), llanta: mergeGeometries(ruedas), rin: mergeGeometries(rines),
+      faro: mergeGeometries([-1, 1].map((s) => new THREE.BoxGeometry(0.06, 0.1, 0.32).translate(xf + 0.01, yf, s * (w / 2 - 0.3)).toNonIndexed())),
+      calavera: mergeGeometries([-1, 1].map((s) => new THREE.BoxGeometry(0.06, 0.12, 0.3).translate(xt - 0.01, yf + 0.05, s * (w / 2 - 0.28)).toNonIndexed())),
+    };
+  }
+  // ---- recorridos: flujos recortados a la zona y desdoblados en carriles
+  const zona = (u, v) => u > 395 && u < 615 && v > 285 && v < 525;
+  const carriles = [];
+  for (const [, uno, poly] of D.flujos) {
+    const pts = []; for (let i = 0; i < poly.length; i += 2) pts.push([poly[i], poly[i + 1]]);
+    // tramos contiguos dentro de la zona
+    let tramo = [];
+    const cierra = () => { if (tramo.length > 1) { carriles.push({ pts: tramo, lado: 1.7 }); if (!uno) carriles.push({ pts: tramo.slice().reverse(), lado: 1.7 }); } tramo = []; };
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) { // densifica cada 6 m para recortar bien
+        const [a, b] = [pts[i - 1], pts[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6));
+        for (let k = 1; k <= n; k++) { const p = [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]; if (zona(...p)) tramo.push(p); else cierra(); }
+      } else if (zona(...pts[0])) tramo.push(pts[0]);
+    }
+    cierra();
+  }
+  for (const c of carriles) { c.L = [0]; for (let i = 1; i < c.pts.length; i++) c.L.push(c.L[i - 1] + Math.hypot(c.pts[i][0] - c.pts[i - 1][0], c.pts[i][1] - c.pts[i - 1][1])); c.tot = c.L[c.L.length - 1]; }
+  const utiles = carriles.filter((c) => c.tot > 40);
+  const pos = (c, d) => {
+    let k = 1; while (k < c.L.length - 1 && c.L[k] < d) k++;
+    const a = c.pts[k - 1], b = c.pts[k], t = (d - c.L[k - 1]) / (c.L[k] - c.L[k - 1] || 1), du = b[0] - a[0], dv = b[1] - a[1], l = Math.hypot(du, dv) || 1;
+    // derecha del sentido (u,v antihorario: derecha = (dv, −du))
+    return { u: a[0] + du * t + dv / l * c.lado, v: a[1] + dv * t - du / l * c.lado, ang: Math.atan2(du, dv) };
+  };
+  // ---- instancias
+  const tipos = Object.keys(MODELOS), cuenta = { sedan: 0, compacto: 0, camioneta: 0 };
+  const plan = [];
+  utiles.forEach((c) => { const n = Math.max(1, Math.round(c.tot / 45)); for (let k = 0; k < n; k++) plan.push({ c, d: (k + r()) * c.tot / n, v: 6 + r() * 3, mueve: true }); });
+  // estacionados: en las calles de doble sentido, junto a la guarnición
+  for (const c of utiles) for (let d = 8; d < c.tot - 8; d += 6 + r() * 14) {
+    if (r() < 0.45) continue;
+    const p = pos({ ...c, lado: 3.6 }, d);
+    if (mundo.tipoEn(aX(p.u), aZ(p.v)) !== 0) continue; // sólo sobre asfalto
+    plan.push({ c: { ...c, lado: 3.6 }, d, v: 0, mueve: false });
+  }
+  for (const p of plan) { p.tipo = tipos[r() < 0.5 ? 0 : r() < 0.6 ? 1 : 2]; p.i = cuenta[p.tipo]++; p.taxi = p.tipo !== 'camioneta' && r() < 0.18; }
+  const im = {};
+  for (const t of tipos) {
+    const n = Math.max(1, cuenta[t]), P = piezas[t];
+    im[t] = Object.fromEntries([['cuerpo', pint], ['vidrio', vidrio], ['llanta', llanta], ['rin', rin], ['faro', faro], ['calavera', calavera]].map(([k, mat]) => {
+      const m = new THREE.InstancedMesh(P[k], mat, n); m.castShadow = k !== 'faro' && k !== 'calavera'; m.receiveShadow = true; m.frustumCulled = false; grupo.add(m); return [k, m];
+    }));
+    for (const m of Object.values(im[t])) m.count = cuenta[t];
+  }
+  const col = new THREE.Color();
+  for (const p of plan) {
+    col.set(p.taxi ? '#e85a9a' : COLORES[(r() * COLORES.length) | 0]).convertSRGBToLinear();
+    im[p.tipo].cuerpo.setColorAt(p.i, col);
+    lista.push(p);
+  }
+  for (const t of tipos) if (im[t].cuerpo.instanceColor) im[t].cuerpo.instanceColor.needsUpdate = true;
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+  const pon = (p) => {
+    const q = pos(p.c, p.d); p.x = aX(q.u); p.z = aZ(q.v); p.ang = q.ang;
+    // el modelo mira a +x; en el juego, rumbo (du, dv) → (x, −z)
+    Q.setFromAxisAngle(Y, Math.atan2(Math.cos(q.ang), Math.sin(q.ang)));
+    M.compose(V.set(p.x, 0, p.z), Q, S);
+    for (const k of Object.keys(im[p.tipo])) im[p.tipo][k].setMatrixAt(p.i, M);
+  };
+  for (const p of lista) pon(p);
+  // estacionados bloquean el paso
+  for (const p of lista) if (!p.mueve) for (let a = -2.2; a <= 2.2; a += 0.5) for (let b = -0.9; b <= 0.9; b += 0.45) {
+    const u = aU(p.x) + Math.sin(p.ang) * a + Math.cos(p.ang) * b, v = aV(p.z) + Math.cos(p.ang) * a - Math.sin(p.ang) * b, i = mundo.bloq.i(u, v); if (i >= 0) mundo.bloq.a[i] = 1;
+  }
+  const actualiza = (dt, jx, jz) => {
+    for (const p of lista) {
+      if (!p.mueve) continue;
+      // frena si el jugador está adelante en su carril (≤ 9 m)
+      const fx = Math.sin(p.ang), fz = -Math.cos(p.ang), dx = jx - p.x, dz = jz - p.z, ade = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
+      const meta = ade > 0 && ade < 9 && lat < 1.6 ? 0 : p.v;
+      p.vel = (p.vel ?? p.v) + (meta - (p.vel ?? p.v)) * Math.min(1, dt * (meta < (p.vel ?? 0) ? 3 : 0.8));
+      p.d += p.vel * dt; if (p.d > p.c.tot) p.d -= p.c.tot;
+      pon(p);
+    }
+    for (const t of tipos) for (const m of Object.values(im[t])) m.instanceMatrix.needsUpdate = true;
+  };
+  // ruido de tránsito cerca de (x, z): 0..1
+  const ruido = (x, z) => { let s = 0; for (const p of lista) if (p.mueve) { const d = Math.hypot(x - p.x, z - p.z); if (d < 25) s += (1 - d / 25) * 0.5; } return Math.min(1, s); };
+  return { grupo, lista, actualiza, ruido };
+}
