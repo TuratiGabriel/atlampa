@@ -253,7 +253,7 @@ function cuadro() {
   }
   PU.actualiza(dt, t); REC.actualiza(dt); AU.actualiza(dt, ctl.x, ctl.z);
   guia.actualiza(dt, t, ctl.x, ctl.z, lugar === 'predio' ? METAS[meta] : null, !seq.activo && lugar === 'predio');
-  gente.actualiza(dt, t);
+  gente.actualiza(dt, t, cam.position);
   mundo.M.olaTex.offset.x += dt * 0.012; mundo.M.olaTex.offset.y += dt * 0.007;
   calor += (calorObjetivo(ctl.x, ctl.z) - calor) * (1 - Math.exp(-dt / 2.2));
   neuro.actualiza(dt, estimulos(ctl.x, ctl.z), ctl.x, ctl.z);

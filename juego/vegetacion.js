@@ -135,12 +135,12 @@ export function arbustos(lista, U) {
   // lista: [{x, y, z, r}]
   const t = new Tarjetas();
   lista.forEach((a, i) => {
-    const r = azar(5000 + i * 7), n = Math.round(6 + a.r * 8), pts = [];
+    const r = azar(5000 + i * 7), n = Math.round(4 + a.r * 4), pts = []; // ~40 tarjetas por arbusto
     for (let k = 0; k < n; k++) pts.push(new THREE.Vector3((r() - 0.5) * a.r * 1.4, a.y + 0.2 + r() * a.r * 0.8, (r() - 0.5) * a.r * 1.4));
-    t.copa(r, pts, a.x, a.z, { porPunta: 7, radio: a.r * 0.45, tam: [0.35, 0.6], tono: (r) => { const v = r(); return [0.8 + v * 0.2, 0.9 + v * 0.2, 0.75 + v * 0.2]; } });
+    t.copa(r, pts, a.x, a.z, { porPunta: 5, radio: a.r * 0.45, tam: [0.4, 0.68], tono: (r) => { const v = r(); return [0.8 + v * 0.2, 0.9 + v * 0.2, 0.75 + v * 0.2]; } });
   });
   const m = new THREE.Mesh(t.geo(), materialFollaje(tex(hojasArbusto()), U));
-  m.castShadow = true; m.receiveShadow = true; return m;
+  m.castShadow = false; m.receiveShadow = true; return m; // arbustos: sin sombra arrojada (costo)
 }
 
 export function agaves(lista) {

@@ -1,6 +1,6 @@
 // Personas: cuerpo articulado por piezas torneadas con sección elíptica (silueta legible de frente, perfil y 3/4).
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { azar } from './texturas.js';
 
 const PIEL = ['#8b6a58', '#a07c66', '#b48f78', '#c6a28a', '#6f5444', '#d2b29b', '#94705c'];
@@ -157,7 +157,19 @@ function cuerpo(r) {
     g.add(lona, baston); brazos[1].mano.add(g); g.position.y = -0.08; sombrilla = g;
   }
   raiz.userData = { pelvis, cuello, cabeza, brazos, piernas, sombrilla, fem };
+  fusiona(raiz);
   return raiz;
+}
+
+// una malla por articulación: junta las piezas (cara, pelo, orejas…) que cuelgan del mismo nodo
+function fusiona(raiz) {
+  const nodos = []; raiz.traverse((o) => { if (!o.isMesh && o.children.filter((c) => c.isMesh && c.material === materialPersonas).length > 1) nodos.push(o); });
+  for (const n of nodos) {
+    const ms = n.children.filter((c) => c.isMesh && c.material === materialPersonas);
+    const gs = ms.map((m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+    for (const m of ms) n.remove(m);
+    const u = new THREE.Mesh(mergeGeometries(gs), materialPersonas); u.castShadow = u.receiveShadow = true; n.add(u);
+  }
 }
 
 function pose(c, ph, v, t) {
@@ -197,9 +209,17 @@ export function poblacion(rutas, fijos, n) {
     gente.push({ c, fijo: true, ph: r() * 6 });
   }
   const P = new THREE.Vector2();
-  function actualiza(dt, t) {
+  let reloj = 0;
+  function actualiza(dt, t, cam) {
+    reloj -= dt;
+    const revisa = cam && reloj <= 0; if (revisa) reloj = 0.4;
     for (const g of gente) {
-      if (g.fijo) { pose(g.c, 0, 0, t + g.ph); continue; }
+      if (revisa) { // lejos: no se dibuja; a media distancia: sin sombra
+        const d = Math.hypot(g.c.position.x - cam.x, g.c.position.z - cam.z), vis = d < 75, som = d < 32;
+        g.c.visible = vis;
+        if (som !== g.som) { g.som = som; g.c.traverse((o) => { if (o.isMesh) o.castShadow = som; }); }
+      }
+      if (g.fijo) { if (g.c.visible) pose(g.c, 0, 0, t + g.ph); continue; }
       const tot = g.L[g.L.length - 1];
       g.d += g.dir * g.v * dt;
       if (g.d > tot) { g.d = tot; g.dir = -1; } else if (g.d < 0) { g.d = 0; g.dir = 1; }
@@ -212,7 +232,7 @@ export function poblacion(rutas, fijos, n) {
       const obj = Math.atan2(dx, dz); let dr = obj - g.c.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
       g.c.rotation.y += dr * Math.min(1, dt * 5);
       g.ph += dt * g.v / g.esc * 4.6;
-      pose(g.c, g.ph, g.v, t);
+      if (g.c.visible) pose(g.c, g.ph, g.v, t);
     }
   }
   return { grupo, actualiza, gente };
