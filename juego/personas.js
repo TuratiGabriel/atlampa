@@ -215,7 +215,7 @@ export function poblacion(rutas, fijos, n) {
     const revisa = cam && reloj <= 0; if (revisa) reloj = 0.4;
     for (const g of gente) {
       if (revisa) { // lejos: no se dibuja; a media distancia: sin sombra
-        const d = Math.hypot(g.c.position.x - cam.x, g.c.position.z - cam.z), vis = d < 75, som = d < 32;
+        const d = Math.hypot(g.c.position.x - cam.x, g.c.position.z - cam.z), vis = d < 55, som = d < 22;
         g.c.visible = vis;
         if (som !== g.som) { g.som = som; g.c.traverse((o) => { if (o.isMesh) o.castShadow = som; }); }
       }
