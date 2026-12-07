@@ -249,7 +249,14 @@ export async function crearProyecto(U, raiz = '..') {
   const porMat = {}, o = R.origen;
   for (const r of R.grupos) {
     if (r.programa === 'sitio' || r.programa === 'estacionamiento') continue;
-    const src = new Float32Array(buf, r.offset, r.floats), pos = new Float32Array(src.length);
+    let src = new Float32Array(buf, r.offset, r.floats);
+    // losas a nivel de suelo (todo el triángulo bajo 0.3 m): las quita el suelo del juego (evita parpadeo)
+    if (r.categoria === 'floors') {
+      const keep = [];
+      for (let i = 0; i < src.length; i += 9) if (Math.max(src[i + 2], src[i + 5], src[i + 8]) + o[2] > 0.3) for (let k = 0; k < 9; k++) keep.push(src[i + k]);
+      src = new Float32Array(keep); if (!src.length) continue;
+    }
+    const pos = new Float32Array(src.length);
     for (let i = 0; i < src.length; i += 3) {
       const u = src[i] + o[0], v = src[i + 1] + o[1], z = src[i + 2] + o[2];
       pos[i] = aX(u); pos[i + 1] = z + 0.15; pos[i + 2] = aZ(v);

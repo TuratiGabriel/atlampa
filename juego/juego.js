@@ -8,6 +8,7 @@ import { Control } from './control.js';
 import { Neuro, ESTRATEGIAS } from './neuro.js';
 import { Hud } from './hud.js';
 import { Secuencia } from './secuencia.js';
+import { METAS, puestos, Guia, recamara } from './recorrido.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -39,7 +40,7 @@ const cielo = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), mCielo); ci
   piso.position.y = -2; e2.add(piso);
   const pm = new THREE.PMREMGenerator(motor.r);
   esc.environment = pm.fromScene(e2, 0.02, 0.1, 500).texture;
-  esc.environmentIntensity = 0.5;
+  esc.environmentIntensity = 0.75;
 }
 const sol = new THREE.DirectionalLight(new THREE.Color(1.0, 0.93, 0.82), 7.0);
 sol.castShadow = true; sol.shadow.mapSize.set(Q.sombra, Q.sombra);
@@ -99,6 +100,12 @@ const rutas = [
 ];
 const fijos = [[455, 460, 2.2], [462, 455, -0.9], [488, 418, 1.4], [497, 392, -2], [532, 440, 3.1], [437, 470, 1.5], [475, 452, 0.5]]
   .map(([u, v, rot]) => ({ x: aX(u), z: aZ(v), rot }));
+// mercado: puestos en la nave sur, con su marchante
+const PU = puestos(mundo, aX, aZ); esc.add(PU.grupo);
+for (const p of PU.lista) fijos.push({ x: p.vendedor.x, z: p.vendedor.z, rot: p.vendedor.rot });
+// recámara del depa fresco (lejos del mundo, se entra por corte)
+const REC = recamara(); esc.add(REC.grupo);
+let lugar = 'predio';
 const gente = poblacion(rutas, fijos, 46); esc.add(gente.grupo);
 gente.grupo.position.y = 0.15;
 const _gente = gente.gente;
@@ -117,6 +124,7 @@ function sombra(x, y, z) {
 }
 const BASE = { calle: 1, banqueta: 0.88, plaza: 0.74, sendero: 0.7, tezontle: 0.82, jardin: 0.56, agua: 0.4 };
 function calorObjetivo(x, z) {
+  if (lugar === 'depa') return 0.12; // recámara al oriente, ventilación cruzada, sin sol de tarde
   let c = BASE[mundo.superficie(x, z)] * (1 - 0.72 * sombra(x, 1.4, z));
   c -= 0.15 * Math.max(0, 1 - dAgua(x, z) / 8); // el agua refresca
   return Math.max(0, Math.min(1, c));
@@ -133,7 +141,14 @@ let calor = calorObjetivo(ctl.x, ctl.z);
 const enRect = (u, v, r) => u > r.u0 && u < r.u1 && v > r.v0 && v < r.v1;
 function cubierto(x, z) { const i = mundo.zmin.i(aU(x), aV(z)); return i >= 0 && mundo.zmin.a[i] > 2.2 && mundo.zmin.a[i] < 30; }
 function enNave(x, z) { const u = aU(x), v = aV(z); return G.NAVES.some((N) => N.L && enRect(u, v, N.L)) && Math.hypot(u - A0.u, v - A0.v) > G.CORTE; }
+const cercaPuesto = (x, z) => PU.lista.some((p) => Math.hypot(x - p.x, z - p.z) < 2.6);
+let acostado = 0;
 function estimulos(x, z) {
+  const mov = { marcha: Math.min(1, ctl.vel / 1.45), carrera: Math.max(0, (ctl.vel - 1.6) / 2) };
+  if (lugar === 'depa') {
+    const enCama = Math.hypot(x - REC.cama.x, z - REC.cama.z) < 1.9;
+    return { calor, ruido: 0.06, verde: 0.25, agua: 0, refugio: 1, gente: 0, demanda: 0, comida: 0, asiento: enCama ? 1 : 0, recamara: acostado > 1.5 ? 1 : 0, ...mov };
+  }
   const sup = mundo.superficie(x, z), dc = dCalle(x, z), u = aU(x), v = aV(z);
   const predio = u > 446.4 && u < 560.3 && v > 320.8 && v < 489.8;
   const ruido = sup === 'calle' ? 1 : Math.min(1, 0.22 + 0.7 * Math.exp(-dc / 14) - (predio ? 0.1 : 0));
@@ -145,9 +160,8 @@ function estimulos(x, z) {
   let g = 0;
   for (const p of _gente) { const d = Math.hypot(x - p.c.position.x, z - p.c.position.z); if (d < 4) g += 0.35 * (1 - d / 4); }
   const demanda = sup === 'calle' ? 1 : predio ? 0.08 : 0.45;
-  const comida = enNave(x, z) && ctl.vel < 0.4 ? 1 : 0;
-  return { calor, ruido, verde: Math.min(1, verde), agua, refugio, gente: Math.min(1, g), demanda, comida, asiento: 0, recamara: 0,
-    marcha: Math.min(1, ctl.vel / 1.45), carrera: Math.max(0, (ctl.vel - 1.6) / 2) };
+  const comida = cercaPuesto(x, z) && ctl.vel < 0.4 ? 1 : 0;
+  return { calor, ruido, verde: Math.min(1, verde), agua, refugio, gente: Math.min(1, g), demanda, comida, asiento: 0, recamara: 0, ...mov };
 }
 
 // zonas de las estrategias sobre el proyecto real (SUPUESTO: cuáles son las formales lo confirma Gabriel)
@@ -157,7 +171,8 @@ const zona = {
   'planta-libre': (x, z) => cubierto(x, z) && !enNave(x, z),
   'laguna': (x, z) => Math.hypot(aU(x) - G.PAI.laguna.c[0], aV(z) - G.PAI.laguna.c[1]) < G.PAI.laguna.borde + 8,
   'jardin-restaurador': (x, z) => mundo.tipoEn(x, z) === TIPO.jardin || mundo.tipoEn(x, z) === TIPO.sendero && enRect(aU(x), aV(z), { u0: 520, u1: 560, v0: 412, v1: 490 }),
-  'mercado': enNave,
+  'mercado': (x, z) => cercaPuesto(x, z),
+  'depa-fresco': () => lugar === 'depa',
 };
 for (const s of ESTRATEGIAS) if (zona[s.id]) s.en = zona[s.id];
 
@@ -202,6 +217,20 @@ const dentroAro = (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); 
 if (qs.has('sincine') || qs.has('uv') || qs.has('cam')) seq.fundido(0, 800);
 else { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada' }); }
 
+// ---------- recorrido: metas en orden, guía de pétalos, entrada al depa y final ----------
+const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
+let meta = 0, final = 0;
+const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r;
+async function entrarDepa() {
+  // sube con la mirada por la fachada y corta a la recámara (aquí entrará el clip 'depa' si existe)
+  const x = ctl.x, z = ctl.z;
+  await seq.cine([{ p: [x, 1.77, z], m: [x + 2, 6, z - 2] }, { p: [x - 3, 6, z + 4], m: [x + 1, 22, z - 3] }, { p: [x - 6, 14, z + 8], m: [x, 30, z - 2] }], 7, { video: 'depa', corte: true });
+  lugar = 'depa';
+  ctl.mundo = REC.mundo; ctl.x = REC.O.x + 1.2; ctl.z = REC.O.z - 1.2; ctl.y = 0; ctl.yaw = 2.6; ctl.pitch = -0.05;
+  calor = 0.45;
+}
+neuro.alGanar = ((previo) => (s) => { previo(s); if (s.id === 'depa-fresco') setTimeout(() => { final = 0.001; seq.fundido(1, 2500); }, 2500); })(neuro.alGanar);
+
 const _dv = new THREE.Vector3();
 // ---------- ciclo ----------
 const reloj = new THREE.Clock(); let t = 0, lento = 0, latido = 0;
@@ -210,7 +239,17 @@ function cuadro() {
   if (!seq.actualiza(dt)) {
     ctl.actualiza(dt);
     if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true }); }
+    if (lugar === 'predio' && meta < METAS.length && cerca(METAS[meta])) { if (METAS[meta].id === 'depa') { lugar = 'subiendo'; entrarDepa(); } meta++; }
+    // en la cama: la cámara se acuesta y mira el ventilador
+    if (lugar === 'depa') {
+      const enCama = Math.hypot(ctl.x - REC.cama.x, ctl.z - REC.cama.z) < 1.9 && ctl.vel < 0.2;
+      acostado = enCama ? acostado + dt : Math.max(0, acostado - dt * 3);
+      const k = Math.min(1, Math.max(0, acostado - 1) / 2);
+      if (k > 0) { cam.position.lerp(new THREE.Vector3(REC.cama.x, 0.85, REC.cama.z + 0.4), k); cam.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(1.35, 0, 0, 'YXZ')), k); }
+    }
   }
+  PU.actualiza(dt, t); REC.actualiza(dt);
+  guia.actualiza(dt, t, ctl.x, ctl.z, lugar === 'predio' ? METAS[meta] : null, !seq.activo && lugar === 'predio');
   gente.actualiza(dt, t);
   mundo.M.olaTex.offset.x += dt * 0.012; mundo.M.olaTex.offset.y += dt * 0.007;
   calor += (calorObjetivo(ctl.x, ctl.z) - calor) * (1 - Math.exp(-dt / 2.2));
@@ -227,11 +266,12 @@ function cuadro() {
   sol.target.position.set(Math.round(fx / paso) * paso, 0, Math.round(fz / paso) * paso);
   sol.position.copy(sol.target.position).addScaledVector(SOL, 200);
   motor.render(esc, cam, { t, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
-  hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3);
+  if (final) final += dt;
+  hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3, final > 2.6);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
   if (lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
   requestAnimationFrame(cuadro);
 }
 requestAnimationFrame(cuadro);
 
-window.JUEGO = { seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

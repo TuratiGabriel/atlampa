@@ -31,7 +31,7 @@ export class Hud {
   constructor(estrategias) {
     this.est = estrategias.map((s) => s.id);
     const c = document.createElement('canvas');
-    Object.assign(c.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
+    Object.assign(c.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '10' });
     document.body.appendChild(c); this.c = c; this.g = c.getContext('2d');
     this.brillo = {}; this.t = 0; this.visible = 1;
     const ajusta = () => { const d = Math.min(2, devicePixelRatio || 1); c.width = innerWidth * d; c.height = innerHeight * d; this.d = d; };
@@ -40,8 +40,40 @@ export class Hud {
 
   gana(id) { this.brillo[id] = 1; }
 
-  dibuja(dt, e, medallas, quieto) {
+  // cierre: sobre negro, las medallas en anillo alrededor de la corona en calma; aparecen una por una
+  final(dt, e, medallas) {
+    this.tf = (this.tf || 0) + dt;
+    const g = this.g, W = this.c.width, H = this.c.height, u = Math.min(W, H) / 22, cx = W / 2, cy = H / 2;
+    g.clearRect(0, 0, W, H);
+    const n = this.est.length, R = u * 5.2;
+    this.est.forEach((id, i) => {
+      const ap = Math.min(1, Math.max(0, this.tf - 0.6 * i) / 1.2), ok = medallas.has(id);
+      if (ap <= 0) return;
+      const a = -Math.PI / 2 + i / n * 6.283, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, s = u * 1.05 * (0.6 + 0.4 * ap);
+      g.save(); g.globalAlpha = ap; g.translate(x, y);
+      g.beginPath(); for (let q = 0; q < 6; q++) { const b = q / 6 * 6.283 + Math.PI / 6; g.lineTo(Math.cos(b) * s, Math.sin(b) * s); } g.closePath();
+      g.fillStyle = ok ? 'rgba(240,182,42,0.95)' : 'rgba(255,255,255,0.08)'; g.fill();
+      g.strokeStyle = ok ? 'rgba(255,236,170,1)' : 'rgba(255,255,255,0.3)'; g.lineWidth = u * 0.07; g.stroke();
+      g.scale(s * 0.62, s * 0.62); g.fillStyle = g.strokeStyle = ok ? 'rgba(60,35,5,0.9)' : 'rgba(255,255,255,0.35)'; g.lineWidth = 0.12; g.lineCap = 'round';
+      I[id] && I[id](g); g.restore();
+    });
+    // corona en el centro, ya en calma
+    const k = Math.min(1, Math.max(0, this.tf - 0.6 * n) / 1.5);
+    g.save(); g.globalAlpha = k;
+    ESTADOS.forEach((st, i) => {
+      const v = Math.max(0, Math.min(1, e[st] || 0)), a0 = -Math.PI / 2 + i / 6 * 6.283 + 0.09, a1 = a0 + 6.283 / 6 - 0.18, col = mezcla(BIEN, MAL, v);
+      g.strokeStyle = `rgb(${col})`; g.lineWidth = u * 0.3; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy, u * 2.2, a0, a0 + (a1 - a0) * Math.max(0.04, v)); g.stroke();
+      const am = (a0 + a1) / 2; g.save(); g.translate(cx + Math.cos(am) * u * 1.3, cy + Math.sin(am) * u * 1.3); g.scale(u * 0.42, u * 0.42);
+      g.fillStyle = g.strokeStyle = `rgba(${col},0.95)`; g.lineWidth = 0.16; G[st](g); g.restore();
+    });
+    const lat = 0.5 + 0.5 * Math.sin(this.tf * 6.283 * 0.9);
+    g.fillStyle = `rgba(${BIEN},0.9)`; g.beginPath(); g.arc(cx, cy, u * (0.25 + 0.05 * lat), 0, 6.283); g.fill();
+    g.restore();
+  }
+
+  dibuja(dt, e, medallas, quieto, fin) {
     this.t += dt;
+    if (fin) return this.final(dt, e, medallas);
     // se desvanece mientras se camina; vuelve al detenerse (no estorba la vista)
     this.visible += ((quieto === null ? 0 : quieto ? 1 : 0.35) - this.visible) * Math.min(1, dt * 2); // null: oculto (cine)
     const g = this.g, d = this.d, W = this.c.width, H = this.c.height, u = Math.min(W, H) / 22;

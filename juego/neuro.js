@@ -52,7 +52,7 @@ export const ESTRATEGIAS = [
   { id: 'laguna', estado: 'estres', umbral: 0.15, mueve: 'agua↑ calor↓ evaporación, vista abierta' },
   { id: 'jardin-restaurador', estado: 'atencion', umbral: 0.15, mueve: 'verde↑ demanda↓ ruido↓' },
   { id: 'mercado', estado: 'hambre', umbral: 0.3, mueve: 'comida en las naves de ladrillo' },
-  { id: 'depa-fresco', estado: 'sueno', umbral: 0.4, mueve: 'recámara fresca y oscura (pendiente: interior)' },
+  { id: 'depa-fresco', estado: 'sueno', umbral: 0.3, mueve: 'recámara al oriente, fresca y en penumbra: se duerme' },
 ];
 
 export class Neuro {

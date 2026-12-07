@@ -6,11 +6,11 @@ import * as THREE from 'three';
 export class Secuencia {
   constructor(cam, ctl) {
     this.cam = cam; this.ctl = ctl; this.activo = null; this.rapido = false;
-    const div = (css) => { const d = document.createElement('div'); Object.assign(d.style, { position: 'fixed', left: '0', right: '0', pointerEvents: 'none', background: '#000', transition: 'height .8s ease, opacity .6s ease' }, css); document.body.appendChild(d); return d; };
+    const div = (css) => { const d = document.createElement('div'); Object.assign(d.style, { position: 'fixed', left: '0', right: '0', pointerEvents: 'none', background: '#000', zIndex: '5', transition: 'height .8s ease, opacity .6s ease' }, css); document.body.appendChild(d); return d; };
     this.arriba = div({ top: '0', height: '0' }); this.abajo = div({ bottom: '0', height: '0' });
     this.velo = div({ top: '0', bottom: '0', opacity: '1' }); // arranca en negro; juego.js lo abre
     this.video = document.createElement('video');
-    Object.assign(this.video.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', objectFit: 'cover', opacity: '0', transition: 'opacity .6s ease', pointerEvents: 'none', background: '#000' });
+    Object.assign(this.video.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', objectFit: 'cover', opacity: '0', transition: 'opacity .6s ease', pointerEvents: 'none', background: '#000', zIndex: '4' });
     this.video.muted = true; this.video.playsInline = true; document.body.appendChild(this.video);
     const acelera = () => { if (this.activo) this.rapido = true; };
     addEventListener('keydown', acelera);
