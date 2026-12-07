@@ -6,6 +6,7 @@ import { arboles, arbustos, agaves, pasto } from './vegetacion.js';
 import { poblacion } from './personas.js';
 import { Control } from './control.js';
 import { Neuro, ESTRATEGIAS } from './neuro.js';
+import { Hud } from './hud.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -161,7 +162,8 @@ for (const s of ESTRATEGIAS) if (zona[s.id]) s.en = zona[s.id];
 
 const neuro = new Neuro();
 let medalla = 0;
-neuro.alGanar = () => { medalla = 1; ctl.vibra(0.35, 90); setTimeout(() => ctl.vibra(0.6, 160), 180); };
+const hud = new Hud(ESTRATEGIAS);
+neuro.alGanar = (s) => { hud.gana(s.id); medalla = 1; ctl.vibra(0.35, 90); setTimeout(() => ctl.vibra(0.6, 160), 180); };
 
 // ---------- ciclo ----------
 const reloj = new THREE.Clock(); let t = 0, lento = 0, latido = 0;
@@ -181,10 +183,11 @@ function cuadro() {
   sol.target.position.set(Math.round(fx / paso) * paso, 0, Math.round(fz / paso) * paso);
   sol.position.copy(sol.target.position).addScaledVector(SOL, 200);
   motor.render(esc, cam, { t, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
+  hud.dibuja(dt, neuro.e, neuro.medallas, ctl.vel < 0.3);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
   if (lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
   requestAnimationFrame(cuadro);
 }
 requestAnimationFrame(cuadro);
 
-window.JUEGO = { motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
