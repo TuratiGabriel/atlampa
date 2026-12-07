@@ -75,7 +75,7 @@ function materiales(U) {
   M.acero = new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.45, metalness: 0.7 }); M.acero.userData.esc = 2;
   M.blanco = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.35, metalness: 0.1 }); M.blanco.userData.esc = 2;
   M.lamina = new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.5, metalness: 0.55 }); M.lamina.userData.esc = 2;
-  M.vidrio = new THREE.MeshStandardMaterial({ color: 0x24323d, roughness: 0.04, metalness: 0.95, envMapIntensity: 1.6 });
+  M.vidrio = new THREE.MeshStandardMaterial({ color: 0x5d7486, roughness: 0.06, metalness: 0.55, envMapIntensity: 1.8 });
   M.vidrio.userData.sinSombra = true; M.vidrio.userData.esc = 2;
   const asf = T.asfalto(), ban = T.concretoBanqueta(), ado = T.adoquin(), tez = T.tezontle();
   M.calle = new THREE.MeshStandardMaterial({ map: t(asf), normalMap: t(T.normalDe(asf, 1.5), { srgb: false }), roughness: 0.92 }); M.calle.userData.esc = 6;
