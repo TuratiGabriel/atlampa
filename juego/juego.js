@@ -53,14 +53,13 @@ const A = arboles(V.arb, U); esc.add(A.grupo);
 const circulos = A.copas.map((c) => c.tronco);
 esc.add(arbustos(V.plantas, U));
 esc.add(agaves(V.agaves));
-{ // pasto en las celdas de jardín
-  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; const tg = mundo.tipo;
-  for (let j = 0; j < tg.nv; j++) for (let i = 0; i < tg.nu; i++) if (tg.a[j * tg.nu + i] === TIPO.jardin) {
-    const x = aX(tg.u0 + i * tg.h), z = aZ(tg.v0 + j * tg.h); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-  }
-  if (x1 > x0) {
-    const valido = (x, z) => mundo.tipoEn(x, z) === TIPO.jardin && !mundo.bloqueado(x, z) && !circulos.some((c) => Math.hypot(x - c.x, z - c.z) < 0.5);
-    const P = pasto([[x0, x1 + 0.5, z0 - 0.5, z1]], Q.pasto, U, valido); P.position.y = 0.15; esc.add(P);
+{ // pasto sembrado en las celdas de jardín
+  const tg = mundo.tipo, celdas = [];
+  for (let k = 0; k < tg.a.length; k++) if (tg.a[k] === TIPO.jardin) celdas.push(k);
+  if (celdas.length) {
+    const muestra = (r) => { const k = celdas[(r() * celdas.length) | 0], i = k % tg.nu, j = (k / tg.nu) | 0; return [aX(tg.u0 + (i + r()) * tg.h), aZ(tg.v0 + (j + r()) * tg.h)]; };
+    const valido = (x, z) => !mundo.bloqueado(x, z) && !circulos.some((c) => Math.abs(x - c.x) < 0.5 && Math.abs(z - c.z) < 0.5);
+    const P = pasto(muestra, Q.pasto, U, valido); P.position.y = 0.15; esc.add(P);
   }
 }
 

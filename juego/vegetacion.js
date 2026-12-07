@@ -190,7 +190,7 @@ export function pasto(zonas, total, U, valido) {
   };
   const im = new THREE.InstancedMesh(g, m, total);
   const r = azar(4242), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
-  const area = zonas.reduce((s, z) => s + (z[1] - z[0]) * (z[3] - z[2]), 0);
+  const area = typeof zonas === 'function' ? 1 : zonas.reduce((s, z) => s + (z[1] - z[0]) * (z[3] - z[2]), 0); // zonas: lista de rectángulos o muestreador (r) => [x, z]
   // ruido de valor suave: manchas de color (≈4 m) y macollos (≈1.3 m)
   const hs = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
   const ruido = (x, y) => {
@@ -201,9 +201,13 @@ export function pasto(zonas, total, U, valido) {
   let k = 0, intentos = 0;
   while (k < total && intentos < total * 6) {
     intentos++;
-    let t = r() * area, z = zonas[0];
-    for (const zz of zonas) { const a = (zz[1] - zz[0]) * (zz[3] - zz[2]); if (t < a) { z = zz; break; } t -= a; }
-    const x = z[0] + r() * (z[1] - z[0]), y = z[2] + r() * (z[3] - z[2]);
+    let x, y;
+    if (typeof zonas === 'function') [x, y] = zonas(r);
+    else {
+      let t = r() * area, z = zonas[0];
+      for (const zz of zonas) { const a = (zz[1] - zz[0]) * (zz[3] - zz[2]); if (t < a) { z = zz; break; } t -= a; }
+      x = z[0] + r() * (z[1] - z[0]); y = z[2] + r() * (z[3] - z[2]);
+    }
     if (valido && !valido(x, y)) continue;
     const mancha = ruido(x / 4.2, y / 4.2), mac = ruido(x / 1.3 + 40, y / 1.3 - 17);
     // macollo alto sólo donde el ruido sube; el resto es cubresuelo bajo

@@ -81,7 +81,7 @@ function materiales(U) {
   M.calle = new THREE.MeshStandardMaterial({ map: t(asf), normalMap: t(T.normalDe(asf, 1.5), { srgb: false }), roughness: 0.92 }); M.calle.userData.esc = 6;
   M.banqueta = new THREE.MeshStandardMaterial({ map: t(ban), normalMap: t(T.normalDe(ban, 1.2), { srgb: false }), color: 0xd8d4cc, roughness: 0.88 }); M.banqueta.userData.esc = 2;
   M.plaza = new THREE.MeshStandardMaterial({ map: t(ado), normalMap: t(T.normalDe(ado, 2), { srgb: false }), color: 0xe4ddd0, roughness: 0.85 }); M.plaza.userData.esc = 3;
-  M.jardin = new THREE.MeshStandardMaterial({ color: 0x4a4130, roughness: 1 }); M.jardin.userData.esc = 2;
+  M.jardin = new THREE.MeshStandardMaterial({ map: t(tez), color: 0x6b5a48, roughness: 1 }); M.jardin.userData.esc = 1.2;
   M.tezontle = new THREE.MeshStandardMaterial({ map: t(tez), normalMap: t(T.normalDe(tez, 3), { srgb: false }), roughness: 0.95 }); M.tezontle.userData.esc = 1.5;
   M.sendero = new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.9, map: t(ban) }); M.sendero.userData.esc = 1.2;
   M.fondo = new THREE.MeshStandardMaterial({ color: 0x1d2a28, roughness: 1 });
@@ -119,7 +119,7 @@ function malla(grupo, mat, geos, { uv = true, sombra = true } = {}) {
 // ---------- BIM ----------
 const MAT_BIM = {
   'vivienda/walls': 'panel', 'vivienda/floors': 'losa', 'vivienda/doors': 'amarillo',
-  'comercio/walls': 'ladrillo', 'comercio/roofs': 'lamina', 'comercio/floors': 'plaza', 'comercio/curtainMullions': 'acero', 'comercio/curtainPanels': 'vidrio', 'comercio/doors': 'acero',
+  'comercio/walls': 'ladrillo', 'comercio/roofs': 'lamina', 'comercio/floors': 'losa', 'comercio/curtainMullions': 'acero', 'comercio/curtainPanels': 'vidrio', 'comercio/doors': 'acero',
   'industria/walls': 'ladrillo', 'industria/chacuacos': 'ladrillo', 'industria/chimeneas': 'ladrillo', 'industria/windows': 'vidrio', 'industria/doors': 'acero', 'industria/floors': 'losa', 'industria/curtainPanels': 'vidrio',
   'cultura/walls': 'concreto', 'cultura/floors': 'concreto', 'cultura/roofs': 'concreto', 'cultura/columns': 'blanco', 'cultura/railings': 'blanco', 'cultura/topRails': 'blanco',
   'cultura/curtainMullions': 'acero', 'cultura/curtainPanels': 'vidrio', 'cultura/doors': 'acero', 'cultura/stairsLandings': 'concreto', 'cultura/stairsRuns': 'concreto',
@@ -164,7 +164,7 @@ export async function crearProyecto(U, raiz = '..') {
         const t0 = tipo.a[jj * nu + i]; let k = i + 1;
         while (k < nu && tipo.a[jj * nu + k] === t0) k++;
         const u0 = tipo.u0 + i * h, u1 = tipo.u0 + k * h, v0 = tipo.v0 + jj * h, v1 = v0 + h;
-        quad(porTipo[t0], aX(u0), aZ(v1), aX(u1), aZ(v0), t0 === TIPO.agua ? -0.08 : ALTO_T[t0]);
+        quad(porTipo[t0 === TIPO.tezontle || t0 === TIPO.jardin ? TIPO.plaza : t0], aX(u0), aZ(v1), aX(u1), aZ(v0), t0 === TIPO.agua ? -0.1 : ALTO_T[t0]);
         if (t0 === TIPO.agua) quad(fondo, aX(u0), aZ(v1), aX(u1), aZ(v0), ALTO_T[t0]);
         i = k;
       }
@@ -178,7 +178,7 @@ export async function crearProyecto(U, raiz = '..') {
       if (jj + 1 < nv) { const b = tipo.a[(jj + 1) * nu + i], yb = yv(b); if (ya !== yb) pared(aX(u), aZ(v + h), aX(u + h), aZ(v + h), Math.min(ya, yb), Math.max(ya, yb)); }
     }
     const geo = (arr) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); return g; };
-    const MT = [M.calle, M.banqueta, M.plaza, M.jardin, M.agua, M.tezontle, M.sendero];
+    const MT = [M.calle, M.banqueta, M.plaza, M.plaza, M.agua, M.plaza, M.sendero]; // tezontle y jardín: forma exacta aparte
     porTipo.forEach((arr, t) => { if (arr.length) { const g = geo(arr); const m = malla(grupo, MT[t], [g], { sombra: false }); if (t === TIPO.agua) m.renderOrder = 1; } });
     if (fondo.length) malla(grupo, M.fondo, [geo(fondo)], { sombra: false });
     if (caras.length) malla(grupo, M.banqueta, [geo(caras)], { sombra: false });
@@ -189,6 +189,53 @@ export async function crearProyecto(U, raiz = '..') {
     { const p = lejos.geometry.attributes.position.array, uv = lejos.geometry.attributes.uv.array; for (let k = 0; k < uv.length / 2; k++) { uv[2 * k] = p[3 * k] / 2; uv[2 * k + 1] = p[3 * k + 2] / 2; } }
     lejos.material.normalMap = null; lejos.material.color.set(0xb9b4aa);
     lejos.position.y = 0.0; lejos.receiveShadow = true; grupo.add(lejos);
+  }
+
+  // --- formas exactas: agua con borde de piedra, tezontle con canto de acero
+  {
+    const ccw = (pts) => { let a = 0; for (let k = 0; k < pts.length; k++) { const p = pts[k], q = pts[(k + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } return a < 0 ? pts.slice().reverse() : pts; };
+    const normales = (pts) => pts.map((p, k) => {
+      const a = pts[(k + pts.length - 1) % pts.length], b = pts[(k + 1) % pts.length];
+      const n1 = [p[1] - a[1], -(p[0] - a[0])], n2 = [b[1] - p[1], -(b[0] - p[0])];
+      const l1 = Math.hypot(...n1) || 1, l2 = Math.hypot(...n2) || 1, n = [n1[0] / l1 + n2[0] / l2, n1[1] / l1 + n2[1] / l2], l = Math.hypot(...n) || 1;
+      return [n[0] / l, n[1] / l];
+    });
+    const forma = (pts, y) => {
+      const sh = new THREE.Shape(pts.map(([u, v]) => new THREE.Vector2(aX(u), -aZ(v))));
+      const g = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).toNonIndexed(); g.translate(0, y, 0); return g;
+    };
+    // banda entre dos desfases (dentro: −, fuera: +) con caras laterales hasta yb
+    const banda = (pts, di, de, y, yb) => {
+      const n = normales(pts), P = [];
+      const pt = (k, d) => [aX(pts[k][0] + n[k][0] * d), aZ(pts[k][1] + n[k][1] * d)];
+      for (let k = 0; k < pts.length; k++) {
+        const j = (k + 1) % pts.length, a0 = pt(k, di), a1 = pt(j, di), b0 = pt(k, de), b1 = pt(j, de);
+        P.push(a0[0], y, a0[1], b0[0], y, b0[1], b1[0], y, b1[1], a0[0], y, a0[1], b1[0], y, b1[1], a1[0], y, a1[1]);
+        P.push(a0[0], yb, a0[1], a0[0], y, a0[1], a1[0], y, a1[1], a0[0], yb, a0[1], a1[0], y, a1[1], a1[0], yb, a1[1]);
+        P.push(b0[0], 0.15, b0[1], b1[0], y, b1[1], b0[0], y, b0[1], b0[0], 0.15, b0[1], b1[0], 0.15, b1[1], b1[0], y, b1[1]);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+    };
+    const piedra = new THREE.MeshStandardMaterial({ color: 0xece8df, roughness: 0.7, side: THREE.DoubleSide }); piedra.userData.esc = 1;
+    const sup = [], bordes = [];
+    for (const a of aguas) { const p = ccw(a); sup.push(forma(p, -0.08)); bordes.push(banda(p, -0.45, 0.5, 0.2, -0.5)); }
+    malla(grupo, M.agua, sup, { sombra: false }).renderOrder = 1;
+    malla(grupo, piedra, bordes, { uv: false });
+    M.tezontle.polygonOffset = true; M.tezontle.polygonOffsetFactor = -2; M.tezontle.polygonOffsetUnits = -2;
+    const tz = [], cantos = [];
+    for (const t of P.tezontle) { const p = ccw(pares(t)); tz.push(forma(p, 0.15)); cantos.push(banda(p, -0.04, 0.04, 0.19, 0.15)); }
+    malla(grupo, M.tezontle, tz, { sombra: false });
+    // jardín: franjas de plantas (rectángulos exactos) y el rectángulo de jardines
+    M.jardin.polygonOffset = true; M.jardin.polygonOffsetFactor = -1; M.jardin.polygonOffsetUnits = -1;
+    const jr = P.jardines, rects = [[[jr[0], jr[1]], [jr[2], jr[1]], [jr[2], jr[3]], [jr[0], jr[3]]]];
+    for (const q of P.plantas) {
+      const du = q[2] - q[0], dv = q[3] - q[1], L = Math.hypot(du, dv) || 1, w = q[4] / 2, nu = -dv / L * w, nv = du / L * w, eu = du / L * w, ev = dv / L * w;
+      rects.push([[q[0] - eu + nu, q[1] - ev + nv], [q[0] - eu - nu, q[1] - ev - nv], [q[2] + eu - nu, q[3] + ev - nv], [q[2] + eu + nu, q[3] + ev + nv]]);
+    }
+    const js = [];
+    for (const rr of rects) { const p = ccw(rr); js.push(forma(p, 0.15)); cantos.push(banda(p, -0.04, 0.04, 0.19, 0.15)); }
+    malla(grupo, M.jardin, js, { sombra: false });
+    malla(grupo, new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide }), cantos, { uv: false, sombra: false });
   }
 
   // --- BIM
