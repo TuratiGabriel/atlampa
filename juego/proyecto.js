@@ -477,6 +477,27 @@ export async function crearProyecto(U, raiz = '..') {
 }
 
 // listas de vegetación en coordenadas de juego
+// ---------- interiores: carga APARTE del BIM de una zona (pantalla de carga en interiores.js) ----------
+// prueba(u, v, z, programa, categoria) decide por centroide de cada triángulo. El .bin queda en caché tras la 1.ª carga.
+let _bin = null;
+export async function cargaZonaBIM(M, prueba, raiz = '..') {
+  _bin ||= await (await fetch(raiz + '/' + R.archivo)).arrayBuffer();
+  const grupo = new THREE.Group(), porMat = {}, o = R.origen;
+  for (const r of R.grupos) {
+    const src = new Float32Array(_bin, r.offset, r.floats), keep = [];
+    for (let i = 0; i + 8 < src.length; i += 9) {
+      const u = (src[i] + src[i + 3] + src[i + 6]) / 3 + o[0], v = (src[i + 1] + src[i + 4] + src[i + 7]) / 3 + o[1], z = (src[i + 2] + src[i + 5] + src[i + 8]) / 3 + o[2];
+      if (!prueba(u, v, z, r.programa, r.categoria)) continue;
+      for (let k = 0; k < 9; k += 3) keep.push(aX(src[i + k] + o[0]), src[i + k + 2] + o[2] + 0.15, aZ(src[i + k + 1] + o[1]));
+    }
+    if (!keep.length) continue;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3)); g.computeVertexNormals();
+    (porMat[MAT_BIM[r.programa + '/' + r.categoria] || 'losa'] ||= []).push(g);
+  }
+  for (const [k, gs] of Object.entries(porMat)) malla(grupo, M[k], gs);
+  return grupo;
+}
+
 export function vegetacionProyecto() {
   const arb = [];
   for (const [u, v, r] of D.arboles) arb.push({ x: aX(u), z: aZ(v), tipo: 'calle', s: r / 2.2 });

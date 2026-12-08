@@ -67,6 +67,9 @@ const humorCol = (h) => (h < 0.5 ? mezcla(HUMOR[0], HUMOR[1], h * 2) : mezcla(HU
 const mezcla = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 const BIEN = [150, 225, 200], MAL = [255, 120, 70];
 
+// dibuja un glifo del HUD (estado, logro, categoría o historia) en un contexto ya escalado a ±1
+export function glifo(g, id) { const f = G[id] || I[id] || C[id] || H[id]; f && f(g); }
+
 export class Hud {
   constructor(estrategias, categorias) {
     this.est = estrategias.map((s) => s.id);

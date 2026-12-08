@@ -14,6 +14,7 @@ import { METAS, puestos, Guia, recamara, mobiliario, huertos } from './recorrido
 import { autos } from './autos.js';
 import { Ambiente } from './audio.js';
 import { crearNucleos } from './nucleos.js';
+import { crearInteriores } from './interiores.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -122,7 +123,9 @@ const MOB = mobiliario(mundo, window.ATLAMPA_DATOS, G, aX, aZ, A.copas.filter((c
 const PU = puestos(mundo, aX, aZ); esc.add(PU.grupo);
 // tres historias: pasos sobre lugares reales; estaciones de bici compartida y huertos de la nave sur
 const HIS = crearHistorias({ mundo, MOB, PU, METAS, G, D: window.ATLAMPA_DATOS, aX, aZ, aU, aV });
-esc.add(estacionesBici(HIS.estaciones, aX, aZ, mundo)); esc.add(huertos(mundo, aX, aZ, HIS.HUERTO));
+esc.add(estacionesBici(HIS.estaciones, aX, aZ, mundo));
+const HUE = huertos(mundo, aX, aZ, HIS.HUERTO); esc.add(HUE);
+PU.grupo.userData.interiores = HUE.userData.interiores = ['mercado']; // siguen a la vista dentro del mercado
 for (const p of PU.lista) fijos.push({ x: p.vendedor.x, z: p.vendedor.z, rot: p.vendedor.rot });
 // recámara del depa fresco (lejos del mundo, se entra por corte)
 const REC = recamara(); esc.add(REC.grupo);
@@ -157,7 +160,7 @@ function calorObjetivo(x, z) {
 // ---------- control ----------
 const ctl = new Control(canvas, cam, { ...mundo, circulos });
 // núcleos: elevador con parada en cada losa real (aro luminoso en el piso = parada)
-const NUC = crearNucleos(mundo, aX, aZ); esc.add(NUC.grupo);
+const NUC = crearNucleos(mundo, aX, aZ); esc.add(NUC.grupo); NUC.grupo.userData.interiores = ['mercado', 'oficina', 'cultura', 'vivienda'];
 ctl.x = aX(437.6); ctl.z = aZ(452); ctl.yaw = -Math.PI / 2; // banqueta poniente de Fresno, viendo al predio
 if (qs.get('cam')) { const [x, z, yaw, pitch] = qs.get('cam').split(',').map(Number); ctl.x = x; ctl.z = z; ctl.yaw = yaw || 0; ctl.pitch = pitch || 0; }
 if (qs.get('uv')) { const [u, v, yaw, pitch] = qs.get('uv').split(',').map(Number); ctl.x = aX(u); ctl.z = aZ(v); ctl.yaw = yaw || 0; ctl.pitch = pitch || 0; }
@@ -387,6 +390,8 @@ const bolsa = (() => {
   hojas.position.set(-0.05, 0.2, 0); const fruta = new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshStandardMaterial({ color: 0xd8321e, roughness: 0.5 })); fruta.position.set(0.07, 0.17, 0.02);
   g.add(papel, hojas, fruta); g.visible = false; esc.add(g); return g;
 })();
+// interiores que cargan aparte (mercado, …): conserva lo que vive dentro, el taco/bolsa en mano y el blanco del sol
+const INT = crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar: (o, id) => o === taco || o === bolsa || o === sol.target || (o.userData.interiores || []).includes(id) });
 let sentadoT = -1, comiendo = -1;
 // elevador abierto: { n, k (parada actual), sel, viaje (s; ≥0 mientras viaja) }
 let elev = null, _ejeElev = 0;
@@ -460,6 +465,7 @@ function paso(dt) {
   t += dt; U.t.value = t; mCielo.uniforms.uT.value = t;
   if (!seq.actualiza(dt)) {
     ctl.actualiza(dt);
+    INT.actualiza();
     if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true, desde: 0.22 }); }
     acciones(dt);
     if (lugar === 'predio' && meta < RUTA.length && pasoHecho(RUTA[meta])) meta++;
@@ -507,4 +513,4 @@ if (!eligiendo) empiezaHistoria(ORDEN.includes(qs.get('historia')) ? qs.get('his
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) { paso(dt); ctl.tocadas.clear(); } }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, NUC, get elev() { return elev; }, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) { paso(dt); ctl.tocadas.clear(); } }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, NUC, INT, get elev() { return elev; }, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
