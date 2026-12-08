@@ -1,5 +1,6 @@
 // Motor: render HDR + posproceso propio (oclusión ambiental, bloom, atmósfera, calima, gradación, ACES).
 import * as THREE from 'three';
+import { caja } from './cuadro.js';
 import { REBOTE } from './cielo.js';
 
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -254,9 +255,10 @@ export class Motor {
 
   tamano() {
     const r = this.r;
-    if (this.q.lineas) r.setPixelRatio(this.q.lineas / innerHeight); // resolución de época: pocas líneas, el navegador la estira
-    r.setSize(innerWidth, innerHeight);
-    const W = Math.floor(innerWidth * r.getPixelRatio()), H = Math.floor(innerHeight * r.getPixelRatio());
+    // tamaño = el marco 16:9 (cuadro.js), no la ventana
+    if (this.q.lineas) r.setPixelRatio(this.q.lineas / caja.h); // resolución de época: pocas líneas, el navegador la estira
+    r.setSize(caja.w, caja.h);
+    const W = Math.floor(caja.w * r.getPixelRatio()), H = Math.floor(caja.h * r.getPixelRatio());
     for (const t of [this.rtE, this.rtAO, this.rtAO2, this.rtRayos, ...(this.rtF || []), ...(this.baja || []), ...(this.sube || [])]) t && t.dispose();
     const dt = new THREE.DepthTexture(W, H); dt.type = THREE.UnsignedIntType;
     this.rtE = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: this.q.msaa, depthTexture: dt });
@@ -274,7 +276,7 @@ export class Motor {
     }
     this.W = W; this.H = H;
     if (this.cam) {
-      this.cam.aspect = innerWidth / innerHeight;
+      this.cam.aspect = caja.w / caja.h;
       // FOV «Hor+»: horizontal fijo (cam.userData.fovH) y el vertical se deduce, acotado 50–70° (pantalla vertical)
       const fh = this.cam.userData.fovH;
       if (fh) this.cam.fov = Math.min(70, Math.max(50, 2 * Math.atan(Math.tan(fh * Math.PI / 360) / this.cam.aspect) * 180 / Math.PI));

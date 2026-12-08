@@ -1,4 +1,5 @@
 // Atlampa · neuroarquitectura — juego sobre el proyecto real (v1 sin texto).
+import { caja, enMarco } from './cuadro.js'; // primero: el marco 16:9 se ajusta antes que el motor y el HUD
 import * as THREE from 'three';
 import { Motor, materialCielo } from './motor.js';
 import { crearProyecto, vegetacionProyecto, aX, aZ, aU, aV, TIPO, CEN } from './proyecto.js';
@@ -28,12 +29,12 @@ const Q = { ...(CAL[qs.get('q')] || CAL.alta), estilo: ESTILO };
 if (ESTILO === 'ps2') Object.assign(Q, { msaa: 0, sombra: 2048, lineas: 480 });
 const G = window.AtlampaGeo;
 
-const canvas = document.createElement('canvas'); document.body.appendChild(canvas);
+const canvas = document.createElement('canvas'); enMarco(canvas);
 const motor = new Motor(canvas, Q);
 const esc = new THREE.Scene();
 // cámara: antes 72° vertical (≈ 104° horizontal en 16:9, «muy ancha»). Ahora Hor+ con 84° horizontal (≈ 54° vertical en
 // 16:9), dentro del rango de juegos en primera persona de consola (investigacion/juego-threejs.md)
-const cam = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, 0.08, 2500); cam.rotation.order = 'YXZ'; cam.userData.fovH = 84;
+const cam = new THREE.PerspectiveCamera(54, caja.w / caja.h, 0.08, 2500); cam.rotation.order = 'YXZ'; cam.userData.fovH = 84;
 const U = { t: { value: 0 } };
 
 // sol: 12 de mayo, 15:30, CDMX (AtlampaGeo.solEn); se pasa al marco girado 9.96° del modelo

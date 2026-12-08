@@ -1,4 +1,5 @@
 // Tramos de "video" dentro del juego (sin texto): cámara en riel dentro del motor, franjas de cine y fundidos.
+import { enMarco } from './cuadro.js';
 // Si hay un clip en juego/video/<nombre>.mp4 (p. ej. generado con Wan), se reproduce en lugar del riel.
 // Durante un tramo el control se suspende; cualquier botón / tecla lo acelera ×4.
 import * as THREE from 'three';
@@ -6,17 +7,17 @@ import * as THREE from 'three';
 export class Secuencia {
   constructor(cam, ctl) {
     this.cam = cam; this.ctl = ctl; this.activo = null; this.rapido = false;
-    const div = (css) => { const d = document.createElement('div'); Object.assign(d.style, { position: 'fixed', left: '0', right: '0', pointerEvents: 'none', background: '#000', zIndex: '5', transition: 'height .8s ease, opacity .6s ease' }, css); document.body.appendChild(d); return d; };
+    const div = (css) => { const d = document.createElement('div'); Object.assign(d.style, { position: 'fixed', left: '0', right: '0', pointerEvents: 'none', background: '#000', zIndex: '5', transition: 'height .8s ease, opacity .6s ease' }, css); enMarco(d); return d; };
     this.arriba = div({ top: '0', height: '0' }); this.abajo = div({ bottom: '0', height: '0' });
     this.velo = div({ top: '0', bottom: '0', opacity: '1' }); // arranca en negro; juego.js lo abre
     this.video = document.createElement('video');
     Object.assign(this.video.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', objectFit: 'cover', opacity: '0', transition: 'opacity .6s ease', pointerEvents: 'none', background: '#000', zIndex: '4' });
-    this.video.muted = true; this.video.playsInline = true; document.body.appendChild(this.video);
+    this.video.muted = true; this.video.playsInline = true; enMarco(this.video);
     const acelera = () => { if (this.activo) this.rapido = true; };
     addEventListener('keydown', acelera);
   }
 
-  franjas(on) { const h = on ? '11vh' : '0'; this.arriba.style.height = h; this.abajo.style.height = h; }
+  franjas(on) { const h = on ? '11%' : '0'; this.arriba.style.height = h; this.abajo.style.height = h; }
   async fundido(o, ms = 600) { this.velo.style.transition = `opacity ${ms}ms ease`; this.velo.style.opacity = String(o); await new Promise((r) => setTimeout(r, ms)); }
 
   // video/clips.json: lista de nombres de clip disponibles (sin .mp4)

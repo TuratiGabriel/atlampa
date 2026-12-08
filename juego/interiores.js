@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { cargaZonaBIM, mascaraBIM, aX, aZ, aU, aV } from './proyecto.js';
 import { glifo } from './hud.js';
+import { enMarco } from './cuadro.js';
 import { crearDepa } from './depa.js';
 
 const MIN_CARGA = 1.1; // s: que la pantalla de carga se alcance a leer
@@ -15,7 +16,7 @@ function pantalla() {
   const d = document.createElement('div');
   d.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#07090a;z-index:15;opacity:0;transition:opacity .35s ease;pointer-events:none';
   const c = document.createElement('canvas'); c.width = c.height = 220; c.style.cssText = 'width:110px;height:110px';
-  d.appendChild(c); document.body.appendChild(d);
+  d.appendChild(c); enMarco(d);
   let id = null, t0 = 0;
   const dibuja = (gl) => {
     const g = c.getContext('2d'), t = (performance.now() - t0) / 1000;

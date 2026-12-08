@@ -1,4 +1,5 @@
 // HUD sin texto (regla v1): corona de estados del cuerpo + bandeja de medallas. Todo dibujado, nada escrito.
+import { caja, enMarco } from './cuadro.js';
 // Estados (0 bien … 1 mal): el arco se llena y se calienta de color; el glifo late cuando el estado es alto.
 // Medallas: un hexágono por estrategia con su ícono; apagado hasta ganarla, luego dorado.
 
@@ -77,9 +78,9 @@ export class Hud {
     this.flotan = []; this.parpado = 0; this.indica = null; this.humor = 0;
     const c = document.createElement('canvas');
     Object.assign(c.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '10' });
-    document.body.appendChild(c); this.c = c; this.g = c.getContext('2d');
+    enMarco(c); this.c = c; this.g = c.getContext('2d');
     this.brillo = {}; this.t = 0; this.visible = 1;
-    const ajusta = () => { const d = Math.min(2, devicePixelRatio || 1); c.width = innerWidth * d; c.height = innerHeight * d; this.d = d; };
+    const ajusta = () => { const d = Math.min(2, devicePixelRatio || 1); c.width = caja.w * d; c.height = caja.h * d; this.d = d; };
     ajusta(); addEventListener('resize', ajusta);
   }
 
