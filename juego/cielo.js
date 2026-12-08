@@ -76,7 +76,10 @@ float visCielo(vec3 p, vec3 n){
   float cvk = mix(1., cv, uCVk);
   reflectedLight.indirectDiffuse *= cvk;
   reflectedLight.indirectSpecular *= mix(1., cv*cv, uCVk);
-  reflectedLight.indirectDiffuse += diffuseColor.rgb*uRebote*(1. - cv)*uCVk*(0.65 - 0.35*cvN.y);
+  // rebote: fuerte en cañón de calle (suelo al sol cerca); bajo una losa profunda el suelo vecino
+  // también está en sombra y casi no rebota (antes las columnas de la planta libre brillaban)
+  float cvR = (1. - cv)*mix(0.12, 1., smoothstep(0.04, 0.42, cv));
+  reflectedLight.indirectDiffuse += diffuseColor.rgb*uRebote*cvR*uCVk*(0.65 - 0.35*cvN.y);
 }`;
 
   const hechos = new WeakSet();
