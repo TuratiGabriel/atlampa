@@ -95,7 +95,7 @@ void main(){
 
 const F_FINAL = `
 uniform sampler2D tEsc, tDepth, tAO, tBloom, tRayos, tLum, tPrev; uniform mat4 uProjInv; uniform mat3 uCamRot; uniform vec3 uSol; uniform vec2 uPx;
-uniform float uT, uCalor, uExpo, uBloom, uDensN, uAO, uEstres, uMedalla, uCamY, uRayos, uClave, uAdapta, uTM, uPS2, uTrail; uniform vec3 uNiebla;
+uniform float uT, uCalor, uExpo, uBloom, uDensN, uAO, uEstres, uMedalla, uCamY, uRayos, uClave, uAdapta, uTM, uPS2, uTrail, uTexel; uniform vec3 uNiebla;
 varying vec2 vUv;
 ${COMUN}
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0., 1.); }
@@ -127,7 +127,7 @@ void main(){
   // nitidez adaptativa (tipo CAS): realza el detalle fino que el submuestreo y el MSAA aplanan
   vec3 nb = texture2D(tEsc, uv+vec2(uPx.x,0.)).rgb + texture2D(tEsc, uv-vec2(uPx.x,0.)).rgb + texture2D(tEsc, uv+vec2(0.,uPx.y)).rgb + texture2D(tEsc, uv-vec2(0.,uPx.y)).rgb;
   float lc = dot(c, vec3(.3,.6,.1)), ln = dot(nb, vec3(.3,.6,.1))*.25;
-  c = max(c + (c - nb*.25)*0.45*(1. - uPS2)/(1. + abs(lc - ln)*3.), 0.);
+  c = max(c + (c - nb*.25)*0.45*(1. - max(uPS2, uTexel))/(1. + abs(lc - ln)*3.), 0.);
   c *= mix(1., texture2D(tAO, uv).r, uAO);
   // perspectiva aérea: niebla de altura con dispersión hacia el sol
   vec3 Vw = normalize(uCamRot*vdir(vUv, min(dz, 0.9999)));
@@ -145,6 +145,12 @@ void main(){
     float fs = D < 1e5 ? smoothstep(30., 360., D)*0.88 : pow(1. - clamp(Vw.y, 0., 1.), 4.)*0.8;
     c = mix(c, smog, fs);
   }
+  // estilo texel: bruma de distancia que toma el color del cielo y se enciende hacia el sol (aire denso, rayos)
+  if (uTexel > .5) {
+    vec3 br = mix(uNiebla*vec3(1.08, 1.0, 0.9), vec3(1.35, 1.05, 0.72), pow(mu, 3.)*0.8);
+    float fb = D < 1e5 ? smoothstep(25., 520., D)*0.62 : pow(1. - clamp(Vw.y, 0., 1.), 6.)*0.55;
+    c = mix(c, br, fb);
+  }
   c += texture2D(tBloom, uv).rgb*uBloom;
   c += texture2D(tRayos, vUv).r*vec3(1.0, 0.86, 0.62)*uRayos;
   float Lad = texture2D(tLum, vec2(.5)).r;
@@ -154,7 +160,11 @@ void main(){
   // gradación: sombras frías, altas cálidas (separación de tonos)
   float l = dot(c, vec3(.2126,.7152,.0722));
   c += mix(vec3(-0.012, 0.004, 0.022), vec3(0.022, 0.008, -0.018), smoothstep(0.15, 0.8, l));
-  c = mix(vec3(l), c, 1.06 + 0.3*uPS2 - 0.1*uCalor - 0.35*uEstres);
+  c = mix(vec3(l), c, 1.06 + 0.3*uPS2 + 0.2*uTexel - 0.1*uCalor - 0.35*uEstres);
+  if (uTexel > .5) { // sombras verde azuladas, luces doradas, contraste en S suave
+    c += mix(vec3(-0.035, 0.0, 0.03), vec3(0.03, 0.012, -0.035), smoothstep(0.1, 0.75, l));
+    c = mix(c, c*c*(3. - 2.*c), 0.35);
+  }
   if (uPS2 > .5) { c *= vec3(1.05, 1.0, 0.88); c = (c - .5)*1.08 + .5; c = c*0.96 + vec3(0.02, 0.012, 0.0); }
   c += vec3(0.08, 0.03, 0.)*uCalor*smoothstep(0.08, 0.5, dot(q,q));
   // estrés: túnel de visión que late a ritmo cardiaco (más rápido con más estrés)
@@ -167,7 +177,7 @@ void main(){
   if (uPS2 > .5) {
     c = mix(c, texture2D(tPrev, vUv).rgb, uTrail); // estela: el cuadro anterior se queda un instante
     c = floor(clamp(c, 0., 1.)*31. + bayer4(gl_FragCoord.xy))/31.;
-  } else c += (h21(vUv*1024. + fract(uT)*91.) - .5)*0.018;
+  } else c += (h21(vUv*1024. + fract(uT)*91.) - .5)*0.018*(1. - uTexel);
   gl_FragColor = vec4(c, 1.);
 }`;
 
@@ -176,6 +186,10 @@ const F_COPIA = 'uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragC
 export class Motor {
   constructor(canvas, q) {
     this.q = q;
+    // por omisión: estilo texel (resolución nativa, texturas de texel grande); ?estilo=ps2 = parodia de 2004
+    this.texel = q.estilo === 'ps2' && !/[?&]estilo=ps2(&|$)/.test(location.search);
+    if (this.texel) { q.lineas = 0; q.pr = Math.min(q.pr, 1); }
+    const ps2 = q.estilo === 'ps2' && !this.texel;
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     r.setPixelRatio(Math.min(devicePixelRatio, q.pr));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -200,9 +214,9 @@ export class Motor {
     this.mFin = pase(F_FINAL, {
       tEsc: { value: null }, tDepth: { value: null }, tAO: { value: null }, tBloom: { value: null }, tRayos: { value: null }, tLum: { value: null },
       uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() }, uSol: { value: this.sol }, uPx: { value: new THREE.Vector2() },
-      uCamY: { value: 0 }, uRayos: { value: 0 }, uClave: { value: 0.55 }, uAdapta: { value: q.estilo === 'ps2' ? 0.15 : 0.4 }, uTM: { value: 0 },
-      tPrev: { value: null }, uPS2: { value: q.estilo === 'ps2' ? 1 : 0 }, uTrail: { value: 0.32 },
-      uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: 0.07 }, uDensN: { value: 0.0016 }, uAO: { value: 0.8 },
+      uCamY: { value: 0 }, uRayos: { value: 0 }, uClave: { value: 0.55 }, uAdapta: { value: ps2 ? 0.15 : this.texel ? 0.3 : 0.4 }, uTM: { value: 0 },
+      tPrev: { value: null }, uPS2: { value: ps2 ? 1 : 0 }, uTrail: { value: 0.32 }, uTexel: { value: this.texel ? 1 : 0 },
+      uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: this.texel ? 0.12 : 0.07 }, uDensN: { value: this.texel ? 0.0026 : 0.0016 }, uAO: { value: 0.8 },
       uNiebla: { value: new THREE.Color(0.62, 0.70, 0.80) },
     });
     this.mCopia = pase(F_COPIA, { tSrc: { value: null } });
@@ -271,7 +285,7 @@ export class Motor {
     this.pasa(this.mLum, this.lum[1]); this.lum.reverse();
     // composición
     const f = this.mFin.uniforms;
-    f.tRayos.value = this.rtRayos.texture; f.tLum.value = this.lum[0].texture; f.uRayos.value = rayos * 0.9;
+    f.tRayos.value = this.rtRayos.texture; f.tLum.value = this.lum[0].texture; f.uRayos.value = rayos * (this.texel ? 1.5 : 0.9);
     f.uCamRot.value.setFromMatrix4(cam.matrixWorld); f.uCamY.value = cam.position.y; f.uPx.value.set(1 / this.W, 1 / this.H);
     f.tEsc.value = this.rtE.texture; f.tDepth.value = this.rtE.depthTexture; f.tAO.value = this.rtAO2.texture; f.tBloom.value = this.sube[0].texture;
     f.uProjInv.value.copy(cam.projectionMatrixInverse);

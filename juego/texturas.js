@@ -11,11 +11,21 @@ export function lienzo(n, dibuja, m = n) {
   dibuja(c.getContext('2d'), n, m); return c;
 }
 
+// estilo por omisión (inspirado en mundos abiertos indie con texel grande): texturas a ¼ de resolución
+// y sin filtrar de cerca (el texel se ve cuadrado); de lejos mipmaps lineales para que no titile.
+// ?estilo=ps2 y ?estilo=real conservan las texturas finas.
+export const TEXEL = !/[?&]estilo=(ps2|real)\b/.test(location.search);
+function reduce(c, k) {
+  if (k <= 1) return c;
+  const n = Math.max(32, c.width / k | 0), m = Math.max(32, c.height / k | 0);
+  return lienzo(n, (g) => { g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, n, m); }, m);
+}
 export function tex(c, { srgb = true, rep = 1 } = {}) {
-  const t = new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(TEXEL ? reduce(c, c.width >= 512 ? 4 : 2) : c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.anisotropy = 8; return t;
+  if (TEXEL) { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; } else t.anisotropy = 8;
+  return t;
 }
 
 // normal map desde la luminancia del lienzo
