@@ -403,6 +403,7 @@
     if (si) recorre(listo ? [[1, 1900, 'suave']] : [[0.05, 450, 'lenta'], [1, 1800, 'suave', function () { return listo; }]]);
     else recorre([[0, 1400, 'suave']]);
   }
+  var elevRenderAntes = null;   // (si el render estaba prendido antes de entrar a elevación)
   function ponCapa(nombre, si, suave) {   // (suave: con el clic, la perspectiva se abre sin salto)
     marca(boton(nombre), si);
     if (si && (nombre === 'planta' || nombre === 'nolli' || nombre === 'corte') && prendida('elevacion')) ponCapa('elevacion', false);
@@ -413,6 +414,9 @@
         if (prendida(n)) { marca(boton(n), false); dib.capa(n, false); }
       });
       if (dib.elevacionModo) dib.elevacionModo(si, fachadaAct);
+      // (2026-12-08, Gabriel) la elevación se ve con la textura del render: al entrar se prende y al salir vuelve como estaba
+      if (si && elevRenderAntes === null) { elevRenderAntes = renderAct; if (!renderAct) ponRender(true); }
+      else if (!si && elevRenderAntes !== null) { if (!elevRenderAntes && renderAct) ponRender(false); elevRenderAntes = null; }
       document.body.classList.toggle('en-elevacion', si);
       [].forEach.call(document.querySelectorAll('[data-fachada]'), function (b) {
         b.setAttribute('aria-pressed', String(si && b.getAttribute('data-fachada') === fachadaAct));

@@ -68,3 +68,5 @@ body.modo-historia .ia-barra, body.modo-historia .ia-rotulo{ display:none !impor
 .ia-barra__play:hover, .ia-barra__play:focus-visible{ border-color:rgba(255,255,255,.8); }
 .ia-barra__play::after{ content:""; position:absolute; left:14px; top:11px; border:solid transparent; border-width:8px 0 8px 12px; border-left-color:currentColor; }
 .ia-barra__play[aria-pressed="true"]::after{ left:12px; top:12px; width:4px; height:14px; border:solid currentColor; border-width:0 4px; box-sizing:content-box; }
+/* en elevación (que ahora entra con el render) no se dibujan las camaritas de las vistas FR */
+body.en-elevacion .ia-capa{ display:none !important; }
