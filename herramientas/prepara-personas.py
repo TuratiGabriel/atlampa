@@ -377,6 +377,61 @@ def sube_nucleo(nuc):
     return out
 
 
+CUBOS_R = np.zeros((ny, nx), bool)
+for _c in E.cubos:
+    CUBOS_R |= E.raster(_c["huella"])
+
+
+def hasta_puerta(nuc):
+    """De la celda libre frente al núcleo a 0.3 m de su puerta, sin pisar mobiliario ni el cubo (búsqueda en anchura en la
+    retícula, sin la holgura de 0.5 m: junto a la puerta se puede pasar pegado a una banca). Puntos jalados con cuerda
+    contra el mobiliario. None si la puerta queda encerrada."""
+    from collections import deque
+    cx, cy = nuc["centro"]; cara = nuc["cara"]
+    ini = nuc["celda"]
+    # junto a la puerta (1.2 m) se camina también la holgura del cubo; nunca el mobiliario ni el cubo
+    cerca = (E.X - cara[0]) ** 2 + (E.Y - cara[1]) ** 2 < 1.2 ** 2
+    pasa = E.dentro & ~MUEBLE & ~CUBOS_R & (~E.bloqueado | cerca)
+    pasa[ini] = True
+    # la meta: la celda libre más cercana a la puerta (a ≤ 1.2 m)
+    cand = np.argwhere(pasa & cerca)
+    if not len(cand):
+        return None
+    dd = (E.X[cand[:, 0], cand[:, 1]] - cara[0]) ** 2 + (E.Y[cand[:, 0], cand[:, 1]] - cara[1]) ** 2
+    meta = tuple(cand[int(np.argmin(dd))])
+    if ini == meta:
+        return [pt(ini)]
+    prev = {ini: None}; q = deque([ini])
+    while q:
+        c = q.popleft()
+        if c == meta:
+            break
+        if abs(c[0] - ini[0]) + abs(c[1] - ini[1]) > 60:
+            continue
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                n2 = (c[0] + di, c[1] + dj)
+                if (di or dj) and 0 <= n2[0] < ny and 0 <= n2[1] < nx and pasa[n2] and n2 not in prev                         and (not (di and dj) or (pasa[c[0] + di, c[1]] and pasa[c[0], c[1] + dj])):
+                    prev[n2] = c; q.append(n2)
+    if meta not in prev:
+        return None
+    cs = []; c = meta
+    while c is not None:
+        cs.append(c); c = prev[c]
+    pts = [pt(c) for c in cs[::-1]]
+
+    def ve(a, b):
+        n = int(math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1) + 1
+        return all(not MUEBLE[cel((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n))] for k in range(n + 1))
+    out, a = [pts[0]], 0
+    while a < len(pts) - 1:
+        b = len(pts) - 1
+        while b > a + 1 and not ve(pts[a], pts[b]):
+            b -= 1
+        out.append(pts[b]); a = b
+    return out
+
+
 nucs = [n for n in E.nodos_nucleo if n["celda"]]
 for n in nucs:      # la celda frente a la puerta del núcleo, otra vez sobre lo caminable (el mobiliario pudo taparla)
     n["celda"] = libre(n["nodo"], 4.0)
@@ -391,8 +446,25 @@ for r in range(PERFILES["residente"]):
     if not t:
         continue
     cara = nuc["cara"]
-    # el último punto del tramo, a la puerta; luego entra
-    t = t + [(cara[0], cara[1])]
+    # el último paso, a la puerta, rodeando el mobiliario (antes era una recta desde la celda libre, que podía quedar a
+    # 4 m de la puerta, y cruzaba bancas y mesas: 2026-12-08); luego entra
+    fin = hasta_puerta(nuc)
+    if fin is None:      # puerta encerrada (humedal, arbustivas): el otro núcleo del mismo bloque, si lo hay
+        otros = [o for o in nucs if o["bloque"] == nuc["bloque"] and o is not nuc and hasta_puerta(o) is not None]
+        print("  OJO: la puerta del núcleo", nuc["bloque"], nuc["tipo"], "queda encerrada por mobiliario o paisaje;",
+              ("entra por " + otros[0]["tipo"]) if otros else "su bloque no tiene otra puerta libre: no se dibuja esa ruta")
+        if not otros:
+            continue
+        nuc = otros[0]; cara = nuc["cara"]
+        t = tramo(acc_cel[a["id"]], nuc["celda"])
+        fin = hasta_puerta(nuc)
+        if not t or fin is None:
+            continue
+    t = une(t, fin)
+    # hasta la cara de la puerta sólo si esa recta no pisa mobiliario (si no, entra al núcleo desde la meta)
+    _a = t[-1]; _n = int(math.hypot(cara[0] - _a[0], cara[1] - _a[1]) / 0.1) + 1
+    if all(not MUEBLE[cel((_a[0] + (cara[0] - _a[0]) * k / _n, _a[1] + (cara[1] - _a[1]) * k / _n))] for k in range(_n + 1)):
+        t = t + [(cara[0], cara[1])]
     agrega("residente", lista(t) + sube_nucleo(nuc), nuc["bloque"] + " " + nuc["tipo"])
 
 # ---- compradores: acceso → puerta de la nave → adentro ----
@@ -560,7 +632,7 @@ for r in rutas:
         i, j = cel((u, v))
         if not (0 <= i < ny and 0 <= j < nx) or not (E.dentro[i, j] and (not E.bloqueado[i, j] or abs(u - prev[0] if prev else 9) < 0)):
             # el último punto de un tramo (la cara del núcleo) puede quedar sobre el borde: se tolera a < 0.8 m
-            malos += 0 if any(math.hypot(u - n["cara"][0], v - n["cara"][1]) < 0.3 for n in nucs) else 1
+            malos += 0 if any(math.hypot(u - n["cara"][0], v - n["cara"][1]) < 1.25 for n in nucs) else 1   # (la holgura junto a la puerta se camina)
         prev = (u, v)
 # y nada cruza el mobiliario (muestreo cada 0.1 m; las estancias, desde que salen del asiento o del puesto)
 cruces = 0

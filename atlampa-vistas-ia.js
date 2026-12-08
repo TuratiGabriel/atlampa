@@ -472,12 +472,12 @@
     }
     // el velo: mientras se vuela o se ve un render, el ratón no llega al visor; en el render, moverse lo deshace
     const corta = ev => { ev.preventDefault(); ev.stopPropagation(); };
-    velo.addEventListener('pointerdown', ev => { corta(ev); if (estado === 'render') salir(); });
-    velo.addEventListener('wheel', ev => { corta(ev); if (estado === 'render') salir(); }, { passive: false });
+    velo.addEventListener('pointerdown', ev => { corta(ev); paraRecorrido(); if (estado === 'render') salir(); });
+    velo.addEventListener('wheel', ev => { corta(ev); paraRecorrido(); if (estado === 'render') salir(); }, { passive: false });
     ['dblclick', 'click', 'contextmenu', 'pointermove', 'pointerup'].forEach(t => velo.addEventListener(t, corta));
     window.addEventListener('keydown', ev => {
       if (estado === 'libre' || !activo) return;
-      if (ev.key === 'Escape') { corta(ev); if (estado === 'render') salir(); else suelta(); }
+      if (ev.key === 'Escape') { corta(ev); paraRecorrido(); if (estado === 'render') salir(); else suelta(); }
       else if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
         corta(ev);
         const v = pendiente || actual, k = v ? (v.i + (ev.key === 'ArrowRight' ? 1 : -1) + VISTAS.length) % VISTAS.length : 0;
@@ -751,9 +751,30 @@
       renderer.setRenderTarget(rt); quad.material = matQ;
       haceVis(op.camara());   // (matZ y matVis)
     }
+    /* ---------- recorrido (2026-12-08, Gabriel): play / pausa; entra a una vista, la renderiza, la deja RECORRIDO_S
+       segundos, la apaga y pasa a la siguiente, sin fin hasta que se pausa (o se mueve el ratón sobre el render, Esc
+       o se apaga el render). F8 oculta el botón con todo el HUD; el recorrido sigue. ---------- */
+    const RECORRIDO_S = 5;
+    let enRecorrido = false, recTok = 0;
+    // (el botón es uno solo, en la barra principal de la página: [data-recorrido]; aquí sólo se avisa el estado)
+    function marcaRec() { window.dispatchEvent(new CustomEvent('atlampa-recorrido', { detail: { activo: enRecorrido } })); }
+    function paraRecorrido() { if (!enRecorrido) return; enRecorrido = false; recTok++; marcaRec(); }
+    async function recorrido() {
+      const t = ++recTok; enRecorrido = true; marcaRec();
+      let k = actual ? (actual.i + 1) % VISTAS.length : 0;
+      while (enRecorrido && t === recTok && activo) {
+        await ir(VISTAS[k]);
+        if (!enRecorrido || t !== recTok) break;
+        if (estado !== 'render') { await espera(400); if (estado !== 'render') continue; }
+        await espera(RECORRIDO_S * 1000);
+        if (!enRecorrido || t !== recTok) break;
+        await salir();
+        k = (k + 1) % VISTAS.length;
+      }
+    }
     function conRender(si) {
       activo = !!si;
-      if (!activo) suelta();
+      if (!activo) { paraRecorrido(); suelta(); }
       else if (!calentado) { clearTimeout(tCal); tCal = setTimeout(() => (window.requestIdleCallback || setTimeout)(calienta), 2500); }
       marcaUI();
       op.pide();
@@ -772,7 +793,7 @@
     }
     conRender(R.activo());
     return {
-      tapa, pinta, suelta, conRender, destruye, alAlejar, ir: n => ir(VISTAS.find(v => v.n === String(n).padStart(2, '0'))), salir,
+      tapa, pinta, suelta, conRender, destruye, alAlejar, recorrido, paraRecorrido, enRecorrido: () => enRecorrido, ir: n => ir(VISTAS.find(v => v.n === String(n).padStart(2, '0'))), salir,
       estado: () => ({ estado, vista: actual ? actual.n : null, uT: U.uT.value }), VISTAS, AJUSTE, U, profundidad, vis: () => haceVis(op.camara()),
       marcas: () => MARCAS.filter(m => m.ver).map(m => ({ n: m.v.n, x: Math.round(m.x), y: Math.round(m.y), k: +m.k.toFixed(2), hv: +m.hv.toFixed(2), tapada: m.tapada })),
       // (para revisar: deja la vista actual a la mitad de la transición, k de 0 a 1, con el modelo en vivo debajo)

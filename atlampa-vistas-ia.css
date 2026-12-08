@@ -61,3 +61,6 @@ body.modo-historia .ia-barra, body.modo-historia .ia-rotulo{ display:none !impor
   .ia-rotulo{ top:122px; bottom:auto; left:12px; right:12px; flex-wrap:wrap; }
   .ia-rotulo__texto{ font-size:13.5px; }
 }
+
+/* en elevación (que ahora entra con el render) no se dibujan las camaritas de las vistas FR */
+body.en-elevacion .ia-capa{ display:none !important; }

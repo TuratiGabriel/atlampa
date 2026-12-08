@@ -684,3 +684,20 @@ body.con-datos .hud-camara{ opacity:0; pointer-events:none; }
   .hist-rotulo{ transition:none; }
   .hist-tiro *{ animation:none !important; }
 }
+
+/* 2026-12-08 (Gabriel): lo que se quita sólo se oculta (Diagramas, Leyenda, Estilo, Resaltar); los menús y los botones
+   de modo, sólo con ícono (el nombre queda para lectores de pantalla y en el title) */
+.hud-oculto{ display:none !important; }
+.hud-barra .hud-menu__t > span, .hud-icono > .hud-txt{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+.hud-barra .hud-menu__t{ gap:6px; }
+.hud-icono{ display:inline-flex; align-items:center; justify-content:center; min-width:38px; padding:7px 9px; }
+.hud-icono[aria-pressed="true"]{ border-color:var(--fg); background:rgba(255,255,255,.14); }
+/* F8 (modo presentación) oculta TODO el HUD, también el del render y la circulación (2026-12-08) */
+body.modo-presentacion .ia-barra, body.modo-presentacion .ia-rotulo, body.modo-presentacion .ia-capa,
+body.modo-presentacion .circ-hud, body.modo-presentacion .ad-cambios, body.modo-presentacion .hud-v4-capas{ display:none !important; }
+/* el recorrido de vistas: un solo botón, play o pausa según su estado */
+.hud-recorrido .ic-pausa{ display:none; }
+.hud-recorrido[aria-pressed="true"] .ic-play{ display:none; }
+.hud-recorrido[aria-pressed="true"] .ic-pausa{ display:inline; }
+.hud-recorrido .ic-play{ fill:currentColor; stroke:none; }
+.hud-recorrido .ic-pausa{ stroke-width:3; }

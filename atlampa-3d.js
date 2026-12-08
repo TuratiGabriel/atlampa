@@ -2506,7 +2506,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     comercio: [['Completo'], ['Sin cubierta', 1], ['Planta baja', 1, 3.5]],
     cultura: [['Completo'], ['Sin cubierta', 1], ['Nivel 2', 1, 9.4], ['Nivel 1', 1, 5.9], ['Planta baja', 1, 2.9]],
     industria: [['Completo'], ['Sin cubierta', 1, 5.7], ['Planta baja', 1, 2.7]],
-    vivienda: [['Completo']].concat(Array.from({ length: 11 }, (_, i) => ['Nivel ' + (11 - i), 0, 10.64 + 3.3 * (11 - i) - 0.25]))
+    // (2026-12-08, Gabriel: sólo la planta 4, la única amueblada: lámina 20, S04; las demás no se ofrecen)
+    vivienda: [['Completo'], ['Planta 4', 0, 10.64 + 3.3 * 4 - 0.25]]
   };
   const ES_TECHO = /^revit-[a-z]+-(roofs|chacuacos|chimeneas)-/;
   function pisosVer(ap) { return (VER_PISOS[ap] || []).map((p, i) => ({ id: i, nombre: p[0], activo: !resaltado && (verPiso ? verPiso.i : 0) === i })); }
@@ -2565,6 +2566,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const lista = VER_PISOS[ap], paso = lista && lista[i];
     if (!paso) return { ok: false, reason: 'sin_pisos' };
     verPiso = i > 0 ? { ap, i } : null;
+    if (ap === 'vivienda') visibles();   // (las ventanas se van desde que empieza el corte)
     if (resaltado) { resaltado = null; aplicaEstilo(); }
     transitaPisos(ap, i > 0 && !!paso[1], i > 0 && paso[2] !== undefined ? paso[2] : null);
     return { ok: true, use: ap, step: i, name: paso[0] };
@@ -3484,10 +3486,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       g.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda');
     });
     gColViv.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda') && !gColViv.userData.oculto;
-    if (VENT) { VENT.ventanas.visible = capas.ventanas !== false; VENT.controlSolar.visible = capas['control-solar'] !== false; }
+    // en un corte de la vivienda (Ver por pisos) no se ven las ventanas: flotarían sobre lo cortado (Gabriel, 2026-12-08)
+    if (VENT) { const corte = !!(verPiso && verPiso.ap === 'vivienda'); VENT.ventanas.visible = capas.ventanas !== false && !corte; VENT.controlSolar.visible = capas['control-solar'] !== false && !corte; }
     gPai.visible = gPlantas.visible = !n && capas.paisaje && !gPai.userData.oculto;
     gCol.visible = gEstr.visible = !n && capas.estructura;
-    gEst.visible = !n && (ESC === 'estacionamiento' || elevacionAct) && !ocultos.has('estacionamiento');
+    // (en elevación con la textura del render no va el estacionamiento en rayos X: se veía la helicoidal bajo el suelo)
+    const renderOn = !!(window.AtlampaVista && window.AtlampaVista.renderActivo && window.AtlampaVista.renderActivo());
+    gEst.visible = !n && (ESC === 'estacionamiento' || (elevacionAct && !renderOn)) && !ocultos.has('estacionamiento');
     gEstEntradas.visible = !n && GENERAL && !ocultos.has('estacionamiento');
     gSol.visible = !n && capas.sol;
     gPers.visible = capas.personas;
@@ -3516,6 +3521,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const apagados = new Set();
     aisl.partes.forEach(pt => { if (pt.oculto) pt.objs.forEach(o => apagados.add(o)); });
     aisl.partes.forEach(pt => pt.objs.forEach(o => { o.visible = !apagados.has(o); }));
+    if (VENT && verPiso && verPiso.ap === 'vivienda') { VENT.ventanas.visible = false; VENT.controlSolar.visible = false; }   // (sin ventanas en el corte)
     [gSol, gPers, gAcc, gEstAcc, gInfraElec, gInfraHidro, gNolli, gCorte].forEach(g => { g.visible = false; });
     capaRot.classList.remove('con-sol');
   }
@@ -3785,13 +3791,21 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     ponCamara();
   }
   // el punto del modelo bajo el cursor (o del piso; o el que se mira)
+  /* Fluidez (2026-12-08): un rayo contra el modelo cuesta ~35–40 ms (≈630 mil triángulos sin índice). En un gesto de
+     rueda el punto bajo el cursor no cambia (el zoom lo deja quieto en pantalla), así que se calcula una vez y se reusa
+     mientras siguen llegando golpes (< 300 ms entre uno y otro) con el cursor en el mismo lugar. */
+  let puntoCache = null;
   function puntoEn(fx, fy) {
+    const ahora = performance.now(), pc = puntoCache;
+    if (pc && ahora - pc.t < 300 && Math.abs(pc.fx - fx) < 0.003 && Math.abs(pc.fy - fy) < 0.003) { pc.t = ahora; return pc.p.clone(); }
     ndc.set(fx * 2 - 1, -(fy * 2 - 1));
     ray.setFromCamera(ndc, cam);
     const hit = ray.intersectObjects(visiblesPicables().concat(suelos), false)[0];
-    if (hit) return hit.point;
-    const p = new THREE.Vector3();
-    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : base.c.clone();
+    let p;
+    if (hit) p = hit.point;
+    else { p = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) p = base.c.clone(); }
+    puntoCache = { t: ahora, fx, fy, p: p.clone() };
+    return p;
   }
   // Eje del giro. Con el zoom hacia el cursor y el paneo, base.c (lo que se
   // mira) se queda flotando, lejos del modelo o junto a la cámara, y girar
@@ -4437,7 +4451,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     aumento: () => 1, azimut: () => AZ, elevacion: () => EL, estilo: cambiaEstilo, perspectiva, estilos: Object.keys(ESTILOS), motor: '3d',
     // (2026-12-02: el render se prende con el fondo ya terminado —el reparto por subuso cambia las mallas del Revit; si el
     // render las tomaba antes, el aro del Revit de cultura se quedaba blanco encima del aro—)
-    render: si => { if (si && RENDER && FONDO.length) { while (FONDO.length) FONDO.shift()(); aplicaEstilo(); } if (!si && IA) IA.suelta(); const r = RENDER ? RENDER.activa(si) : false; if (IA) IA.conRender(r); return r; },
+    render: si => { if (si && RENDER && FONDO.length) { while (FONDO.length) FONDO.shift()(); aplicaEstilo(); } if (!si && IA) IA.suelta(); const r = RENDER ? RENDER.activa(si) : false; if (IA) IA.conRender(r); visibles(); pide(); return r; },
     renderActivo: () => !!(RENDER && RENDER.activo()), renderAjuste: () => RENDER, vistasIA: () => IA
   };
 }
