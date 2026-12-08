@@ -316,16 +316,21 @@ export async function crearProyecto(U, raiz = '..') {
   // --- BIM
   const buf = await (await fetch(raiz + '/' + R.archivo)).arrayBuffer();
   const porMat = {}, o = R.origen;
-  // vanos de puerta: celdas de 0.5 m (u,v) con hoja de puerta bajo 2.4 m; ahí muros y paneles no estorban (se pasa)
-  const vanos = new Set(), kV = (u, v) => Math.floor(u * 2) * 8192 + Math.floor(v * 2);
+  // vanos de puerta (en cualquier piso): por celda de 0.5 m (u,v), los rangos de altura [z0, z1] de las hojas de puerta;
+  // un muro o panel cuyo centro cae en ese rango no estorba (se pasa). Así se entra a cada depa por su puerta.
+  const vanos = new Map(), kV = (u, v) => Math.floor(u * 2) * 8192 + Math.floor(v * 2);
   for (const r of R.grupos) {
     if (r.categoria !== 'doors' || r.programa === 'sitio' || r.programa === 'estacionamiento') continue;
     const d = new Float32Array(buf, r.offset, r.floats);
     for (let i = 0; i + 8 < d.length; i += 9) {
-      const z = (d[i + 2] + d[i + 5] + d[i + 8]) / 3 + o[2]; if (z > 2.4) continue;
-      for (let k = 0; k < 9; k += 3) for (const [a2, b2] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) vanos.add(kV(d[i + k] + o[0] + a2, d[i + k + 1] + o[1] + b2));
+      const z0 = Math.min(d[i + 2], d[i + 5], d[i + 8]) + o[2], z1 = Math.max(d[i + 2], d[i + 5], d[i + 8]) + o[2];
+      for (let k = 0; k < 9; k += 3) for (const [a2, b2] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) {
+        const key = kV(d[i + k] + o[0] + a2, d[i + k + 1] + o[1] + b2), l = vanos.get(key);
+        if (!l) vanos.set(key, [z0, z1]); else { l[0] = Math.min(l[0], z0); l[1] = Math.max(l[1], z1); }
+      }
     }
   }
+  const enVano = (u, v, z) => { const l = vanos.get(kV(u, v)); return !!l && z > l[0] - 0.3 && z < l[1] - 0.15; };
   for (const r of R.grupos) {
     if (r.programa === 'sitio' || r.programa === 'estacionamiento') continue;
     let src = new Float32Array(buf, r.offset, r.floats);
@@ -352,7 +357,7 @@ export async function crearProyecto(U, raiz = '..') {
       for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
         const s = a / n, q = b / n, u = A[0] + (B[0] - A[0]) * s + (C[0] - A[0]) * q, v = A[1] + (B[1] - A[1]) * s + (C[1] - A[1]) * q;
         sombraEn(u, v, z0, z1);
-        if (muro && z0 < 1.9 && z1 > 0.3 && !vanos.has(kV(u, v))) { const k = bloq.i(u, v); if (k >= 0) bloq.a[k] = 1; }
+        if (muro && z0 < 1.9 && z1 > 0.3 && !enVano(u, v, 1)) { const k = bloq.i(u, v); if (k >= 0) bloq.a[k] = 1; }
       }
     }
     if (r.categoria !== 'doors') {
@@ -362,7 +367,7 @@ export async function crearProyecto(U, raiz = '..') {
         const keep = [];
         for (let i = 0; i + 8 < src.length; i += 9) {
           const u = (src[i] + src[i + 3] + src[i + 6]) / 3 + o[0], v = (src[i + 1] + src[i + 4] + src[i + 7]) / 3 + o[1], zc = (src[i + 2] + src[i + 5] + src[i + 8]) / 3 + o[2];
-          if (zc < 2.3 && vanos.has(kV(u, v))) continue;
+          if (enVano(u, v, zc)) continue;
           for (let k = 0; k < 9; k++) keep.push(pos[i + k]);
         }
         col.agrega(keep, 'muro');

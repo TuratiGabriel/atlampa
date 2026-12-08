@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { cargaZonaBIM, mascaraBIM, aX, aZ, aU, aV } from './proyecto.js';
 import { glifo } from './hud.js';
+import { crearDepa } from './depa.js';
 
 const MIN_CARGA = 1.1; // s: que la pantalla de carga se alcance a leer
 
@@ -58,6 +59,7 @@ export function crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar }) {
       luz: [0xfff1dc, 0x8a7f72, 2.0],
     },
   ];
+  NIVELES.push(crearDepa({ col: mundo.col })); // vivienda tipo (depa.js)
   let PB = null; mascaraBIM('cultura', 'floors', 0.6).then((k) => { PB = k; });
   function enCulturaUV(u, v, m) {
     const C = G.CULTURA, r = Math.hypot(u - A0.u, v - A0.v); if (r < C.r0 - m || r > C.r1 + m) return false;
@@ -88,11 +90,13 @@ export function crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar }) {
     await new Promise((r) => setTimeout(r, 380)); // que la pantalla tape antes de trabajar
     // fondo: el exterior visto desde el umbral, en HDR para que el posproceso lo trate igual
     const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
-    const cc = new THREE.CubeCamera(0.5, 2500, rt); cc.position.copy(cam.position); esc.add(cc); cc.update(motor.r, esc); esc.remove(cc);
+    if (N.prepara) await N.prepara();
+    const cc = new THREE.CubeCamera(0.5, 2500, rt); cc.position.copy(N.vista || cam.position); esc.add(cc); cc.update(motor.r, esc); esc.remove(cc);
     fondo = rt;
     // el nivel: BIM de la zona + piso + columnas + luz interior
     grupo = new THREE.Group(); grupo.name = 'interior:' + N.id;
-    grupo.add(await cargaZonaBIM(M, N.bim));
+    const bim = await cargaZonaBIM(M, N.bim); grupo.add(bim);
+    if (N.extra) N.extra(grupo, rt.texture, bim);
     if (!N.sinPiso) { grupo.add(piso(N.rect)); const cs = columnas(N.rect); cs && grupo.add(cs); }
     grupo.add(new THREE.HemisphereLight(N.luz[0], N.luz[1], N.luz[2]));
     // fuera: todo lo del exterior salvo luces del sol y lo que vive dentro de este interior
