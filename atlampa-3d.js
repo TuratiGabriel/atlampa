@@ -2506,7 +2506,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     comercio: [['Completo'], ['Sin cubierta', 1], ['Planta baja', 1, 3.5]],
     cultura: [['Completo'], ['Sin cubierta', 1], ['Nivel 2', 1, 9.4], ['Nivel 1', 1, 5.9], ['Planta baja', 1, 2.9]],
     industria: [['Completo'], ['Sin cubierta', 1, 5.7], ['Planta baja', 1, 2.7]],
-    vivienda: [['Completo']].concat(Array.from({ length: 11 }, (_, i) => ['Nivel ' + (11 - i), 0, 10.64 + 3.3 * (11 - i) - 0.25]))
+    // (2026-12-08, Gabriel: sólo la planta 4, la única amueblada: lámina 20, S04; las demás no se ofrecen)
+    vivienda: [['Completo'], ['Planta 4', 0, 10.64 + 3.3 * 4 - 0.25]]
   };
   const ES_TECHO = /^revit-[a-z]+-(roofs|chacuacos|chimeneas)-/;
   function pisosVer(ap) { return (VER_PISOS[ap] || []).map((p, i) => ({ id: i, nombre: p[0], activo: !resaltado && (verPiso ? verPiso.i : 0) === i })); }
@@ -2565,6 +2566,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const lista = VER_PISOS[ap], paso = lista && lista[i];
     if (!paso) return { ok: false, reason: 'sin_pisos' };
     verPiso = i > 0 ? { ap, i } : null;
+    if (ap === 'vivienda') visibles();   // (las ventanas se van desde que empieza el corte)
     if (resaltado) { resaltado = null; aplicaEstilo(); }
     transitaPisos(ap, i > 0 && !!paso[1], i > 0 && paso[2] !== undefined ? paso[2] : null);
     return { ok: true, use: ap, step: i, name: paso[0] };
@@ -3484,7 +3486,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       g.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda');
     });
     gColViv.visible = !n && GENERAL && capas.modulos && !ocultos.has('vivienda') && !gColViv.userData.oculto;
-    if (VENT) { VENT.ventanas.visible = capas.ventanas !== false; VENT.controlSolar.visible = capas['control-solar'] !== false; }
+    // en un corte de la vivienda (Ver por pisos) no se ven las ventanas: flotarían sobre lo cortado (Gabriel, 2026-12-08)
+    if (VENT) { const corte = !!(verPiso && verPiso.ap === 'vivienda'); VENT.ventanas.visible = capas.ventanas !== false && !corte; VENT.controlSolar.visible = capas['control-solar'] !== false && !corte; }
     gPai.visible = gPlantas.visible = !n && capas.paisaje && !gPai.userData.oculto;
     gCol.visible = gEstr.visible = !n && capas.estructura;
     gEst.visible = !n && (ESC === 'estacionamiento' || elevacionAct) && !ocultos.has('estacionamiento');
@@ -3516,6 +3519,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const apagados = new Set();
     aisl.partes.forEach(pt => { if (pt.oculto) pt.objs.forEach(o => apagados.add(o)); });
     aisl.partes.forEach(pt => pt.objs.forEach(o => { o.visible = !apagados.has(o); }));
+    if (VENT && verPiso && verPiso.ap === 'vivienda') { VENT.ventanas.visible = false; VENT.controlSolar.visible = false; }   // (sin ventanas en el corte)
     [gSol, gPers, gAcc, gEstAcc, gInfraElec, gInfraHidro, gNolli, gCorte].forEach(g => { g.visible = false; });
     capaRot.classList.remove('con-sol');
   }
