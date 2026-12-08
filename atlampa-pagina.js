@@ -226,6 +226,24 @@
   }
   // (el botón fijo de la barra, al día con lo guardado: el render sigue prendido al recargar)
   [].forEach.call(document.querySelectorAll('[data-modo-render]'), function (b) { b.setAttribute('aria-pressed', String(renderAct)); });
+  /* Recorrido de vistas (2026-12-08, Gabriel: «sólo un play y pausa»): play prende el render si hace falta y recorre
+     las vistas FR sin fin (5 s cada render); pausa lo detiene y deja el render como está. */
+  var recorridoAct = false;
+  function alternaRecorrido() {
+    var ia = dib && dib.vistasIA && dib.vistasIA();
+    if (!ia) return;
+    if (ia.enRecorrido()) { ia.paraRecorrido(); return; }
+    if (historiaActiva) return;
+    if (!renderAct) ponRender(true);
+    ia.recorrido();
+  }
+  window.addEventListener('atlampa-recorrido', function (ev) {
+    recorridoAct = !!(ev.detail && ev.detail.activo);
+    [].forEach.call(document.querySelectorAll('[data-recorrido]'), function (b) {
+      b.setAttribute('aria-pressed', String(recorridoAct));
+      b.title = recorridoAct ? 'Pausar el recorrido de vistas' : 'Recorrido de vistas: play / pausa (renderiza cada vista 5 s, sin fin)';
+    });
+  });
   function ponModoPresentacion(si) {
     if (urbanRotationActive) stopUrbanRotation();
     if (!si && historiaActiva) salirHistoria();
@@ -1013,7 +1031,8 @@
     var p = {
       render: '<path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
       historia: '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="m10 8 5 2.5-5 2.5V8ZM8 21h8M12 17v4"/>',
-      presentacion: '<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="m4 4 16 16"/>'
+      presentacion: '<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="m4 4 16 16"/>',
+      recorrido: '<path class="ic-play" d="M8 5v14l11-7L8 5Z"/><path class="ic-pausa" d="M8 5v14M16 5v14"/>'
     }[nombre];
     return '<svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>';
   }
@@ -1042,6 +1061,7 @@
       (['comercio', 'cultura', 'industria'].includes(ap) ? '<details class="hud-menu" name="hud" data-uso-menu><summary class="hud-menu__t" title="Detalle">' + iconoMenu('partes') + '<span>Detalle</span></summary><div class="hud-panel hud-panel--v4" data-uso-opciones></div></details>' : '') +
       '<details class="hud-menu" name="hud"><summary class="hud-menu__t" title="Vista">' + iconoMenu('vista') + '<span>Vista</span></summary><div class="hud-panel">' + vista + '</div></details>' +
       '<button class="hud-presentacion hud-render hud-icono" type="button" data-modo-render aria-pressed="' + renderAct + '" title="Renderizar: vista realista con materiales, sol y sombras">' + iconoModo('render') + '<span class="hud-txt">Renderizar</span></button>' +
+      '<button class="hud-presentacion hud-icono hud-recorrido" type="button" data-recorrido aria-pressed="' + recorridoAct + '" title="Recorrido de vistas: play / pausa (renderiza cada vista 5 s, sin fin)">' + iconoModo('recorrido') + '<span class="hud-txt">Recorrido de vistas</span></button>' +
       '<button class="hud-presentacion hud-historia hud-icono" type="button" data-modo-historia aria-pressed="' + historiaActiva + '" aria-keyshortcuts="F9" title="Modo historia (F9)">' + iconoModo('historia') + '<span class="hud-txt">Modo historia (F9)</span></button>' +
       '<button class="hud-presentacion hud-icono" type="button" data-modo-presentacion aria-pressed="' + modoPresentacion + '" aria-keyshortcuts="F8" title="Modo presentación: ocultar todo el HUD (F8)">' + iconoModo('presentacion') + '<span class="hud-txt">Modo presentación (F8)</span></button>' +
       '<button class="hud-salir" type="button" data-aisla-sale>Salir <span aria-hidden="true">✕</span></button>';
@@ -1154,9 +1174,10 @@
     else if (aislado && !yendo) saleAislado();
   });
   document.addEventListener('click', function (ev) {
-    var b = ev.target.closest('[data-modo-render], [data-modo-historia], [data-modo-presentacion], [data-capa], [data-fachada], [data-resalta], [data-sotano], [data-zoom], [data-ir], [data-estilo], [data-oculta], [data-inspecciona], [data-aisla], [data-aisla-sale], [data-parte-oculta], [data-parte-mueve], [data-despiece], [data-corte-reset], [data-corte-invierte], [data-v4-separa], [data-v4-piso], [data-v4-depto], [data-v4-muro], [data-v4-explota], [data-v4-reinicia], [data-uso-separa], [data-uso-piso], [data-uso-zona], [data-ver-piso], [data-subuso]');
+    var b = ev.target.closest('[data-recorrido], [data-modo-render], [data-modo-historia], [data-modo-presentacion], [data-capa], [data-fachada], [data-resalta], [data-sotano], [data-zoom], [data-ir], [data-estilo], [data-oculta], [data-inspecciona], [data-aisla], [data-aisla-sale], [data-parte-oculta], [data-parte-mueve], [data-despiece], [data-corte-reset], [data-corte-invierte], [data-v4-separa], [data-v4-piso], [data-v4-depto], [data-v4-muro], [data-v4-explota], [data-v4-reinicia], [data-uso-separa], [data-uso-piso], [data-uso-zona], [data-ver-piso], [data-subuso]');
     if (!b) return;
     if (urbanRotationActive) stopUrbanRotation();
+    if (b.hasAttribute('data-recorrido')) { alternaRecorrido(); return; }
     if (b.hasAttribute('data-modo-render')) { ponRender(!renderAct); return; }
     if (b.hasAttribute('data-modo-historia')) { previsualizaHistoria(); return; }
     if (b.hasAttribute('data-modo-presentacion')) { ponModoPresentacion(!modoPresentacion); return; }

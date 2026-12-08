@@ -695,3 +695,9 @@ body.con-datos .hud-camara{ opacity:0; pointer-events:none; }
 /* F8 (modo presentación) oculta TODO el HUD, también el del render y la circulación (2026-12-08) */
 body.modo-presentacion .ia-barra, body.modo-presentacion .ia-rotulo, body.modo-presentacion .ia-capa,
 body.modo-presentacion .circ-hud, body.modo-presentacion .ad-cambios, body.modo-presentacion .hud-v4-capas{ display:none !important; }
+/* el recorrido de vistas: un solo botón, play o pausa según su estado */
+.hud-recorrido .ic-pausa{ display:none; }
+.hud-recorrido[aria-pressed="true"] .ic-play{ display:none; }
+.hud-recorrido[aria-pressed="true"] .ic-pausa{ display:inline; }
+.hud-recorrido .ic-play{ fill:currentColor; stroke:none; }
+.hud-recorrido .ic-pausa{ stroke-width:3; }

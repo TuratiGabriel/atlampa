@@ -21,7 +21,7 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261208-circulacion-2'
+V = '20261208-circulacion-3'
 
 ICONOS = {
     'propuesto': '<path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/>',
@@ -65,7 +65,9 @@ ICONOS = {
     # botones de modo (2026-12-08: sólo ícono; el nombre va en el title)
     'render': '<path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
     'historia': '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="m10 8 5 2.5-5 2.5V8ZM8 21h8M12 17v4"/>',
-    'presentacion': '<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="m4 4 16 16"/>'
+    'presentacion': '<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="m4 4 16 16"/>',
+    # recorrido de vistas: el mismo botón es play y pausa (atlampa.css muestra uno u otro)
+    'recorrido': '<path class="ic-play" d="M8 5v14l11-7L8 5Z"/><path class="ic-pausa" d="M8 5v14M16 5v14"/>'
 }
 
 
@@ -301,6 +303,7 @@ PLANTILLA = '''<!doctype html>
       </div>
     </details>
     <button class="hud-presentacion hud-render hud-icono" type="button" data-modo-render aria-pressed="false" title="Renderizar: vista realista con materiales, sol y sombras">{icon_render}<span class="hud-txt">Renderizar</span></button>
+    <button class="hud-presentacion hud-icono hud-recorrido" type="button" data-recorrido aria-pressed="false" title="Recorrido de vistas: play / pausa (renderiza cada vista 5 s, sin fin)">{icon_recorrido}<span class="hud-txt">Recorrido de vistas</span></button>
     <button class="hud-presentacion hud-historia hud-icono" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Modo historia (F9)">{icon_historia}<span class="hud-txt">Modo historia (F9)</span></button>
     <button class="hud-presentacion hud-icono" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Modo presentación: ocultar todo el HUD (F8)">{icon_presentacion}<span class="hud-txt">Modo presentación (F8)</span></button>
   </nav>
@@ -397,6 +400,7 @@ def main():
             icon_instalacion_electrica=opcion_icono('instalacion-electrica'),
             icon_instalacion_hidraulica=opcion_icono('instalacion-hidraulica'),
             icon_render=icono('render'), icon_historia=icono('historia'), icon_presentacion=icono('presentacion'),
+            icon_recorrido=icono('recorrido'),
             icon_rayado=opcion_icono('rayado'), icon_plano=opcion_icono('plano'))
         ruta = os.path.join(RAIZ, pagina(clave))
         with open(ruta, 'w', encoding='utf-8', newline='\n') as f:

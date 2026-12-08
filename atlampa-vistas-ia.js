@@ -405,8 +405,7 @@
     const barra = document.createElement('nav');
     barra.className = 'ia-barra'; barra.setAttribute('aria-label', 'Vistas FR');
     let plegada = false; try { plegada = sessionStorage.getItem('atlampa-vistas-ia-barra') === 'plegada'; } catch (e) { /* sin almacenamiento */ }
-    barra.innerHTML = '<button class="ia-barra__play" type="button" aria-pressed="false" aria-label="Recorrer las vistas" title="Recorrer las vistas: entra, renderiza 5 s, sale y pasa a la siguiente, sin fin"></button>' +
-      '<button class="ia-barra__tirador" type="button" aria-expanded="true">Vistas FR</button><div class="ia-barra__carril">' +
+    barra.innerHTML = '<button class="ia-barra__tirador" type="button" aria-expanded="true">Vistas FR</button><div class="ia-barra__carril">' +
       '<button class="ia-barra__flecha ia-barra__flecha--izq" type="button" aria-label="Vistas anteriores"></button><div class="ia-barra__lista"></div>' +
       '<button class="ia-barra__flecha ia-barra__flecha--der" type="button" aria-label="Vistas siguientes"></button></div>';
     const lista = barra.querySelector('.ia-barra__lista'), tirador = barra.querySelector('.ia-barra__tirador');
@@ -757,8 +756,8 @@
        o se apaga el render). F8 oculta el botón con todo el HUD; el recorrido sigue. ---------- */
     const RECORRIDO_S = 5;
     let enRecorrido = false, recTok = 0;
-    const play = barra.querySelector('.ia-barra__play');
-    function marcaRec() { play.setAttribute('aria-pressed', String(enRecorrido)); play.setAttribute('aria-label', enRecorrido ? 'Pausar el recorrido' : 'Recorrer las vistas'); }
+    // (el botón es uno solo, en la barra principal de la página: [data-recorrido]; aquí sólo se avisa el estado)
+    function marcaRec() { window.dispatchEvent(new CustomEvent('atlampa-recorrido', { detail: { activo: enRecorrido } })); }
     function paraRecorrido() { if (!enRecorrido) return; enRecorrido = false; recTok++; marcaRec(); }
     async function recorrido() {
       const t = ++recTok; enRecorrido = true; marcaRec();
@@ -773,7 +772,6 @@
         k = (k + 1) % VISTAS.length;
       }
     }
-    play.addEventListener('click', () => { if (enRecorrido) paraRecorrido(); else recorrido(); });
     function conRender(si) {
       activo = !!si;
       if (!activo) { paraRecorrido(); suelta(); }
@@ -795,7 +793,7 @@
     }
     conRender(R.activo());
     return {
-      tapa, pinta, suelta, conRender, destruye, alAlejar, ir: n => ir(VISTAS.find(v => v.n === String(n).padStart(2, '0'))), salir,
+      tapa, pinta, suelta, conRender, destruye, alAlejar, recorrido, paraRecorrido, enRecorrido: () => enRecorrido, ir: n => ir(VISTAS.find(v => v.n === String(n).padStart(2, '0'))), salir,
       estado: () => ({ estado, vista: actual ? actual.n : null, uT: U.uT.value }), VISTAS, AJUSTE, U, profundidad, vis: () => haceVis(op.camara()),
       marcas: () => MARCAS.filter(m => m.ver).map(m => ({ n: m.v.n, x: Math.round(m.x), y: Math.round(m.y), k: +m.k.toFixed(2), hv: +m.hv.toFixed(2), tapada: m.tapada })),
       // (para revisar: deja la vista actual a la mitad de la transición, k de 0 a 1, con el modelo en vivo debajo)
