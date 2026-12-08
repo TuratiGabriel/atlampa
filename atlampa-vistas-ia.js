@@ -533,32 +533,109 @@
     function camaraAhora() {
       const cam = op.camP, e = op.estadoIA(), D = new THREE.Vector3();
       cam.updateMatrixWorld(); cam.getWorldDirection(D);
-      if (e.toma) return { E: cam.position.clone(), D, fov: e.toma.fov, s: e.toma.s || 0, r: e.toma.recorte === undefined ? 1 : e.toma.recorte, R: e.toma.lod || 100 };
+      if (e.toma) return { E: cam.position.clone(), D, fov: e.toma.fov, s: e.toma.s || 0, r: e.toma.recorte === undefined ? 1 : e.toma.recorte, R: e.toma.lod || 100,
+        clave: actual && cam.position.distanceTo(actual.P) < 0.5 ? actual.n : null };
       return { E: cam.position.clone(), D, fov: e.fov, s: 0, r: 0, R: e.h / Math.tan(e.fov / 2 * RAD) };
     }
-    // vuela por el modelo de la cámara de ahora a otra { E, D, fov, s, r, R }: el punto que se mira, la distancia
-    // (con el salto de los vuelos del visor), el giro, el fov, la lente y el recorte de la imagen llegan juntos
+    /* El vuelo entre tomas (2026-12-08, Gabriel: «que la cámara no pase por objetos sólidos, ni el piso ni otros
+       edificios; que orbite alrededor de lo construido»). Antes se interpolaba en recta el punto que se mira y la
+       distancia: entre dos tomas a 1.6 m la recta cruzaba edificios, el aro y el suelo. Ahora:
+         1. sube en vertical desde su toma (si arriba hay algo, como el aro, primero se aparta de lado a donde el cielo
+            esté libre; se comprueba con rayos contra el modelo: op.rayo);
+         2. rodea el conjunto en un círculo por encima de todo (ORBITA), mirando al centro;
+         3. baja en vertical sobre la toma de llegada y se acomoda en su encuadre.
+       Una cámara que ya está alta (≥ ALTO_LIBRE) va directo al círculo. */
+    const ORBITA = { radio: 150, alto: 85, mira: new THREE.Vector3(0, 12, 0), libre: 60 };
+    const salidas = new Map();   // por toma: su camino a cielo abierto (se calcula una vez)
+    function libreEntre(a, b) {
+      if (!op.rayo) return true;
+      const d = b.clone().sub(a), L = d.length();
+      if (L < 0.01) return true;
+      const h = op.rayo(a, d.normalize(), L);
+      return h === null;
+    }
+    // con holgura: el eje y cuatro rayos paralelos a HOLGURA m (la cámara no pasa rozando una fachada)
+    const HOLGURA = 1.2;
+    function libreConHolgura(a, b) {
+      if (!libreEntre(a, b)) return false;
+      const d = b.clone().sub(a).normalize(), vertical = Math.abs(d.y) > 0.9, u = vertical ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+      const e1 = new THREE.Vector3().crossVectors(d, u).normalize(), e2 = new THREE.Vector3().crossVectors(d, e1).normalize();
+      // de lado a la altura del ojo, la holgura sólo a los lados (arriba y abajo quedan bancas y guarniciones, que no estorban)
+      return (vertical ? [e1, e1.clone().negate(), e2, e2.clone().negate()] : [e1, e1.clone().negate()]).every(e => {
+        const o = e.clone().multiplyScalar(HOLGURA);
+        return libreEntre(a.clone().add(o), b.clone().add(o));
+      });
+    }
+    // [puntos] del ojo al cielo libre (sin el ojo): se aparta de lado si hace falta y sube hasta ORBITA.alto
+    function aCielo(E, clave) {
+      if (clave && salidas.has(clave)) return salidas.get(clave).map(q => q.clone());
+      let out;
+      if (E.y >= ORBITA.libre) out = [];
+      else if (libreConHolgura(new THREE.Vector3(E.x, E.y + 0.3, E.z), new THREE.Vector3(E.x, ORBITA.alto, E.z))) out = [new THREE.Vector3(E.x, ORBITA.alto, E.z)];
+      else {
+        // de lado: primero hacia afuera del conjunto, luego el resto del círculo; a 4–40 m
+        const fuera = Math.atan2(E.z, E.x);
+        search: for (const dist of [4, 8, 12, 18, 26, 40]) {
+          for (let i = 0; i < 12; i++) {
+            const ang = fuera + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 6;
+            const Q = new THREE.Vector3(E.x + Math.cos(ang) * dist, E.y, E.z + Math.sin(ang) * dist);
+            const Qa = new THREE.Vector3(Q.x, ORBITA.alto, Q.z);
+            if (libreConHolgura(E, Q) && libreConHolgura(new THREE.Vector3(Q.x, Q.y + 0.3, Q.z), Qa)) { out = [Q, Qa]; break search; }
+          }
+        }
+        if (!out) out = [new THREE.Vector3(E.x, ORBITA.alto, E.z)];   // (sin salida libre: sube, como antes de esto)
+      }
+      if (clave) salidas.set(clave, out.map(q => q.clone()));
+      return out;
+    }
+    function enOrbita(ang) { return new THREE.Vector3(Math.cos(ang) * ORBITA.radio, ORBITA.alto, Math.sin(ang) * ORBITA.radio); }
+    // vuela por el modelo de la cámara de ahora a otra { E, D, fov, s, r, R, clave? }
     function vuelo(b, t) {
-      const a = camaraAhora(), az1 = azDe(b.D), el1 = elDe(b.D);
-      const C0 = a.E.clone().addScaledVector(a.D, a.R), C1 = b.E.clone().addScaledVector(b.D, b.R), C = new THREE.Vector3();
-      const az0 = azDe(a.D), el0 = elDe(a.D), daz = ((((az1 - az0) % 360) + 540) % 360) - 180;
-      const h0 = a.R * Math.tan(a.fov / 2 * RAD), h1 = b.R * Math.tan(b.fov / 2 * RAD);
-      const salto = Math.min(0.55, C0.distanceTo(C1) / (2.5 * Math.max(h0, h1)));
-      const dur = Math.max(1600, Math.min(3400, 1400 + 520 * Math.log2(1 + a.E.distanceTo(b.E) / 40)));
+      const a = camaraAhora();
+      const { curva, L, kSube, kBaja } = camino(a, b);
+      const dur = Math.max(2600, Math.min(9000, 1500 + L * 8.5));
+      const P = new THREE.Vector3(), Dm = new THREE.Vector3(), D = new THREE.Vector3();
       return anima(dur, k0 => {
         const k = suave(k0);
-        C.lerpVectors(C0, C1, k);
-        const Rk = a.R * Math.pow(b.R / a.R, k) * (1 + salto * Math.sin(Math.PI * k));
-        const az = az0 + daz * k, el = el0 + (el1 - el0) * k, D = dirDe(az, el);
-        const fov = a.fov + (b.fov - a.fov) * k, s = a.s + (b.s - a.s) * sm(0.45, 1, k), r = a.r + (b.r - a.r) * sm(0.1, 0.9, k);
-        op.camaraIA({ c: C.toArray(), h: Rk * Math.tan(fov / 2 * RAD), az, el, fov },
-          { P: C.clone().addScaledVector(D, -Rk), d: D, fov, s, aspecto: ASP_IMG, recorte: r, near: Math.max(0.3, Math.min(Rk * 0.01, 20)), lod: Rk });
+        curva.getPointAt(Math.min(1, Math.max(0, k)), P);
+        Dm.copy(ORBITA.mira).sub(P).normalize();             // en el círculo: al centro del conjunto
+        const wa = 1 - sm(0, kSube || 0.15, k), wb = sm(kBaja === 1 ? 0.85 : kBaja, 1, k);
+        D.copy(Dm).multiplyScalar(Math.max(0, 1 - wa - wb)).addScaledVector(a.D, wa).addScaledVector(b.D, wb).normalize();
+        const fov = a.fov + (b.fov - a.fov) * k, s = a.s + (b.s - a.s) * sm(0.8, 1, k), r = a.r + (b.r - a.r) * sm(0.6, 1, k);
+        const R = 100, C = P.clone().addScaledVector(D, R);
+        op.camaraIA({ c: C.toArray(), h: R * Math.tan(fov / 2 * RAD), az: azDe(D), el: elDe(D), fov },
+          { P: P.clone(), d: D.clone(), fov, s, aspecto: ASP_IMG, recorte: r, near: 0.3, lod: Math.max(100, P.distanceTo(ORBITA.mira)) });
       }, t);
+    }
+    // el camino de un ojo a otro (sin animar): { curva, L, kSube, kBaja }
+    function camino(a, b) {
+      // el camino: ojo → cielo → arco del círculo → cielo → ojo
+      const sube = aCielo(a.E, a.clave), baja = aCielo(b.E, b.clave).reverse();
+      const pa = sube.length ? sube[sube.length - 1] : a.E, pb = baja.length ? baja[0] : b.E;
+      const angA = Math.atan2(pa.z, pa.x), angB = Math.atan2(pb.z, pb.x);
+      let dAng = angB - angA; dAng = ((dAng + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+      const nArco = Math.max(2, Math.ceil(Math.abs(dAng) / (Math.PI / 10)));
+      const arco = []; for (let i = 0; i <= nArco; i++) arco.push(enOrbita(angA + dAng * i / nArco));
+      const pts = [a.E.clone(), ...sube, ...arco, ...baja, b.E.clone()];
+      const limpio = [pts[0]]; pts.slice(1).forEach(q => { if (q.distanceTo(limpio[limpio.length - 1]) > 0.5) limpio.push(q); });
+      // subida y bajada en recta exacta (lo que se comprobó con los rayos); sólo el tramo de arriba, en el cielo libre,
+      // va en curva suave
+      const curva = new THREE.CurvePath();
+      const i0 = Math.min(sube.length, limpio.length - 1), i1 = Math.max(i0, limpio.length - 1 - baja.length);
+      for (let i = 0; i < i0; i++) curva.add(new THREE.LineCurve3(limpio[i], limpio[i + 1]));
+      if (i1 > i0) curva.add(i1 - i0 >= 2 ? new THREE.CatmullRomCurve3(limpio.slice(i0, i1 + 1), false, 'centripetal', 0.5) : new THREE.LineCurve3(limpio[i0], limpio[i1]));
+      for (let i = i1; i < limpio.length - 1; i++) curva.add(new THREE.LineCurve3(limpio[i], limpio[i + 1]));
+      const L = curva.getLength();
+      // en qué parte del camino termina la subida y empieza la bajada (para el giro de la mirada)
+      const largoHasta = n => { let s = 0; for (let i = 1; i <= n && i < limpio.length; i++) s += limpio[i].distanceTo(limpio[i - 1]); return s; };
+      const Ltot = largoHasta(limpio.length - 1) || 1;
+      const kSube = Math.min(0.45, largoHasta(sube.length) / Ltot), kBaja = Math.max(0.55, 1 - largoHasta(baja.length) / Ltot);
+      return { curva, L, kSube, kBaja };
     }
     // a la toma exacta de la vista
     async function vuela(v, t) {
       if (!(await perspectiva(t))) return false;
-      if (!(await vuelo({ E: v.P, D: v.d, fov: v.fov, s: v.s, r: 1, R: 100 }, t))) return false;
+      if (!(await vuelo({ E: v.P, D: v.d, fov: v.fov, s: v.s, r: 1, R: 100, clave: v.n }, t))) return false;
       // la toma exacta; el giro queda como cuando se sacó la vista (lo que se mira a 100 m, el ≥ EL_MIN)
       const elO = Math.max(op.EL_MIN + 0.01, v.el), cO = v.P.clone().addScaledVector(dirDe(v.az, elO), 100);
       op.camaraIA({ c: cO.toArray(), h: 100 * Math.tan(v.fov / 2 * RAD), az: v.az, el: elO, fov: v.fov }, v.toma);
@@ -793,7 +870,13 @@
     }
     conRender(R.activo());
     return {
-      tapa, pinta, suelta, conRender, destruye, alAlejar, recorrido, paraRecorrido, enRecorrido: () => enRecorrido, ir: n => ir(VISTAS.find(v => v.n === String(n).padStart(2, '0'))), salir,
+      tapa, pinta, suelta, conRender, destruye, alAlejar, recorrido, paraRecorrido, enRecorrido: () => enRecorrido,
+      // (para revisar: los puntos, cada «paso» m, del vuelo de la toma n1 a la n2)
+      rutaEntre: (n1, n2, paso = 0.5) => {
+        const A = VISTAS.find(v => v.n === n1), B = VISTAS.find(v => v.n === n2);
+        const { curva, L } = camino({ E: A.P, D: A.d, clave: A.n }, { E: B.P, D: B.d, clave: B.n });
+        return curva.getSpacedPoints(Math.max(2, Math.ceil(L / paso)));
+      }, ir: n => ir(VISTAS.find(v => v.n === String(n).padStart(2, '0'))), salir,
       estado: () => ({ estado, vista: actual ? actual.n : null, uT: U.uT.value }), VISTAS, AJUSTE, U, profundidad, vis: () => haceVis(op.camara()),
       marcas: () => MARCAS.filter(m => m.ver).map(m => ({ n: m.v.n, x: Math.round(m.x), y: Math.round(m.y), k: +m.k.toFixed(2), hv: +m.hv.toFixed(2), tapada: m.tapada })),
       // (para revisar: deja la vista actual a la mitad de la transición, k de 0 a 1, con el modelo en vivo debajo)
