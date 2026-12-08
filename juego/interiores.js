@@ -44,6 +44,12 @@ export function crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar }) {
       bim: (u, v, z, prog) => prog === 'comercio' && enRect(u, v, NIVELES[0].rect, 0.5) && z < 14,
       luz: [0xffe2b8, 0x8a7a66, 1.2],
     },
+    { // oficina: último piso de la nave industrial (losa 6.3), se llega por el núcleo «Industria»
+      id: 'oficina', glifo: 'oficinista', rect: { u0: 447.6, u1: 489.5, v0: 342.4, v1: 385.6 },
+      dentro: (u, v, y, m) => enRect(u, v, NIVELES[1].rect, m) && y > 5.4 - m && y < 9.5 + m,
+      bim: (u, v, z, prog) => prog === 'industria' && z > 5 && z < 13,
+      luz: [0xeef3ff, 0x6d6a66, 1.3], sinPiso: true,
+    },
   ];
 
   let actual = null, ocupado = false, grupo = null, fondo = null, vis = null;
@@ -74,7 +80,7 @@ export function crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar }) {
     // el nivel: BIM de la zona + piso + columnas + luz interior
     grupo = new THREE.Group(); grupo.name = 'interior:' + N.id;
     grupo.add(await cargaZonaBIM(M, N.bim));
-    grupo.add(piso(N.rect)); const cs = columnas(N.rect); cs && grupo.add(cs);
+    if (!N.sinPiso) { grupo.add(piso(N.rect)); const cs = columnas(N.rect); cs && grupo.add(cs); }
     grupo.add(new THREE.HemisphereLight(N.luz[0], N.luz[1], N.luz[2]));
     // fuera: todo lo del exterior salvo luces del sol y lo que vive dentro de este interior
     vis = esc.children.map((o) => [o, o.visible]);

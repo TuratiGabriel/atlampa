@@ -337,7 +337,7 @@ function pasoHecho(m) {
   }
   return cerca(m);
 }
-const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r;
+const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r && (m.y == null || Math.abs(ctl.y - m.y) < 1.5); // m.y: meta en un piso alto
 // subida al depa: la torre más alta del predio y, frente a ella, un punto de plaza a cielo abierto (ahí cae la meta)
 const TORRE = (() => {
   const zg = mundo.zmin; let best = null;

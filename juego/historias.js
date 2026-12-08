@@ -43,7 +43,16 @@ export function crearHistorias(ctx) {
   // huertos: esquina surponiente de la planta baja de la nave sur (recorrido.HUERTO)
   const pHuerto = cerca((HUERTO.u0 + HUERTO.u1) / 2, (HUERTO.v0 + HUERTO.v1) / 2, 12);
   // oficinas: puerta = celda libre más cercana al lado oriente de la nave industrial, a media altura de la nave
-  const pOfi = cerca(INDUSTRIA.u1 + 1.5, (INDUSTRIA.v0 + INDUSTRIA.v1) / 2, 14);
+  // oficina = último piso de la nave industrial (losa a 6.3 m, Gabriel 2026-12-07), con acceso al aro por el núcleo
+  // «Industria» (nucleos.js). Punto de trabajo: losa libre a ~8 m del núcleo, hacia el centro de la nave.
+  const pOfi = (() => {
+    const c = mundo.col; if (!c) return null;
+    for (let r = 0; r <= 10; r += 0.5) for (let k = 0; k < Math.max(1, Math.round(r * 8)); k++) {
+      const a = k / Math.max(1, Math.round(r * 8)) * 6.2832, uu = 470 + Math.cos(a) * r, vv = 374 + Math.sin(a) * r, y = c.pisoBajo(aX(uu), aZ(vv), 7);
+      if (Math.abs(y - 6.3) < 0.3) { const [sx, sz] = c.empuja(aX(uu), y + 1.2, aZ(vv), 0.4, y); if (!sx && !sz) return { u: uu, v: vv, y }; }
+    }
+    return null;
+  })() || cerca(INDUSTRIA.u1 + 1.5, (INDUSTRIA.v0 + INDUSTRIA.v1) / 2, 14);
   // pabellones de cultura: anillo r0–r1 del aro en los ángulos de AtlampaGeo.CULTURA (grados, desde el centro del aro)
   const C = G.CULTURA;
   const enCultura = (x, z) => {
@@ -93,11 +102,11 @@ export function crearHistorias(ctx) {
         const b = bc.slice().sort((p, q) => Math.hypot(p.x - aX(pOfi.u), p.z - aZ(pOfi.v)) - Math.hypot(q.x - aX(pOfi.u), q.z - aZ(pOfi.v)))[0] || MOB.bancas[0];
         return [
           { tipo: 'pasa', logro: 'buenavista', u: 437.6, v: 316, r: 4 },
-          { tipo: 'trabajo', u: pOfi.u, v: pOfi.v, r: 2.6, hora: 14.0 },
+          { tipo: 'trabajo', u: pOfi.u, v: pOfi.v, y: pOfi.y, r: 2.6, hora: 14.0 },
           { tipo: 'puesto', modo: 'comer', r: 2.4, ...puestoDe(b) },
           { tipo: 'banca', u: aU(b.x), v: aV(b.z), r: 1.6, b },
           { tipo: 'pasa', logro: 'cultura', u: pCultura.u, v: pCultura.v, r: 6 },
-          { tipo: 'trabajo', u: pOfi.u, v: pOfi.v, r: 2.6, hora: 18.5 },
+          { tipo: 'trabajo', u: pOfi.u, v: pOfi.v, y: pOfi.y, r: 2.6, hora: 18.5 },
           { tipo: 'bici', modo: 'tomar', logro: 'bici-sale', u: pSur.u, v: pSur.v, r: 2.5, fin: true },
         ];
       },
