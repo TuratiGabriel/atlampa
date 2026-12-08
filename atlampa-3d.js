@@ -4378,7 +4378,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const RENDER = window.AtlampaRender ? window.AtlampaRender.crea(THREE, { renderer, escena, pide, aroBarandal: k => (k === 'cinta' ? CINTA_BARANDAL : ARO_BARANDAL) }) : null;
   /* ----- las vistas de IA (atlampa-vistas-ia.js): sólo con el render ----- */
   const IA = window.AtlampaVistasIA && RENDER ? window.AtlampaVistasIA.crea(THREE, {
-    renderer, escena, pide, trabajo, render: RENDER, camara: () => cam, camP, camaraIA, estadoIA, fovIA, morfListo: () => morfP, H_INT, EL_MIN, VER
+    renderer, escena, pide, trabajo, render: RENDER, camara: () => cam, camP, camaraIA, estadoIA, fovIA, morfListo: () => morfP, H_INT, EL_MIN, VER,
+    // (el vuelo entre tomas: distancia al primer sólido del modelo en esa dirección, o null si no hay hasta «lejos»)
+    rayo: (o, d, lejos) => { ray.set(o, d); ray.far = lejos; const h = ray.intersectObjects(visiblesPicables().concat(suelos), false)[0]; ray.far = Infinity; return h ? h.distance : null; }
   }) : null;
   /* ----- Diagramas › Circulación (atlampa-circulacion.js): la simulación de 3 meses ----- */
   CIRC = window.AtlampaCirculacion ? window.AtlampaCirculacion.crea(THREE, { escena, pide, W, VER }) : null;
@@ -4440,7 +4442,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
     muroEn: ev => etapaVivienda4 === 'departamento' ? detalle4.wallAt(ev) : null,
     aislaDepartamento, aislaMuro, explotaMuro, etapaDetalle: () => etapaVivienda4,
-    depura: () => ({ info: renderer.info.render, lod: LODU, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO }),
+    depura: () => ({ info: renderer.info.render, lod: LODU, escena, capas, elevacion: elevacionAct, fachada: fachadaAct, camaraOrtogonal: cam === camO, cam,
+      // (para revisar el vuelo entre tomas: ¿hay sólido entre dos puntos del mundo?)
+      choca: (a, b) => { const d = b.clone().sub(a), L = d.length(); if (L < 1e-3) return null; ray.set(a, d.normalize()); ray.far = L; const h = ray.intersectObjects(visiblesPicables().concat(suelos), false)[0]; ray.far = Infinity; return h ? h.point.toArray().map(x => +x.toFixed(1)) : null; } }),
     preparaContexto(listo) { if (ext.preparaContexto) ext.preparaContexto(listo); else if (listo) listo(); },
     contextoListo: () => !ext.listo || ext.listo(), separa, separaPisos, progresoPisos, aislaPiso4Sur,
     pisosVer, verPisos, subusosLeyenda, resaltaSubuso, subusoEn, subusoResaltado: () => resaltado,
