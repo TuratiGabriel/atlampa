@@ -273,7 +273,13 @@ export class Motor {
       w >>= 1; h >>= 1;
     }
     this.W = W; this.H = H;
-    if (this.cam) { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
+    if (this.cam) {
+      this.cam.aspect = innerWidth / innerHeight;
+      // FOV «Hor+»: horizontal fijo (cam.userData.fovH) y el vertical se deduce, acotado 50–70° (pantalla vertical)
+      const fh = this.cam.userData.fovH;
+      if (fh) this.cam.fov = Math.min(70, Math.max(50, 2 * Math.atan(Math.tan(fh * Math.PI / 360) / this.cam.aspect) * 180 / Math.PI));
+      this.cam.updateProjectionMatrix();
+    }
   }
 
   // actualiza sol, luz directa, luz de cielo y emisivos nocturnos (cada 5 s; el sol avanza 0.25° por minuto)
@@ -340,7 +346,7 @@ export class Motor {
   pasa(mat, rt) { this.fs.material = mat; this.r.setRenderTarget(rt); this.r.render(this.fsEsc, this.fsCam); }
 
   render(esc, cam, u) {
-    this.cam = cam;
+    if (this.cam !== cam) { this.cam = cam; this.tamano(); } // primera vez: aplica el FOV Hor+
     this.cicloSol(esc);
     // juego.js coloca la luz sobre SOL cada cuadro: de noche se reubica sobre la luna
     if (this.usaLuna && this._sol) this._sol.position.copy(this._sol.target.position).addScaledVector(this.luna, 200);

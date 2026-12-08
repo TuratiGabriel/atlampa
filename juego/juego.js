@@ -30,7 +30,9 @@ const G = window.AtlampaGeo;
 const canvas = document.createElement('canvas'); document.body.appendChild(canvas);
 const motor = new Motor(canvas, Q);
 const esc = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 2500); cam.rotation.order = 'YXZ';
+// cámara: antes 72° vertical (≈ 104° horizontal en 16:9, «muy ancha»). Ahora Hor+ con 84° horizontal (≈ 54° vertical en
+// 16:9), dentro del rango de juegos en primera persona de consola (investigacion/juego-threejs.md)
+const cam = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, 0.08, 2500); cam.rotation.order = 'YXZ'; cam.userData.fovH = 84;
 const U = { t: { value: 0 } };
 
 // sol: 12 de mayo, 15:30, CDMX (AtlampaGeo.solEn); se pasa al marco girado 9.96° del modelo
