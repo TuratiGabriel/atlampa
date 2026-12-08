@@ -21,7 +21,7 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261208-circulacion-1'
+V = '20261208-circulacion-2'
 
 ICONOS = {
     'propuesto': '<path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/>',
@@ -61,7 +61,11 @@ ICONOS = {
     'estacionamiento': '<circle cx="12" cy="12" r="9"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
     'estructura': '<path d="M4 21V3M20 21V3M4 7h16M4 13h16M4 19h16"/>',
     'nivel': '<path d="m12 3 8 4-8 4-8-4 8-4Z"/><path d="m4 12 8 4 8-4M4 17l8 4 8-4"/>',
-    'separa': '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>'
+    'separa': '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
+    # botones de modo (2026-12-08: sólo ícono; el nombre va en el title)
+    'render': '<path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
+    'historia': '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="m10 8 5 2.5-5 2.5V8ZM8 21h8M12 17v4"/>',
+    'presentacion': '<path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="m4 4 16 16"/>'
 }
 
 
@@ -190,10 +194,10 @@ def pagina(k):
 # capa: [clave, nombre, prendida de inicio, clases extra] (solo-general: sólo en
 # la general)
 CAPAS = [('modulos', 'Vivienda', True, ''), ('paisaje', 'Paisaje', True, ''), ('sol', 'Sol', False, ''),
+         ('circulacion', 'Simulación de circulación (3 meses)', False, ''),
          ('contexto', 'Contexto urbano', False, 'solo-general')]
 DIAGRAMAS = [('accesos', 'Accesos', False, ''), ('personas', 'Personas', False, ''),
-             ('flujos', 'Flujos', False, ''), ('circulacion', 'Circulación (simulación 3 meses)', False, ''),
-             ('arboles', 'Árboles', False, ''), ('postes', 'Postes', False, ''),
+             ('flujos', 'Flujos', False, ''), ('arboles', 'Árboles', False, ''), ('postes', 'Postes', False, ''),
              ('esquema', 'Esquema compositivo', False, ''), ('corte', 'Corte en planta (1.75 m)', False, '')]
 RESALTA = [('', 'Nada'), ('espacio', '<i class="hud-esp hud-esp--pub"></i>Público / <i class="hud-esp hud-esp--pri"></i>privado'), ('modulos', 'Vivienda'),
            ('comercio', 'Comercio'), ('cultura', 'Arte y cultura'), ('industria', 'Industria'),
@@ -241,27 +245,27 @@ PLANTILLA = '''<!doctype html>
 
   <nav class="hud-barra" aria-label="Menús">
     <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t">{icon_propuesto}<span>Propuesto</span></summary>
+      <summary class="hud-menu__t" title="Propuesto">{icon_propuesto}<span>Propuesto</span></summary>
       <div class="hud-panel hud-panel--propuesto">
         <a class="hud-op hud-ir" href="index.html" data-ir="general">{icon_predio}<span>Predio completo</span></a>
 {propuesto}
       </div>
     </details>
     <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t">{icon_capas}<span>Capas</span></summary>
+      <summary class="hud-menu__t" title="Capas">{icon_capas}<span>Capas</span></summary>
       <div class="hud-panel">
 {capas}
 {cortes}
       </div>
     </details>
-    <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t">{icon_diagramas}<span>Diagramas</span></summary>
+    <details class="hud-menu hud-oculto" name="hud">
+      <summary class="hud-menu__t" title="Diagramas">{icon_diagramas}<span>Diagramas</span></summary>
       <div class="hud-panel">
 {diagramas}
       </div>
     </details>
     <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t">{icon_vista}<span>Vista</span></summary>
+      <summary class="hud-menu__t" title="Vista">{icon_vista}<span>Vista</span></summary>
       <div class="hud-panel hud-panel--vista">
         <button class="hud-op hud-op--color" type="button" data-capa="color" aria-pressed="true">{icon_color}<span>Color</span></button>
         <button class="hud-op" type="button" data-capa="perspectiva" aria-pressed="false">{icon_perspectiva}<span>Perspectiva</span></button>
@@ -279,24 +283,26 @@ PLANTILLA = '''<!doctype html>
           <li><i style="--infra:#4d9788"></i>Agua tratada</li>
           <li><i style="--infra:#78945f"></i>Riego</li>
         </ul>
+        <div class="hud-oculto">   <!-- Estilo y Resaltar: ocultos (Gabriel, 2026-12-08), siguen funcionando -->
         <p class="hud-panel__t">Estilo</p>
         <button class="hud-op hud-op--radio" type="button" data-estilo="rayado" aria-pressed="false">{icon_rayado}<span>Rayado</span></button>
         <button class="hud-op hud-op--radio" type="button" data-estilo="plano" aria-pressed="true">{icon_plano}<span>Plano</span></button>
         <p class="hud-panel__t">Resaltar</p>
 {resalta}
+        </div>
       </div>
     </details>
-    <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t">{icon_leyenda}<span>Leyenda</span></summary>
+    <details class="hud-menu hud-oculto" name="hud">
+      <summary class="hud-menu__t" title="Leyenda">{icon_leyenda}<span>Leyenda</span></summary>
       <div class="hud-panel">
         <ul class="ad-leyenda">{leyenda}
         </ul>
         <p class="ad-fuente">Calles © colaboradores de OpenStreetMap</p>
       </div>
     </details>
-    <button class="hud-presentacion hud-render" type="button" data-modo-render aria-pressed="false" title="Vista realista: materiales, sol y sombras">Renderizar</button>
-    <button class="hud-presentacion hud-historia" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Presentación (etapa 1); F9 para salir">Modo historia <span>(F9)</span></button>
-    <button class="hud-presentacion" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Ocultar controles; F8 para recuperarlos">Modo presentación <span>(F8)</span></button>
+    <button class="hud-presentacion hud-render hud-icono" type="button" data-modo-render aria-pressed="false" title="Renderizar: vista realista con materiales, sol y sombras">{icon_render}<span class="hud-txt">Renderizar</span></button>
+    <button class="hud-presentacion hud-historia hud-icono" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Modo historia (F9)">{icon_historia}<span class="hud-txt">Modo historia (F9)</span></button>
+    <button class="hud-presentacion hud-icono" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Modo presentación: ocultar todo el HUD (F8)">{icon_presentacion}<span class="hud-txt">Modo presentación (F8)</span></button>
   </nav>
 
   <aside class="hud-ficha" data-ficha{ficha_oculta}>
@@ -390,6 +396,7 @@ def main():
             icon_planta=opcion_icono('planta'), icon_elevacion=opcion_icono('elevacion'), icon_nolli=opcion_icono('nolli'),
             icon_instalacion_electrica=opcion_icono('instalacion-electrica'),
             icon_instalacion_hidraulica=opcion_icono('instalacion-hidraulica'),
+            icon_render=icono('render'), icon_historia=icono('historia'), icon_presentacion=icono('presentacion'),
             icon_rayado=opcion_icono('rayado'), icon_plano=opcion_icono('plano'))
         ruta = os.path.join(RAIZ, pagina(clave))
         with open(ruta, 'w', encoding='utf-8', newline='\n') as f:

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atlampa · Paisajismo</title>
-<link rel="stylesheet" href="atlampa.css?v=20261208-circulacion-1">
-<link rel="stylesheet" href="atlampa-3d-ctx.css?v=20261208-circulacion-1">
-<link rel="stylesheet" href="atlampa-vistas-ia.css?v=20261208-circulacion-1">
-<link rel="stylesheet" href="atlampa-circulacion.css?v=20261208-circulacion-1">
+<link rel="stylesheet" href="atlampa.css?v=20261208-circulacion-2">
+<link rel="stylesheet" href="atlampa-3d-ctx.css?v=20261208-circulacion-2">
+<link rel="stylesheet" href="atlampa-vistas-ia.css?v=20261208-circulacion-2">
+<link rel="stylesheet" href="atlampa-circulacion.css?v=20261208-circulacion-2">
 <!-- Three.js 0.170.0 y los complementos que se usan van en lib/ (sin CDN): el sitio funciona sin internet -->
 <script type="importmap">{"imports": {"three": "./lib/three-0.170.0.module.min.js", "three/addons/": "./lib/three-0.170.0-addons/"}}</script>
 </head>
@@ -28,7 +28,7 @@
 
   <nav class="hud-barra" aria-label="Menús">
     <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/></svg><span>Propuesto</span></summary>
+      <summary class="hud-menu__t" title="Propuesto"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/></svg><span>Propuesto</span></summary>
       <div class="hud-panel hud-panel--propuesto">
         <a class="hud-op hud-ir" href="index.html" data-ir="general"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg><span>Predio completo</span></a>
         <details class="hud-parte" name="hud-parte" data-parte="vivienda">
@@ -89,11 +89,12 @@
       </div>
     </details>
     <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg><span>Capas</span></summary>
+      <summary class="hud-menu__t" title="Capas"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg><span>Capas</span></summary>
       <div class="hud-panel">
         <button class="hud-op" type="button" data-capa="modulos" aria-pressed="true"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/></svg><span>Vivienda</span></button>
         <button class="hud-op" type="button" data-capa="paisaje" aria-pressed="true"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-7M8 18h8M7 11a5 5 0 1 1 10 0 4 4 0 0 1-1 7H8a4 4 0 0 1-1-7Z"/></svg><span>Paisaje</span></button>
         <button class="hud-op" type="button" data-capa="sol" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Sol</span></button>
+        <button class="hud-op" type="button" data-capa="circulacion" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c3-6 5-6 8-3s5 3 8-3"/><path d="M4 12c3-6 5-6 8-3s5 3 8-3"/><circle cx="20" cy="5" r="1.4"/></svg><span>Simulación de circulación (3 meses)</span></button>
         <button class="hud-op solo-general" type="button" data-capa="contexto" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9h7v12M10 21V3h11v18M6 12h1M6 16h1M14 7h3M14 11h3M14 15h3"/></svg><span>Contexto urbano</span></button>
 
         <div class="hud-cortes" data-cortes>
@@ -127,13 +128,12 @@
         </div>
       </div>
     </details>
-    <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M5 17v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/></svg><span>Diagramas</span></summary>
+    <details class="hud-menu hud-oculto" name="hud">
+      <summary class="hud-menu__t" title="Diagramas"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M5 17v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/></svg><span>Diagramas</span></summary>
       <div class="hud-panel">
         <button class="hud-op" type="button" data-capa="accesos" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M14 7l5 5-5 5"/></svg><span>Accesos</span></button>
         <button class="hud-op" type="button" data-capa="personas" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 4a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5v2"/></svg><span>Personas</span></button>
         <button class="hud-op" type="button" data-capa="flujos" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4 0 4-10 8-10s4 10 10 2"/><path d="m18 7 3 2-2 3"/></svg><span>Flujos</span></button>
-        <button class="hud-op" type="button" data-capa="circulacion" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c3-6 5-6 8-3s5 3 8-3"/><path d="M4 12c3-6 5-6 8-3s5 3 8-3"/><circle cx="20" cy="5" r="1.4"/></svg><span>Circulación (simulación 3 meses)</span></button>
         <button class="hud-op" type="button" data-capa="arboles" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-7M8 18h8M7 11a5 5 0 1 1 10 0 4 4 0 0 1-1 7H8a4 4 0 0 1-1-7Z"/></svg><span>Árboles</span></button>
         <button class="hud-op" type="button" data-capa="postes" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22V6M7 6h10M9 2h6v4H9Z"/></svg><span>Postes</span></button>
         <button class="hud-op" type="button" data-capa="esquema" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span>Esquema compositivo</span></button>
@@ -141,7 +141,7 @@
       </div>
     </details>
     <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.1 12a10.8 10.8 0 0 1 19.8 0 10.8 10.8 0 0 1-19.8 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>Vista</span></summary>
+      <summary class="hud-menu__t" title="Vista"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.1 12a10.8 10.8 0 0 1 19.8 0 10.8 10.8 0 0 1-19.8 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>Vista</span></summary>
       <div class="hud-panel hud-panel--vista">
         <button class="hud-op hud-op--color" type="button" data-capa="color" aria-pressed="true"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.7 0 2.2-1.4 1.2-2.5-.8-.9-.1-2.5 1.2-2.5H17a4 4 0 0 0 4-4c0-5-4-9-9-9Z"/><circle cx="7.5" cy="10" r=".8"/><circle cx="10" cy="6.5" r=".8"/><circle cx="15" cy="7.5" r=".8"/></svg><span>Color</span></button>
         <button class="hud-op" type="button" data-capa="perspectiva" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg><span>Perspectiva</span></button>
@@ -159,6 +159,7 @@
           <li><i style="--infra:#4d9788"></i>Agua tratada</li>
           <li><i style="--infra:#78945f"></i>Riego</li>
         </ul>
+        <div class="hud-oculto">   <!-- Estilo y Resaltar: ocultos (Gabriel, 2026-12-08), siguen funcionando -->
         <p class="hud-panel__t">Estilo</p>
         <button class="hud-op hud-op--radio" type="button" data-estilo="rayado" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 12h16M4 16h16"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg><span>Rayado</span></button>
         <button class="hud-op hud-op--radio" type="button" data-estilo="plano" aria-pressed="true"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/></svg><span>Plano</span></button>
@@ -171,10 +172,11 @@
         <button class="hud-op hud-op--radio" type="button" data-resalta="industria" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9l6 3V8l6 4V5h6v16Z"/><path d="M7 17h2M12 17h2M17 17h2"/></svg><span>Industria</span></button>
         <button class="hud-op hud-op--radio" type="button" data-resalta="aro" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/></svg><span>Aro</span></button>
         <button class="hud-op hud-op--radio" type="button" data-resalta="paisajismo" aria-pressed="false"><svg class="hud-op__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-7M8 18h8M7 11a5 5 0 1 1 10 0 4 4 0 0 1-1 7H8a4 4 0 0 1-1-7Z"/></svg><span>Paisaje</span></button>
+        </div>
       </div>
     </details>
-    <details class="hud-menu" name="hud">
-      <summary class="hud-menu__t"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/></svg><span>Leyenda</span></summary>
+    <details class="hud-menu hud-oculto" name="hud">
+      <summary class="hud-menu__t" title="Leyenda"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/></svg><span>Leyenda</span></summary>
       <div class="hud-panel">
         <ul class="ad-leyenda">
           <li><i class="ad-leyenda__espuela"></i>Espuela</li>
@@ -184,9 +186,9 @@
         <p class="ad-fuente">Calles © colaboradores de OpenStreetMap</p>
       </div>
     </details>
-    <button class="hud-presentacion hud-render" type="button" data-modo-render aria-pressed="false" title="Vista realista: materiales, sol y sombras">Renderizar</button>
-    <button class="hud-presentacion hud-historia" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Presentación (etapa 1); F9 para salir">Modo historia <span>(F9)</span></button>
-    <button class="hud-presentacion" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Ocultar controles; F8 para recuperarlos">Modo presentación <span>(F8)</span></button>
+    <button class="hud-presentacion hud-render hud-icono" type="button" data-modo-render aria-pressed="false" title="Renderizar: vista realista con materiales, sol y sombras"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg><span class="hud-txt">Renderizar</span></button>
+    <button class="hud-presentacion hud-historia hud-icono" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Modo historia (F9)"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="m10 8 5 2.5-5 2.5V8ZM8 21h8M12 17v4"/></svg><span class="hud-txt">Modo historia (F9)</span></button>
+    <button class="hud-presentacion hud-icono" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Modo presentación: ocultar todo el HUD (F8)"><svg class="hud-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><path d="m4 4 16 16"/></svg><span class="hud-txt">Modo presentación (F8)</span></button>
   </nav>
 
   <aside class="hud-ficha" data-ficha>
@@ -216,22 +218,22 @@
 
   <p class="ad-ayuda">Arrastrar (derecho o izquierdo): orbitar · Shift + arrastrar o botón central: mover · rueda: zoom al cursor · clic en una parte: entrar · doble clic: aislarla (en el vacío: encuadre)</p>
 </main>
-<script src="atlampa-datos.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-modulos.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-estacionamiento.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-paisaje.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-historia-paisaje.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-mercado.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-estructura.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-industria.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-infraestructura.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-revit.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-ventanas.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-render.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-vistas-ia.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-circulacion.js?v=20261208-circulacion-1"></script>
-<script src="vivienda4-sur.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-geo.js?v=20261208-circulacion-1"></script>
-<script src="atlampa-pagina.js?v=20261208-circulacion-1"></script>
+<script src="atlampa-datos.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-modulos.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-estacionamiento.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-paisaje.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-historia-paisaje.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-mercado.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-estructura.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-industria.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-infraestructura.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-revit.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-ventanas.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-render.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-vistas-ia.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-circulacion.js?v=20261208-circulacion-2"></script>
+<script src="vivienda4-sur.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-geo.js?v=20261208-circulacion-2"></script>
+<script src="atlampa-pagina.js?v=20261208-circulacion-2"></script>
 </body>
 </html>
