@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { azar, tex, aplanado, concretoBanqueta, madera as texMadera } from './texturas.js';
+// huertos: esquina inferior izquierda (surponiente, planta con norte arriba) de la planta baja de la nave sur
+// (Gabriel 2026-12-07); tamaño 15 × 24 m = SUPUESTO
+export const HUERTO = { u0: 508, u1: 523, v0: 328, v1: 352 };
 
 // metas en (u, v) del visor; r: radio de llegada
 export const METAS = [
@@ -26,7 +29,7 @@ export function puestos(mundo, aX, aZ) {
     // la huella (2.4 × 1.4 + paso) debe estar libre
     let libre = true;
     for (let du = -1.6; du <= 1.6 && libre; du += 0.5) for (let dv = -1.2; dv <= 1.2; dv += 0.5) if (mundo.bloqueado(aX(u + du), aZ(v + dv))) { libre = false; break; }
-    if (!libre || r() < 0.15 || u > 539) continue; // franja oriente: huertos (ver huertos())
+    if (!libre || r() < 0.15 || (u > HUERTO.u0 - 2 && u < HUERTO.u1 + 2 && v > HUERTO.v0 - 2 && v < HUERTO.v1 + 2)) continue; // esquina de huertos
     const x = aX(u), z = aZ(v), giro = r() < 0.5 ? 0 : Math.PI;
     const m = new THREE.Matrix4().makeRotationY(giro).setPosition(x, 0.15, z);
     mesa.push(new THREE.BoxGeometry(2.4, 0.06, 1.2).translate(0, 0.9, 0).applyMatrix4(m));
@@ -230,7 +233,7 @@ export function mobiliario(mundo, D, G, aX, aZ, copasCorte = []) {
   return { grupo, bancas };
 }
 
-// ---------- huertos en la planta baja de la nave sur (franja oriente; SUPUESTO de trazo) ----------
+// ---------- huertos en la planta baja de la nave sur (esquina surponiente, ver HUERTO) ----------
 // camas elevadas de 1.2 × 4 m con pasillos de 1 m; lechugas, milpa baja y jitomate en tutores
 export function huertos(mundo, aX, aZ, H) {
   const grupo = new THREE.Group(), r = azar(77);

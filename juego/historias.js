@@ -8,6 +8,7 @@
 //                 vuelta (checkpoints bajo el aro) · trabajo (jornada en la oficina, salto de horas) · depa (sube a casa)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { HUERTO } from './recorrido.js';
 
 export const ORDEN = ['residente', 'deportista', 'oficinista']; // se abren en este orden al terminar la anterior
 export const INDUSTRIA = { u0: 447.6, u1: 489.5, v0: 342.4, v1: 385.6 }; // caja del BIM 'industria'
@@ -39,8 +40,7 @@ export function crearHistorias(ctx) {
     if (!loc || d < loc.d) loc = { u, v, d };
   }
   const pLoc = loc ? cerca(loc.u, loc.v, 8) : cerca(520, 400);
-  // huertos: planta baja de la nave sur, franja oriente (ver recorrido.huertos)
-  const HUERTO = { u0: 541, u1: 555.5, v0: 330, v1: 390 };
+  // huertos: esquina surponiente de la planta baja de la nave sur (recorrido.HUERTO)
   const pHuerto = cerca((HUERTO.u0 + HUERTO.u1) / 2, (HUERTO.v0 + HUERTO.v1) / 2, 12);
   // oficinas: puerta = celda libre más cercana al lado oriente de la nave industrial, a media altura de la nave
   const pOfi = cerca(INDUSTRIA.u1 + 1.5, (INDUSTRIA.v0 + INDUSTRIA.v1) / 2, 14);
