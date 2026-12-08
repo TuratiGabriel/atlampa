@@ -81,7 +81,7 @@ float visCielo(vec3 p, vec3 n){
   reflectedLight.indirectSpecular *= mix(1., cv*cv, uCVk);
   // rebote: fuerte en cañón de calle (suelo al sol cerca); bajo una losa profunda el suelo vecino
   // también está en sombra y casi no rebota (antes las columnas de la planta libre brillaban)
-  float cvR = (1. - cv)*mix(0.12, 1., smoothstep(0.04, 0.42, cv));
+  float cvR = (1. - cv)*mix(mix(0.12, 0.4, max(-cvN.y, 0.)), 1., smoothstep(0.04, 0.42, cv)); // el plafón sí recibe el rebote del piso
   reflectedLight.indirectDiffuse += diffuseColor.rgb*uRebote*cvR*uCVk*(0.65 - 0.35*cvN.y);
 }`;
 

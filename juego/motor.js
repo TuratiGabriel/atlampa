@@ -150,7 +150,7 @@ void main(){
   // estilo texel: bruma de distancia que toma el color del cielo y se enciende hacia el sol (aire denso, rayos)
   if (uTexel > .5) {
     vec3 br = mix(uNiebla*vec3(1.08, 1.0, 0.9), solC*vec3(1.08, 1.03, 0.92), pow(mu, 3.)*0.8);
-    float fb = D < 1e5 ? smoothstep(25., 520., D)*0.62 : pow(1. - clamp(Vw.y, 0., 1.), 6.)*0.55;
+    float fb = D < 1e5 ? smoothstep(50., 700., D)*0.45 : pow(1. - clamp(Vw.y, 0., 1.), 10.)*0.35; // cerca, aire limpio (como los renders); lejos, bruma
     c = mix(c, br, fb);
   }
   c += texture2D(tBloom, uv).rgb*uBloom;
@@ -245,7 +245,7 @@ export class Motor {
       uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() }, uSol: { value: this.sol }, uPx: { value: new THREE.Vector2() },
       uCamY: { value: 0 }, uRayos: { value: 0 }, uClave: { value: 0.55 }, uAdapta: { value: ps2 ? 0.15 : this.texel ? 0.3 : 0.4 }, uTM: { value: 0 },
       tPrev: { value: null }, uPS2: { value: ps2 ? 1 : 0 }, uTrail: { value: 0.32 }, uTexel: { value: this.texel ? 1 : 0 },
-      uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: this.texel ? 0.12 : 0.07 }, uDensN: { value: this.texel ? 0.0026 : 0.0016 }, uAO: { value: 0.8 },
+      uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: this.texel ? 0.12 : 0.07 }, uDensN: { value: this.texel ? 0.0018 : 0.0016 }, uAO: { value: 0.8 },
       uNiebla: { value: new THREE.Color(0.62, 0.70, 0.80) },
     });
     this.mCopia = pase(F_COPIA, { tSrc: { value: null } });
@@ -411,7 +411,7 @@ void main(){
   // día / ocaso / noche según la altura del sol verdadero (uSol puede estar bajo el horizonte)
   float dia = smoothstep(-0.12, 0.22, uSol.y), ocaso = (1. - smoothstep(0.03, 0.3, uSol.y))*smoothstep(-0.16, -0.01, uSol.y);
   float haciaSol = pow(max(dot(normalize(d.xz + 1e-4), normalize(uSol.xz + 1e-4)), 0.)*0.5 + 0.5, 3.);
-  vec3 zen = mix(vec3(0.007, 0.013, 0.04), vec3(0.045, 0.19, 0.60), dia), hor = mix(vec3(0.075, 0.055, 0.05), vec3(0.60, 0.72, 0.86), dia); // de noche: resplandor naranja de la ciudad
+  vec3 zen = mix(vec3(0.007, 0.013, 0.04), vec3(0.045, 0.19, 0.60), dia), hor = mix(vec3(0.075, 0.055, 0.05), vec3(0.50, 0.66, 0.88), dia); // de noche: resplandor naranja de la ciudad
   hor = mix(hor, vec3(1.15, 0.5, 0.2), ocaso*0.85*haciaSol); zen = mix(zen, vec3(0.16, 0.12, 0.3), ocaso*0.5);
   vec3 c = mix(hor, zen, pow(h, 0.42));
   float s = max(dot(d, uSol), 0.);
