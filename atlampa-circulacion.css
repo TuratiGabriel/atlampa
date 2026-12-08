@@ -1,0 +1,31 @@
+/* Diagramas › Circulación: el HUD del play de la simulación de 3 meses (atlampa-circulacion.js, 2026-12-08) */
+.circ-hud{ position:fixed; z-index:4; left:calc(var(--gutter, 24px) + 4px); bottom:84px; width:340px;   /* (abajo queda el aviso «Vista cambiada» del visor) */
+  display:none; padding:12px 14px 10px;
+  border-radius:10px; background:rgba(14,16,18,.72); border:1px solid rgba(255,255,255,.18); color:var(--fg, #f7f7f4);
+  backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); font:400 12px/1.35 var(--font-ui, "Inter", system-ui, sans-serif); }
+.circ-hud.circ-hud--ver{ display:block; }
+.circ-hud__fila{ display:flex; align-items:center; gap:12px; }
+.circ-hud__play{ all:unset; flex:none; position:relative; width:38px; height:38px; border-radius:50%; cursor:pointer;
+  border:1px solid rgba(255,255,255,.5); transition:border-color .18s, background .18s; }
+.circ-hud__play:hover, .circ-hud__play:focus-visible{ border-color:#fff; background:rgba(255,255,255,.08); }
+.circ-hud__play::after{ content:""; position:absolute; left:15px; top:11px; border:solid transparent; border-width:8px 0 8px 12px; border-left-color:currentColor; }
+.circ-hud__play--pausa::after{ left:13px; top:12px; width:4px; height:14px; border:solid currentColor; border-width:0 4px; box-sizing:content-box; }
+.circ-hud__txt{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+.circ-hud__txt b{ font:500 13px/1.2 var(--font-display, inherit); letter-spacing:.02em; }
+.circ-hud__fecha{ opacity:.9; }
+.circ-hud__cifra{ opacity:.6; font-size:11px; }
+.circ-hud__barra{ --avance:0%; position:relative; height:14px; margin:10px 0 8px; cursor:pointer; }
+.circ-hud__barra::before{ content:""; position:absolute; left:0; right:0; top:6px; height:2px; background:rgba(255,255,255,.22); border-radius:1px; }
+.circ-hud__barra i{ position:absolute; left:0; top:6px; height:2px; width:var(--avance); background:linear-gradient(90deg, #ffc83c, #d6261e); border-radius:1px; }
+.circ-hud__barra i::after{ content:""; position:absolute; right:-5px; top:-4px; width:10px; height:10px; border-radius:50%; background:#fff; }
+.circ-hud__ley{ list-style:none; margin:0; padding:0; display:grid; gap:4px; font-size:11px; opacity:.88; }
+.circ-hud__ley li{ display:flex; align-items:center; gap:7px; }
+.circ-l{ flex:none; display:inline-block; width:14px; height:10px; }
+.circ-l--gasto{ width:42px; height:8px; border-radius:2px; background:linear-gradient(90deg, rgba(255,200,60,.25), #ffb03a 40%, #d6261e); }
+.circ-l--eje{ width:42px; height:8px; background:linear-gradient(#fff1d6, #fff1d6) 0 50%/14px 2px no-repeat, linear-gradient(#fff1d6, #fff1d6) 16px 50%/12px 4px no-repeat,
+  linear-gradient(#fff1d6, #fff1d6) 30px 50%/12px 7px no-repeat; }
+.circ-l--acc{ width:10px; height:10px; border-radius:50%; background:#3fbf6a; border:1px solid #111; }
+.circ-l--accv{ width:10px; height:10px; margin-left:4px; background:#3f7fbf; border:1px solid #111; }
+.circ-l--ent{ width:9px; height:9px; border-radius:50%; background:#f4f1e8; border:1px solid #111; }
+.circ-l--ver{ width:0; height:0; border:solid transparent; border-width:0 6px 10px; border-bottom-color:#f2c230; }
+.circ-hud__nota{ margin:8px 0 0; font-size:11px; line-height:1.4; opacity:.55; }

@@ -114,13 +114,15 @@ const ESTILOS = {
   },
   plano: {
     fondo: '#000000', perspectiva: false,
-    // modo 1: relleno gris con luz
+    // modo 1: relleno gris con luz. Más brillo (2026-12-08, Jarocho: «desde que se quitaron los bordes dejó de brillar»):
+    // los volúmenes ×1.7 y el suelo del proyecto ×1.3; antes: nave 0.17, industria y cultura 0.18, aro 0.24, módulo 0.55,
+    // modcom y proyecto 0.17, banqueta 0.075, predio 0.065, plaza 0.1, agua 0.04, filtro 0.09
     papel: {
-      suelo: { gris: 0.045, arista: 0.15 }, calle: { gris: 0.02, arista: 0.2 }, banqueta: { gris: 0.075, arista: 0.32 }, predio: { gris: 0.065, arista: 0.75 },
-      plaza: { gris: 0.1, arista: 0.4 }, verde: { gris: 0.07, arista: 0 }, tezontle: { gris: 0.1, arista: 0 }, agua: { gris: 0.04, arista: 0.5 },
-      filtro: { gris: 0.09, arista: 0.35 }, nave: { gris: 0.17, arista: 0.95 }, industria: { gris: 0.18, arista: 0.85 }, cultura: { gris: 0.18, arista: 0.95 },
-      aro: { gris: 0.24, arista: 1 }, modulo: { gris: 0.55, arista: 0.6 }, modcom: { gris: 0.17, arista: 0.95 }, arbusto: { gris: 0.12, arista: 0 }, copa: { gris: 0.1, arista: 0 },
-      est: { gris: 0.05, arista: 0.4 }, rampa: { gris: 0.12, arista: 0 }, proyecto: { gris: 0.17, arista: 1 }, vidrio: { modo: 3, gris: 0.09, arista: 0.6 }
+      suelo: { gris: 0.045, arista: 0.15 }, calle: { gris: 0.02, arista: 0.2 }, banqueta: { gris: 0.095, arista: 0.32 }, predio: { gris: 0.085, arista: 0.75 },
+      plaza: { gris: 0.13, arista: 0.4 }, verde: { gris: 0.07, arista: 0 }, tezontle: { gris: 0.1, arista: 0 }, agua: { gris: 0.055, arista: 0.5 },
+      filtro: { gris: 0.12, arista: 0.35 }, nave: { gris: 0.29, arista: 0.95 }, industria: { gris: 0.3, arista: 0.85 }, cultura: { gris: 0.3, arista: 0.95 },
+      aro: { gris: 0.4, arista: 1 }, modulo: { gris: 0.85, arista: 0.6 }, modcom: { gris: 0.29, arista: 0.95 }, arbusto: { gris: 0.12, arista: 0 }, copa: { gris: 0.1, arista: 0 },
+      est: { gris: 0.05, arista: 0.4 }, rampa: { gris: 0.12, arista: 0 }, proyecto: { gris: 0.29, arista: 1 }, vidrio: { modo: 3, gris: 0.09, arista: 0.6 }
     },
     lineas: { pasto: 0.32, flor: 0.85, junco: 0.3, tronco: 0.4, sendero: 0.3, rayo: 0.15, columna: 0.4, est: 0.3, rampa: 0.75, sol: 0.45, vidrio: 0.5 }
   }
@@ -3468,7 +3470,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
 
   /* ----- capas ----- */
-  const capas = { modulos: !!MOD, paisaje: !!PAI, estructura: false, sol: false, flujos: false, arboles: false, postes: false, personas: false, accesos: false,
+  let CIRC = null;   // Diagramas › Circulación (atlampa-circulacion.js), se crea más abajo
+  const capas = { modulos: !!MOD, paisaje: !!PAI, estructura: false, sol: false, flujos: false, circulacion: false, arboles: false, postes: false, personas: false, accesos: false,
     nolli: false, planta: false, corte: false, esquema: false, 'instalacion-electrica': false, 'instalacion-hidraulica': false };
   function visibles() {
     seccionPendiente = true;
@@ -3741,6 +3744,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (IA) IA.pinta(cam);
     dibujaSeccion();
     if (ext.pinta) ext.pinta(cam);
+    if (CIRC) CIRC.pinta();
     if (histPinta) histPinta(cam);
     if (conEsquema || !esqLimpio) dibujaEsquema();
     if (capas.sol) {
@@ -3890,6 +3894,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (nombre === 'paisaje') aplicaEstilo();
     if (nombre === 'sol' && era !== capas.sol) { solea(ultimoMs || performance.now()); vuelaA(); }
     if (nombre === 'personas' && si) camina(ultimoMs || performance.now());
+    if (nombre === 'circulacion' && CIRC) CIRC.activa(!!si);
     if (nombre === 'nolli' && era !== capas.nolli) { if (si) armaNolli(); camaraSegun(); vuelaA(); }
     // Planta: la misma escena, vista desde arriba en ortográfica (la página pone la cámara cenital, norte arriba)
     if (nombre === 'planta' && era !== capas.planta) { camaraSegun(); vuelaA(); }
@@ -4361,6 +4366,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const IA = window.AtlampaVistasIA && RENDER ? window.AtlampaVistasIA.crea(THREE, {
     renderer, escena, pide, trabajo, render: RENDER, camara: () => cam, camP, camaraIA, estadoIA, fovIA, morfListo: () => morfP, H_INT, EL_MIN, VER
   }) : null;
+  /* ----- Diagramas › Circulación (atlampa-circulacion.js): la simulación de 3 meses ----- */
+  CIRC = window.AtlampaCirculacion ? window.AtlampaCirculacion.crea(THREE, { escena, pide, W, VER }) : null;
   const texto = TEXTO_MOD ? TEXTO_MOD.creaTexto({ THREE, trabajo, pide }) : null;
   const ext = EXTRAS && EXTRAS.crea ? EXTRAS.crea({
     THREE, G, W, rect, circ, ccw, Malla, Lineas, tapa, muros, prisma, pieza, pon, ponLineas, material, arista, linea,
