@@ -3470,7 +3470,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   }
 
   /* ----- capas ----- */
-  const capas = { modulos: !!MOD, paisaje: !!PAI, estructura: false, sol: false, flujos: false, arboles: false, postes: false, personas: false, accesos: false,
+  let CIRC = null;   // Diagramas › Circulación (atlampa-circulacion.js), se crea más abajo
+  const capas = { modulos: !!MOD, paisaje: !!PAI, estructura: false, sol: false, flujos: false, circulacion: false, arboles: false, postes: false, personas: false, accesos: false,
     nolli: false, planta: false, corte: false, esquema: false, 'instalacion-electrica': false, 'instalacion-hidraulica': false };
   function visibles() {
     seccionPendiente = true;
@@ -3743,6 +3744,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (IA) IA.pinta(cam);
     dibujaSeccion();
     if (ext.pinta) ext.pinta(cam);
+    if (CIRC) CIRC.pinta();
     if (histPinta) histPinta(cam);
     if (conEsquema || !esqLimpio) dibujaEsquema();
     if (capas.sol) {
@@ -3892,6 +3894,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (nombre === 'paisaje') aplicaEstilo();
     if (nombre === 'sol' && era !== capas.sol) { solea(ultimoMs || performance.now()); vuelaA(); }
     if (nombre === 'personas' && si) camina(ultimoMs || performance.now());
+    if (nombre === 'circulacion' && CIRC) CIRC.activa(!!si);
     if (nombre === 'nolli' && era !== capas.nolli) { if (si) armaNolli(); camaraSegun(); vuelaA(); }
     // Planta: la misma escena, vista desde arriba en ortográfica (la página pone la cámara cenital, norte arriba)
     if (nombre === 'planta' && era !== capas.planta) { camaraSegun(); vuelaA(); }
@@ -4363,6 +4366,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const IA = window.AtlampaVistasIA && RENDER ? window.AtlampaVistasIA.crea(THREE, {
     renderer, escena, pide, trabajo, render: RENDER, camara: () => cam, camP, camaraIA, estadoIA, fovIA, morfListo: () => morfP, H_INT, EL_MIN, VER
   }) : null;
+  /* ----- Diagramas › Circulación (atlampa-circulacion.js): la simulación de 3 meses ----- */
+  CIRC = window.AtlampaCirculacion ? window.AtlampaCirculacion.crea(THREE, { escena, pide, W, VER }) : null;
   const texto = TEXTO_MOD ? TEXTO_MOD.creaTexto({ THREE, trabajo, pide }) : null;
   const ext = EXTRAS && EXTRAS.crea ? EXTRAS.crea({
     THREE, G, W, rect, circ, ccw, Malla, Lineas, tapa, muros, prisma, pieza, pon, ponLineas, material, arista, linea,

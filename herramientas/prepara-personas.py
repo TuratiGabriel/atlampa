@@ -425,9 +425,16 @@ for perfil, zona in (("cultura", "cultura"), ("industria", "industria")):
         t = une(tramo(acc_cel[a["id"]], m), tramo(m, metas[r + PERFILES[perfil]]))
         agrega(perfil, lista(t) if t else None, zona)
 
-# ---- niños y paseo: la laguna, la plaza y la banqueta ----
-lag = E.pai["laguna"]
-lc = (lag["c"][0], lag["c"][1])
+# ---- niños y paseo: la laguna (o el jardín mayor del Boceto 01d), la plaza y la banqueta ----
+if "laguna" in E.pai:
+    lag = E.pai["laguna"]
+    lc = (lag["c"][0], lag["c"][1])
+    R_VUELTA = 15.5
+else:   # simulación vigente (2026-12-08): Boceto 01d, sin laguna; la vuelta es al jardín mayor, a ~5 m de su orilla
+    _jm = max(E.pai["contornos"], key=lambda g: g.area)
+    lc = (_jm.centroid.x, _jm.centroid.y)
+    lag = dict(c=lc, r=round(math.sqrt(_jm.area / math.pi), 2))
+    R_VUELTA = lag["r"] + 5.0
 
 
 def anillo(r, n=28, fase=0.0):
@@ -442,7 +449,7 @@ def anillo(r, n=28, fase=0.0):
 
 
 for r in range(PERFILES["ninos"]):
-    cs = anillo(15.5 + (r % 3) * 1.6, fase=azar.random() * 6.28)
+    cs = anillo(R_VUELTA + (r % 3) * 1.6, fase=azar.random() * 6.28)
     if len(cs) < 6:
         continue
     a = accesos[azar.choice(dos)]

@@ -21,7 +21,7 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261206-render-1'
+V = '20261208-circulacion-1'
 
 ICONOS = {
     'propuesto': '<path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/>',
@@ -38,6 +38,7 @@ ICONOS = {
     'accesos': '<path d="M5 12h14M14 7l5 5-5 5"/>',
     'personas': '<circle cx="9" cy="7" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 4a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5v2"/>',
     'flujos': '<path d="M3 17c4 0 4-10 8-10s4 10 10 2"/><path d="m18 7 3 2-2 3"/>',
+    'circulacion': '<path d="M4 20c3-6 5-6 8-3s5 3 8-3"/><path d="M4 12c3-6 5-6 8-3s5 3 8-3"/><circle cx="20" cy="5" r="1.4"/>',
     'arboles': '<path d="M12 22v-7M8 18h8M7 11a5 5 0 1 1 10 0 4 4 0 0 1-1 7H8a4 4 0 0 1-1-7Z"/>',
     'postes': '<path d="M12 22V6M7 6h10M9 2h6v4H9Z"/>',
     'esquema': '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
@@ -191,7 +192,8 @@ def pagina(k):
 CAPAS = [('modulos', 'Vivienda', True, ''), ('paisaje', 'Paisaje', True, ''), ('sol', 'Sol', False, ''),
          ('contexto', 'Contexto urbano', False, 'solo-general')]
 DIAGRAMAS = [('accesos', 'Accesos', False, ''), ('personas', 'Personas', False, ''),
-             ('flujos', 'Flujos', False, ''), ('arboles', 'Árboles', False, ''), ('postes', 'Postes', False, ''),
+             ('flujos', 'Flujos', False, ''), ('circulacion', 'Circulación (simulación 3 meses)', False, ''),
+             ('arboles', 'Árboles', False, ''), ('postes', 'Postes', False, ''),
              ('esquema', 'Esquema compositivo', False, ''), ('corte', 'Corte en planta (1.75 m)', False, '')]
 RESALTA = [('', 'Nada'), ('espacio', '<i class="hud-esp hud-esp--pub"></i>Público / <i class="hud-esp hud-esp--pri"></i>privado'), ('modulos', 'Vivienda'),
            ('comercio', 'Comercio'), ('cultura', 'Arte y cultura'), ('industria', 'Industria'),
@@ -218,6 +220,7 @@ PLANTILLA = '''<!doctype html>
 <link rel="stylesheet" href="atlampa.css?v={v}">
 <link rel="stylesheet" href="atlampa-3d-ctx.css?v={v}">
 <link rel="stylesheet" href="atlampa-vistas-ia.css?v={v}">
+<link rel="stylesheet" href="atlampa-circulacion.css?v={v}">
 <!-- Three.js 0.170.0 y los complementos que se usan van en lib/ (sin CDN): el sitio funciona sin internet -->
 <script type="importmap">{{"imports": {{"three": "./lib/three-0.170.0.module.min.js", "three/addons/": "./lib/three-0.170.0-addons/"}}}}</script>
 </head>
@@ -330,6 +333,7 @@ PLANTILLA = '''<!doctype html>
 <script src="atlampa-ventanas.js?v={v}"></script>
 <script src="atlampa-render.js?v={v}"></script>
 <script src="atlampa-vistas-ia.js?v={v}"></script>
+<script src="atlampa-circulacion.js?v={v}"></script>
 <script src="vivienda4-sur.js?v={v}"></script>
 <script src="atlampa-geo.js?v={v}"></script>
 <script src="atlampa-pagina.js?v={v}"></script>
