@@ -209,7 +209,8 @@
         hud.barra.style.setProperty('--avance', (t / DURACION * 100).toFixed(2) + '%');
         hud.fecha.textContent = t >= DURACION ? '13 semanas · lo más pisado y los ejes'
           : 'Semana ' + x.s + ' · ' + (DIAS[x.n] || x.n) + (x.ll ? ' · lluvia' : '') + (x.ev && x.ev.length ? ' · ' + x.ev.join(', ') : '');
-        hud.cifra.textContent = t >= DURACION ? '' : x.p.toLocaleString('es-MX') + ' personas-viaje ese día';
+        hud.cifra.textContent = t >= DURACION ? '' : x.p.toLocaleString('es-MX') + ' personas-viaje' +
+          (x.um != null ? ' · mercado al ' + Math.round(x.um * 100) + ' % · cultura al ' + Math.round(x.uc * 100) + ' %' : '');
         hud.play.setAttribute('aria-label', jugando ? 'Pausa' : 'Reproducir');
         hud.play.classList.toggle('circ-hud__play--pausa', jugando);
       }

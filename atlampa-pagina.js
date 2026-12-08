@@ -1560,9 +1560,11 @@
       return result;
     };
   });
+  var hoverPend = null, ultimaRueda = 0;
   zona.addEventListener('wheel', function (ev) {
     if (!dib) return;   // el motor 3D todavía carga
     ev.preventDefault();
+    ultimaRueda = performance.now(); clearTimeout(hoverPend);
     if (yendo) return;
     if (historiaActiva) sincronizaHistoria();
     var c = enCuadro(ev), d = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
@@ -1588,7 +1590,21 @@
   zona.addEventListener('pointermove', function (ev) {
     if (!dib) return;   // el motor 3D todavía carga
     var p = dedos[ev.pointerId];
-    if (!p) { if (!historiaActiva && !renderAct && ev.pointerType === 'mouse' && !yendo) tooltip(dib.apartadoEn(ev), ev); return; }   // (en el render no se eligen usos)
+    if (!p) {   // (en el render no se eligen usos)
+      // Fluidez (2026-12-08): el uso bajo el cursor cuesta un rayo de ~35 ms; se busca cuando el ratón se detiene
+      // (90 ms quieto), no en cada movimiento, y no mientras se hace zoom con la rueda
+      clearTimeout(hoverPend);
+      if (!historiaActiva && !renderAct && ev.pointerType === 'mouse' && !yendo) {
+        var hx = ev.clientX, hy = ev.clientY;
+        hoverPend = setTimeout(function () {
+          hoverPend = null;
+          if (Object.keys(dedos).length || yendo || renderAct || performance.now() - ultimaRueda < 300) return;
+          var e2 = { clientX: hx, clientY: hy, pointerType: 'mouse' };
+          tooltip(dib.apartadoEn(e2), e2);
+        }, 90);
+      }
+      return;
+    }
     if (yendo) return;
     var r = zona.getBoundingClientRect(), n = Object.keys(dedos).length, dx = ev.clientX - p.x, dy = ev.clientY - p.y;
     recorrido += Math.abs(dx) + Math.abs(dy);

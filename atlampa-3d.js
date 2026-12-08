@@ -3789,13 +3789,21 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     ponCamara();
   }
   // el punto del modelo bajo el cursor (o del piso; o el que se mira)
+  /* Fluidez (2026-12-08): un rayo contra el modelo cuesta ~35–40 ms (≈630 mil triángulos sin índice). En un gesto de
+     rueda el punto bajo el cursor no cambia (el zoom lo deja quieto en pantalla), así que se calcula una vez y se reusa
+     mientras siguen llegando golpes (< 300 ms entre uno y otro) con el cursor en el mismo lugar. */
+  let puntoCache = null;
   function puntoEn(fx, fy) {
+    const ahora = performance.now(), pc = puntoCache;
+    if (pc && ahora - pc.t < 300 && Math.abs(pc.fx - fx) < 0.003 && Math.abs(pc.fy - fy) < 0.003) { pc.t = ahora; return pc.p.clone(); }
     ndc.set(fx * 2 - 1, -(fy * 2 - 1));
     ray.setFromCamera(ndc, cam);
     const hit = ray.intersectObjects(visiblesPicables().concat(suelos), false)[0];
-    if (hit) return hit.point;
-    const p = new THREE.Vector3();
-    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : base.c.clone();
+    let p;
+    if (hit) p = hit.point;
+    else { p = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) p = base.c.clone(); }
+    puntoCache = { t: ahora, fx, fy, p: p.clone() };
+    return p;
   }
   // Eje del giro. Con el zoom hacia el cursor y el paneo, base.c (lo que se
   // mira) se queda flotando, lejos del modelo o junto a la cámara, y girar
