@@ -26,7 +26,7 @@ export function puestos(mundo, aX, aZ) {
     // la huella (2.4 × 1.4 + paso) debe estar libre
     let libre = true;
     for (let du = -1.6; du <= 1.6 && libre; du += 0.5) for (let dv = -1.2; dv <= 1.2; dv += 0.5) if (mundo.bloqueado(aX(u + du), aZ(v + dv))) { libre = false; break; }
-    if (!libre || r() < 0.15) continue;
+    if (!libre || r() < 0.15 || u > 539) continue; // franja oriente: huertos (ver huertos())
     const x = aX(u), z = aZ(v), giro = r() < 0.5 ? 0 : Math.PI;
     const m = new THREE.Matrix4().makeRotationY(giro).setPosition(x, 0.15, z);
     mesa.push(new THREE.BoxGeometry(2.4, 0.06, 1.2).translate(0, 0.9, 0).applyMatrix4(m));
@@ -227,4 +227,33 @@ export function mobiliario(mundo, D, G, aX, aZ, copasCorte = []) {
   const malla = (gs, mat) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = me.receiveShadow = true; grupo.add(me); };
   malla(postes, acero); malla(cabezas, lamp); malla(tablas, madera); malla(patas, acero);
   return { grupo, bancas };
+}
+
+// ---------- huertos en la planta baja de la nave sur (franja oriente; SUPUESTO de trazo) ----------
+// camas elevadas de 1.2 × 4 m con pasillos de 1 m; lechugas, milpa baja y jitomate en tutores
+export function huertos(mundo, aX, aZ, H) {
+  const grupo = new THREE.Group(), r = azar(77);
+  const cama = [], tierra = [], hoja = [], jito = [], tutor = [];
+  for (let u = H.u0 + 0.8; u < H.u1 - 0.8; u += 2.3) for (let v = H.v0 + 2.5; v < H.v1 - 2.5; v += 5.2) {
+    let ok = true;
+    for (let du = -0.7; du <= 0.7 && ok; du += 0.35) for (let dv = -2.1; dv <= 2.1; dv += 0.5) if (mundo.bloqueado(aX(u + du), aZ(v + dv)) || mundo.alturaPiso(aX(u + du), aZ(v + dv)) > 0.5) { ok = false; break; }
+    if (!ok) continue;
+    const x = aX(u), z = aZ(v);
+    cama.push(new THREE.BoxGeometry(1.25, 0.45, 4.1).translate(x, 0.15 + 0.225, z).toNonIndexed());
+    tierra.push(new THREE.BoxGeometry(1.1, 0.04, 3.95).translate(x, 0.15 + 0.46, z).toNonIndexed());
+    const tipo = r();
+    for (let k = 0; k < 8; k++) for (const s of [-0.3, 0.3]) {
+      const px = x + s, pz = z - 1.7 + k * 0.48;
+      if (tipo < 0.5) hoja.push(new THREE.IcosahedronGeometry(0.16 + r() * 0.05, 0).scale(1, 0.6, 1).translate(px, 0.72, pz).toNonIndexed());
+      else if (tipo < 0.8) { tutor.push(new THREE.BoxGeometry(0.02, 0.9, 0.02).translate(px, 1.05, pz).toNonIndexed()); hoja.push(new THREE.IcosahedronGeometry(0.14, 0).scale(0.8, 1.6, 0.8).translate(px, 0.95, pz).toNonIndexed()); if (r() < 0.6) jito.push(new THREE.IcosahedronGeometry(0.05, 0).translate(px + 0.06, 0.85 + r() * 0.3, pz).toNonIndexed()); }
+      else hoja.push(new THREE.ConeGeometry(0.08, 0.7, 5).translate(px, 0.95, pz).toNonIndexed());
+    }
+  }
+  const malla = (gs, mat) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = me.receiveShadow = true; grupo.add(me); };
+  malla(cama, new THREE.MeshStandardMaterial({ map: tex(texMadera()), color: 0x9a7350, roughness: 0.8 }));
+  malla(tierra, new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 1 }));
+  malla(hoja, new THREE.MeshStandardMaterial({ color: 0x4f9a3a, roughness: 0.75, flatShading: true }));
+  malla(jito, new THREE.MeshStandardMaterial({ color: 0xd8321e, roughness: 0.5 }));
+  malla(tutor, new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.9 }));
+  return grupo;
 }

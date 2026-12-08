@@ -36,30 +36,46 @@ export const ESTADOS = ['calorCorp', 'estres', 'atencion', 'fatiga', 'hambre', '
 // por segundo de juego; sube[k] multiplica el estímulo, baja[k] el alivio; base < 0 = recuperación propia en calma
 // calorX = calor por encima de confort (0.35 ≈ límite UTCI 'sin estrés térmico' en esta escala, supuesto)
 const DIN = {
-  estres: { base: -0.002, sube: { calorX: 0.008, ruido: 0.004, gente: 0.004, demanda: 0.004 }, baja: { verde: 0.007, agua: 0.006, refugio: 0.005 } },
+  estres: { base: -0.002, sube: { calorX: 0.008, ruido: 0.004, gente: 0.004, demanda: 0.004 }, baja: { verde: 0.007, agua: 0.006, refugio: 0.005, carrera: 0.008 } }, // correr baja el estrés (ejercicio aerobio agudo; coeficiente SUPUESTO)
   atencion: { base: -0.002, sube: { demanda: 0.010, ruido: 0.004 }, baja: { verde: 0.008, agua: 0.006 } },
   fatiga: { base: 0.0, sube: { marcha: 0.004, carrera: 0.012, calorX: 0.004 }, baja: { asiento: 0.03, refugio: 0.004, quieto: 0.004 } },
   hambre: { base: 0.0015, sube: { carrera: 0.002 }, baja: { comida: 0.08 } },
   sueno: { base: 0.0008, sube: {}, baja: { recamara: 0.05 } },
 };
 
-// MEDALLAS = 4 CATEGORÍAS del proyecto (Gabriel, 2026-12-07): espacio público, paisajismo, bioclimática, funciones.
+// MEDALLAS = 7 CATEGORÍAS del proyecto (Gabriel, 2026-12-07): espacio público, paisajismo, bioclimática, funciones,
+// arte y cultura, conectividad (2 Ecobici junto al predio, llegada desde Buenavista) y ocio (se gana cuando se acumulan varias).
 // Cada LOGRO suma a una categoría. Los de zona se ganan solos (estado que mejora estando dentro, umbral = caída mínima);
-// los de acción (sentarse, comer) los otorga juego.js con neuro.otorga(id).
-export const CATEGORIAS = ['espacio-publico', 'paisajismo', 'bioclimatica', 'funciones'];
+// los de acción o paso de historia los otorga juego.js con neuro.otorga(id). h = historias donde aparece (sin h = en todas).
+export const CATEGORIAS = ['espacio-publico', 'paisajismo', 'bioclimatica', 'funciones', 'arte-cultura', 'conectividad', 'ocio'];
 export const ESTRATEGIAS = [
-  // historia del residente que vuelve a casa (orden del recorrido)
-  { id: 'primeros-pasos', cat: 'espacio-publico', estado: 'calorCorp', umbral: 0.15, mueve: 'plaza que el aro le cortó a las naves: quieta, fresca, arbolada' },
-  { id: 'banca', cat: 'paisajismo', accion: true, mueve: 'sentarse bajo la copa: parpadeo lento, estrés −25 %' },
-  { id: 'comer', cat: 'funciones', accion: true, mueve: 'comprar y comer en un local del mercado: hambre↓, humor a amarillo' },
-  { id: 'depa-fresco', cat: 'bioclimatica', estado: 'sueno', umbral: 0.3, mueve: 'recámara al oriente, fresca y en penumbra: se duerme' },
-  // libres, en cualquier historia (SUPUESTO de categoría)
+  // residente que vuelve a casa
+  { id: 'primeros-pasos', cat: 'espacio-publico', h: ['residente'], estado: 'calorCorp', umbral: 0.15, mueve: 'plaza que el aro le cortó a las naves: quieta, fresca, arbolada' },
+  { id: 'banca', cat: 'paisajismo', h: ['residente', 'oficinista'], accion: true, mueve: 'sentarse bajo la copa: parpadeo lento, estrés −25 %' },
+  { id: 'comer', cat: 'funciones', h: ['residente', 'oficinista'], accion: true, mueve: 'comprar y comer en un local del mercado: hambre↓, humor a amarillo' },
+  { id: 'depa-fresco', cat: 'bioclimatica', h: ['residente'], estado: 'sueno', umbral: 0.3, mueve: 'recámara al oriente, fresca y en penumbra: se duerme' },
+  // deportista: llega en Ecobici a correr al aro (SUPUESTO de recorrido según Gabriel)
+  { id: 'bici-llega', cat: 'conectividad', h: ['deportista'], accion: true, mueve: 'deja la Ecobici en la estación junto al predio' },
+  { id: 'vuelta-aro', cat: 'espacio-publico', h: ['deportista'], accion: true, mueve: 'una vuelta corriendo bajo el aro: fatiga↑, estrés↓' },
+  { id: 'locales', cat: 'funciones', h: ['deportista'], accion: true, mueve: 'pasa frente a los locales comerciales de la vivienda' },
+  { id: 'horticultura', cat: 'paisajismo', h: ['deportista'], accion: true, mueve: 'huertos en la planta baja de la nave sur' },
+  { id: 'despensa', cat: 'funciones', h: ['deportista'], accion: true, mueve: 'hace la despensa en el mercado' },
+  { id: 'bici-sale', cat: 'conectividad', h: ['deportista', 'oficinista'], accion: true, mueve: 'toma una Ecobici para irse a casa' },
+  // oficinista: llega desde Buenavista, trabaja en la nave industrial, baja al lunch, regresa y se va en Ecobici
+  { id: 'buenavista', cat: 'conectividad', h: ['oficinista'], accion: true, mueve: 'llega caminando desde Buenavista por Clavel (SUPUESTO de ruta)' },
+  { id: 'oficina', cat: 'funciones', h: ['oficinista'], accion: true, mueve: 'jornada en la nave industrial (oficinas)' },
+  // libres
+  { id: 'cultura', cat: 'arte-cultura', accion: true, mueve: 'pasa por los pabellones de arte y cultura bajo el aro' },
+  { id: 'ocio', cat: 'ocio', accion: true, mueve: 'se acumulan comida, espacio público, cultura, paisaje y conexión (≥ 3 categorías)' },
   { id: 'sombra-arbolada', cat: 'paisajismo', estado: 'calorCorp', umbral: 0.2, mueve: 'calor↓ bajo copas' },
   { id: 'aro-sombra', cat: 'bioclimatica', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ refugio↑ bajo el aro (losa a +10 m)' },
   { id: 'planta-libre', cat: 'bioclimatica', estado: 'estres', umbral: 0.12, mueve: 'refugio↑ calor↓ bajo los módulos sobre columnas' },
   { id: 'laguna', cat: 'paisajismo', estado: 'estres', umbral: 0.15, mueve: 'agua↑ calor↓ evaporación, vista abierta' },
   { id: 'jardin-restaurador', cat: 'paisajismo', estado: 'atencion', umbral: 0.15, mueve: 'verde↑ demanda↓ ruido↓' },
 ];
+export const enHistoria = (s, h) => !s.h || s.h.includes(h);
+// ocio (SUPUESTO): cuando en una misma partida hay logros de 3 o más de estas categorías
+const OCIO = ['funciones', 'espacio-publico', 'arte-cultura', 'paisajismo', 'conectividad'];
 
 export class Neuro {
   constructor() {
@@ -85,18 +101,26 @@ export class Neuro {
       e[k] = Math.max(0, Math.min(1, e[k] + v * dt));
     }
     for (const s of ESTRATEGIAS) {
-      if (s.accion || !s.en || this.medallas.has(s.id)) continue;
+      if (s.accion || !s.en || this.medallas.has(s.id) || (this.historia && !enHistoria(s, this.historia))) continue;
       const dentro = s.en(x, z);
       if (dentro && this.entrada[s.id] === undefined) this.entrada[s.id] = Math.max(e[s.estado], this.pico(s.estado));
       if (!dentro) { delete this.entrada[s.id]; continue; }
-      if (this.entrada[s.id] - e[s.estado] >= s.umbral) { this.medallas.add(s.id); this.alGanar && this.alGanar(s); }
+      if (this.entrada[s.id] - e[s.estado] >= s.umbral) { this.medallas.add(s.id); this.alGanar && this.alGanar(s); this.revisaOcio(); }
     }
     this.humor += (this.humorMeta - this.humor) * Math.min(1, dt * 0.8);
     this._pico = this._pico || {};
     for (const k of ESTADOS) this._pico[k] = Math.max(e[k], (this._pico[k] || 0) * Math.exp(-dt / 20)); // memoria ~20 s del peor valor reciente
   }
 
-  otorga(id) { if (this.medallas.has(id)) return; const s = ESTRATEGIAS.find((q) => q.id === id); this.medallas.add(id); this.alGanar && this.alGanar(s); }
+  otorga(id) {
+    if (this.medallas.has(id)) return; const s = ESTRATEGIAS.find((q) => q.id === id); this.medallas.add(id); this.alGanar && this.alGanar(s);
+    this.revisaOcio();
+  }
+  revisaOcio() {
+    if (this.medallas.has('ocio')) return;
+    const cats = new Set([...this.medallas].map((id) => ESTRATEGIAS.find((q) => q.id === id).cat).filter((c) => OCIO.includes(c)));
+    if (cats.size >= 3) setTimeout(() => this.otorga('ocio'), 1800);
+  }
 
   pico(k) { return (this._pico && this._pico[k]) || 0; }
 }

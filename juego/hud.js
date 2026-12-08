@@ -14,6 +14,7 @@ const G = {
   sueno(c) { c.beginPath(); c.arc(0, 0, 0.62, 0.9, 5.4); c.arc(0.28, -0.18, 0.5, 4.7, 1.4, true); c.fill(); },
 };
 // íconos de estrategia (mismos ids que neuro.js)
+const bici = (c) => { c.lineWidth = 0.1; for (const x of [-0.45, 0.45]) { c.beginPath(); c.arc(x, 0.3, 0.3, 0, 6.283); c.stroke(); } c.beginPath(); c.moveTo(-0.45, 0.3); c.lineTo(-0.1, -0.2); c.lineTo(0.3, -0.2); c.lineTo(0.45, 0.3); c.moveTo(-0.1, -0.2); c.lineTo(0.05, 0.3); c.lineTo(0.3, -0.2); c.moveTo(-0.2, -0.38); c.lineTo(0.02, -0.38); c.moveTo(0.3, -0.2); c.lineTo(0.25, -0.45); c.stroke(); };
 const I = {
   'sombra-arbolada'(c) { c.beginPath(); c.arc(0, -0.25, 0.5, 0, 6.283); c.fill(); c.fillRect(-0.07, 0.15, 0.14, 0.55); },
   'aro-sombra'(c) { c.lineWidth = 0.2; c.beginPath(); c.ellipse(0, -0.2, 0.7, 0.3, 0, 0, 6.283); c.stroke(); c.lineWidth = 0.1; for (const x of [-0.5, 0.5]) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 0.7); c.stroke(); } },
@@ -24,6 +25,15 @@ const I = {
   'primeros-pasos'(c) { for (const [x, y, r] of [[-0.3, 0.25, 0.2], [0.3, -0.3, -0.2]]) { c.save(); c.translate(x, y); c.rotate(r); c.beginPath(); c.ellipse(0, 0, 0.17, 0.3, 0, 0, 6.283); c.fill(); for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(-0.1 + k * 0.1, -0.4, 0.055, 0, 6.283); c.fill(); } c.restore(); } },
   banca(c) { c.fillRect(-0.75, -0.05, 1.5, 0.16); c.fillRect(-0.75, -0.45, 1.5, 0.12); c.fillRect(-0.65, 0.1, 0.12, 0.5); c.fillRect(0.53, 0.1, 0.12, 0.5); },
   comer(c) { c.beginPath(); c.arc(0, 0.2, 0.7, Math.PI, 0); c.closePath(); c.fill(); c.lineWidth = 0.1; for (const x of [-0.35, 0, 0.35]) { c.beginPath(); c.arc(x, -0.05, 0.12, Math.PI, 0); c.stroke(); } },
+  'bici-llega'(c) { bici(c); }, 'bici-sale'(c) { bici(c); },
+  'vuelta-aro'(c) { c.lineWidth = 0.12; c.beginPath(); c.ellipse(0, 0.1, 0.75, 0.42, 0, 0, 6.283); c.stroke(); c.beginPath(); c.arc(0.05, -0.55, 0.13, 0, 6.283); c.fill(); c.beginPath(); c.moveTo(0.05, -0.4); c.lineTo(-0.05, -0.05); c.lineTo(-0.3, 0.15); c.moveTo(-0.05, -0.05); c.lineTo(0.25, 0.1); c.moveTo(-0.3, -0.3); c.lineTo(0.02, -0.28); c.lineTo(0.3, -0.42); c.stroke(); },
+  locales(c) { c.fillRect(-0.75, -0.6, 1.5, 0.22); c.fillRect(-0.75, -0.3, 0.12, 0.95); c.fillRect(0.63, -0.3, 0.12, 0.95); c.fillRect(-0.45, -0.18, 0.9, 0.45); c.fillRect(-0.15, 0.35, 0.3, 0.3); },
+  horticultura(c) { c.fillRect(-0.75, 0.35, 1.5, 0.3); for (const x of [-0.45, 0, 0.45]) { c.beginPath(); c.moveTo(x, 0.35); c.quadraticCurveTo(x - 0.3, 0.0, x - 0.05, -0.35); c.quadraticCurveTo(x + 0.25, -0.05, x, 0.35); c.fill(); } },
+  despensa(c) { c.beginPath(); c.moveTo(-0.6, -0.25); c.lineTo(0.6, -0.25); c.lineTo(0.5, 0.7); c.lineTo(-0.5, 0.7); c.closePath(); c.fill(); c.lineWidth = 0.1; c.beginPath(); c.arc(0, -0.25, 0.3, Math.PI, 0); c.stroke(); },
+  buenavista(c) { c.beginPath(); c.roundRect(-0.5, -0.7, 1, 1.15, 0.25); c.fill(); c.globalCompositeOperation = 'destination-out'; c.fillRect(-0.35, -0.5, 0.7, 0.35); c.beginPath(); c.arc(-0.22, 0.2, 0.09, 0, 6.283); c.arc(0.22, 0.2, 0.09, 0, 6.283); c.fill(); c.globalCompositeOperation = 'source-over'; c.lineWidth = 0.1; c.beginPath(); c.moveTo(-0.35, 0.45); c.lineTo(-0.6, 0.75); c.moveTo(0.35, 0.45); c.lineTo(0.6, 0.75); c.stroke(); },
+  oficina(c) { c.fillRect(-0.75, -0.3, 1.5, 0.95); c.lineWidth = 0.13; c.strokeRect(-0.28, -0.6, 0.56, 0.3); },
+  cultura(c) { c.fillRect(-0.75, -0.7, 1.5, 0.18); c.fillRect(-0.75, 0.55, 1.5, 0.15); for (const x of [-0.5, -0.17, 0.17, 0.5]) c.fillRect(x - 0.07, -0.5, 0.14, 1.05); },
+  ocio(c) { c.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k / 10 * 6.283, r = k % 2 ? 0.32 : 0.75; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill(); },
   'depa-fresco'(c) { c.fillRect(-0.75, 0.05, 1.5, 0.35); c.fillRect(-0.75, -0.3, 0.35, 0.35); c.fillRect(-0.8, 0.4, 0.1, 0.3); c.fillRect(0.7, 0.4, 0.1, 0.3); },
 };
 
@@ -33,11 +43,15 @@ const C = {
   paisajismo: I['jardin-restaurador'],
   bioclimatica(c) { c.beginPath(); c.arc(0, -0.05, 0.38, Math.PI, 0); c.fill(); c.lineWidth = 0.12; for (let k = 0; k < 5; k++) { const a = Math.PI + (k + 0.5) / 5 * Math.PI; c.beginPath(); c.moveTo(Math.cos(a) * 0.5, -0.05 + Math.sin(a) * 0.5); c.lineTo(Math.cos(a) * 0.72, -0.05 + Math.sin(a) * 0.72); c.stroke(); } for (const y of [0.22, 0.48]) { c.beginPath(); c.moveTo(-0.7, y); c.bezierCurveTo(-0.35, y - 0.15, -0.1, y + 0.15, 0.2, y); c.bezierCurveTo(0.4, y - 0.12, 0.55, y - 0.06, 0.7, y); c.stroke(); } },
   funciones: I.mercado,
+  'arte-cultura': I.cultura,
+  conectividad: bici,
+  ocio: I.ocio,
 };
 // historias (pantalla de inicio, sin texto)
 const H = {
   residente(c) { c.beginPath(); c.moveTo(-0.7, -0.05); c.lineTo(0, -0.7); c.lineTo(0.7, -0.05); c.lineTo(0.55, -0.05); c.lineTo(0.55, 0.7); c.lineTo(-0.55, 0.7); c.lineTo(-0.55, -0.05); c.closePath(); c.fill(); c.globalCompositeOperation = 'destination-out'; c.fillRect(-0.15, 0.25, 0.3, 0.45); c.globalCompositeOperation = 'source-over'; },
   oficinista(c) { c.fillRect(-0.75, -0.3, 1.5, 0.95); c.lineWidth = 0.13; c.strokeRect(-0.28, -0.6, 0.56, 0.3); c.globalCompositeOperation = 'destination-out'; c.fillRect(-0.75, 0.05, 1.5, 0.08); c.globalCompositeOperation = 'source-over'; },
+  deportista(c) { I['vuelta-aro'](c); },
   tercera(c) { c.setLineDash([0.18, 0.14]); c.lineWidth = 0.1; c.beginPath(); c.arc(0, -0.3, 0.26, 0, 6.283); c.stroke(); c.beginPath(); c.moveTo(-0.55, 0.7); c.quadraticCurveTo(-0.5, 0.05, 0, 0.05); c.quadraticCurveTo(0.5, 0.05, 0.55, 0.7); c.stroke(); c.setLineDash([]); },
 };
 const candado = (c) => { c.lineWidth = 0.14; c.beginPath(); c.arc(0, -0.15, 0.28, Math.PI, 0); c.stroke(); c.fillRect(-0.4, -0.15, 0.8, 0.62); };
@@ -60,6 +74,7 @@ export class Hud {
     ajusta(); addEventListener('resize', ajusta);
   }
 
+  usa(ids) { this.est = ids; } // logros de la historia en curso
   gana(id) { this.brillo[this.catDe[id] || id] = 1; }
   // «+tranquilidad» y similares, sin letras: un + y el glifo del estado suben desde la corona
   flota(glifo, col = [150, 225, 200]) { this.flotan.push({ glifo, col, t: 0 }); }
@@ -178,7 +193,7 @@ export class Hud {
       g.restore();
     }
     // bandeja de medallas por categoría: arriba a la derecha; el hexágono se llena de oro con cada logro de su categoría
-    const n = this.cats.length, s = u * 0.72;
+    const n = this.cats.length, s = u * 0.6;
     this.cats.forEach((cat, i) => {
       const x = W - u * 1.3 - (n - 1 - i) * s * 2.2, y = u * 1.3, b = this.brillo[cat] || 0;
       const tot = this.est.filter((id) => this.catDe[id] === cat).length, gan = this.est.filter((id) => this.catDe[id] === cat && medallas.has(id)).length, f = tot ? gan / tot : 0;

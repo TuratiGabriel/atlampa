@@ -6,10 +6,11 @@ import { crearCieloVis } from './cielo.js';
 import { arboles, arbustos, agaves, pasto } from './vegetacion.js';
 import { poblacion } from './personas.js';
 import { Control } from './control.js';
-import { Neuro, ESTRATEGIAS, CATEGORIAS } from './neuro.js';
+import { Neuro, ESTRATEGIAS, CATEGORIAS, enHistoria } from './neuro.js';
+import { crearHistorias, estacionesBici, ORDEN } from './historias.js';
 import { Hud } from './hud.js';
 import { Secuencia } from './secuencia.js';
-import { METAS, puestos, Guia, recamara, mobiliario } from './recorrido.js';
+import { METAS, puestos, Guia, recamara, mobiliario, huertos } from './recorrido.js';
 import { autos } from './autos.js';
 import { Ambiente } from './audio.js';
 
@@ -116,6 +117,9 @@ const AU = autos(window.ATLAMPA_DATOS, mundo, aX, aZ, aU, aV); esc.add(AU.grupo)
 const MOB = mobiliario(mundo, window.ATLAMPA_DATOS, G, aX, aZ, A.copas.filter((c) => enCorte(c.x, c.z))); esc.add(MOB.grupo);
 // mercado: puestos en la nave sur, con su marchante
 const PU = puestos(mundo, aX, aZ); esc.add(PU.grupo);
+// tres historias: pasos sobre lugares reales; estaciones de bici compartida y huertos de la nave sur
+const HIS = crearHistorias({ mundo, MOB, PU, METAS, G, D: window.ATLAMPA_DATOS, aX, aZ, aU, aV });
+esc.add(estacionesBici(HIS.estaciones, aX, aZ, mundo)); esc.add(huertos(mundo, aX, aZ, HIS.HUERTO));
 for (const p of PU.lista) fijos.push({ x: p.vendedor.x, z: p.vendedor.z, rot: p.vendedor.rot });
 // recámara del depa fresco (lejos del mundo, se entra por corte)
 const REC = recamara(); esc.add(REC.grupo);
@@ -238,25 +242,32 @@ function rielAro(x, z) {
 let vistoAro = false;
 const dentroAro = (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); return r > A0.ri && r < A0.re; };
 // ---------- tres historias (pantalla de inicio sin texto) ----------
-// residente que vuelve a casa (abierta) · oficinista (se abre al terminar la del residente) · tercera (por definir con Gabriel)
-const HISTORIAS = ['residente', 'oficinista', 'tercera'];
-const abiertas = (() => { try { return JSON.parse(localStorage.getItem('atlampa-historias')) || ['residente']; } catch { return ['residente']; } })();
+// residente que vuelve a casa (abierta) → deportista (Ecobici, aro, huertos, despensa) → oficinista (oficina, lunch, Ecobici).
+// Cada una se abre al terminar la anterior (localStorage).
+const abiertas = (() => { try { const a = JSON.parse(localStorage.getItem('atlampa-historias')); return Array.isArray(a) ? a.filter((h) => ORDEN.includes(h)) : ['residente']; } catch { return ['residente']; } })();
+{ const n = Math.max(0, ...abiertas.map((h) => ORDEN.indexOf(h))); abiertas.length = 0; abiertas.push(...ORDEN.slice(0, n + 1)); } // siempre en orden: si una está abierta, las anteriores también
 let eligiendo = !(qs.has('sincine') || qs.has('uv') || qs.has('cam')), sel = 0, historia = 'residente', _lado = 0, _ok = true;
-if (!eligiendo) seq.fundido(0, 800);
 function elige(dt) {
   const T = ctl.teclas, g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
   const ax = g ? (g.axes[0] || 0) + (g.buttons[15] && g.buttons[15].pressed ? 1 : 0) - (g.buttons[14] && g.buttons[14].pressed ? 1 : 0) : 0;
   const lado = (T.has('ArrowRight') || T.has('KeyD') || ax > 0.5 ? 1 : 0) - (T.has('ArrowLeft') || T.has('KeyA') || ax < -0.5 ? 1 : 0);
-  if (lado && lado !== _lado) sel = (sel + lado + HISTORIAS.length) % HISTORIAS.length;
+  if (lado && lado !== _lado) sel = (sel + lado + ORDEN.length) % ORDEN.length;
   _lado = lado;
   const ok = (g && g.buttons[0] && g.buttons[0].pressed) || T.has('Enter') || T.has('Space') || T.has('KeyE');
   if (ok && !_ok) {
-    if (abiertas.includes(HISTORIAS[sel])) { eligiendo = false; historia = HISTORIAS[sel]; seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada', desde: 0.5 }); } // la 2.ª mitad es el clip de Wan
+    if (abiertas.includes(ORDEN[sel])) empiezaHistoria(ORDEN[sel], true);
     else { hud.tiembla = 1; ctl.vibra(0.3, 120); }
   }
   _ok = ok;
-  hud.menu(dt, sel, abiertas, HISTORIAS);
+  hud.menu(dt, sel, abiertas, ORDEN);
 }
+// hora del día de cada historia: dial del HUD y sol (motor.horaJuego, si el motor lo atiende; ?hora= manda)
+function ponHora(h, dia = 132) { hud.fecha = [5, h]; motor.horaJuego = h; motor.diaJuego = dia; motor._tSol = 0; }
+function desbloquea() {
+  const sig = ORDEN[ORDEN.indexOf(historia) + 1];
+  if (sig && !abiertas.includes(sig)) { abiertas.push(sig); try { localStorage.setItem('atlampa-historias', JSON.stringify(abiertas)); } catch {} }
+}
+function terminaHistoria() { desbloquea(); setTimeout(() => { final = 0.001; seq.fundido(1, 2500); }, 1500); }
 
 // ---------- recorrido: metas en orden, guía de pétalos, entrada al depa y final ----------
 const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
@@ -266,14 +277,54 @@ const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
   if (mejor < 15) { m.u = m.u2 + 1.2; m.v = m.v2; }
 }
 let meta = 0, final = 0;
-// HISTORIA DEL RESIDENTE que vuelve a casa: calle caliente → plaza del corte del aro (primeros pasos) → banca bajo la copa
-// → un local del mercado (comer) → su depa. Las otras dos historias (oficinista y una tercera) quedan por definir.
-const RUTA = (() => {
-  const bc = MOB.bancas.filter((b) => b.corte), ini = [ctl.x, ctl.z];
-  const b = bc.sort((p, q) => Math.hypot(p.x - ini[0], p.z - ini[1]) - Math.hypot(q.x - ini[0], q.z - ini[1]))[0] || MOB.bancas[0];
-  const p = PU.lista.slice().sort((m, n) => Math.hypot(m.x - b.x, m.z - b.z) - Math.hypot(n.x - b.x, n.z - b.z))[0];
-  return [{ id: 'banca', u: aU(b.x), v: aV(b.z), r: 1.6, b }, { id: 'puesto', u: aU(p.x), v: aV(p.z), r: 2.4, p }, METAS.find((q) => q.id === 'depa')];
-})();
+let RUTA = [];
+function empiezaHistoria(nombre, conCine) {
+  eligiendo = false; historia = nombre; neuro.historia = nombre;
+  const h = HIS.H[nombre]; RUTA = h.pasos(); meta = 0;
+  for (const m of RUTA) if (m.tipo === 'vuelta') { m.k = 0; m.u = m.marcas[0].u; m.v = m.marcas[0].v; }
+  hud.usa(ESTRATEGIAS.filter((q) => enHistoria(q, nombre)).map((q) => q.id));
+  if (!qs.has('cam') && !qs.has('uv')) { ctl.x = h.inicio.x; ctl.z = h.inicio.z; ctl.yaw = h.inicio.yaw; ctl.pitch = 0.02; }
+  ponHora(h.hora, h.dia);
+  vistoAro = nombre !== 'residente'; // el vuelo por el aro es de la llegada del residente
+  if (nombre !== 'residente') { neuro.e.calorCorp = 0.35; neuro.e.hambre = 0.35; neuro.e.sueno = 0.15; neuro.e.estres = 0.45; } // mañana (SUPUESTO)
+  if (h.llegada && conCine) { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada', desde: 0.5 }); } // la 2.ª mitad es el clip de Wan
+  else seq.fundido(0, 1500);
+}
+// ¿se cumplió el paso m? (algunos piden la acción: A / E)
+function pasoHecho(m) {
+  switch (m.tipo) {
+    case 'banca': return neuro.medallas.has('banca');
+    case 'puesto': return neuro.medallas.has(m.modo === 'despensa' ? 'despensa' : 'comer');
+    case 'depa': if (cerca(m)) { lugar = 'subiendo'; entrarDepa(); return true; } return false;
+    case 'pasa': if (cerca(m)) { neuro.otorga(m.logro); return true; } return false;
+    case 'vuelta':
+      if (cerca(m)) {
+        m.k++; ctl.vibra(0.12, 50);
+        if (m.k >= m.marcas.length) { neuro.otorga(m.logro); return true; }
+        m.u = m.marcas[m.k].u; m.v = m.marcas[m.k].v;
+      }
+      return false;
+    case 'bici':
+      if (!cerca(m)) return false;
+      hud.indica = 'bici-llega';
+      if (ctl.accion) { neuro.otorga(m.logro); ctl.vibra(0.25, 90); if (m.fin) terminaHistoria(); return true; }
+      return false;
+    case 'trabajo':
+      if (m.hecho) return true;
+      if (m.enCurso || !cerca(m)) return false;
+      hud.indica = 'oficina';
+      if (ctl.accion) { // jornada: fundido a negro, el reloj salta, el cuerpo carga el día
+        m.enCurso = true; seq.fundido(1, 900);
+        setTimeout(() => {
+          ponHora(m.hora); const e = neuro.e;
+          e.fatiga = Math.min(1, e.fatiga + 0.25); e.estres = Math.min(1, e.estres + 0.12); e.hambre = Math.min(1, e.hambre + 0.3); e.atencion = Math.min(1, e.atencion + 0.3);
+          neuro.otorga('oficina'); m.hecho = true; seq.fundido(0, 1500);
+        }, 1400);
+      }
+      return false;
+  }
+  return cerca(m);
+}
 const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r;
 // subida al depa: la torre más alta del predio y, frente a ella, un punto de plaza a cielo abierto (ahí cae la meta)
 const TORRE = (() => {
@@ -307,7 +358,7 @@ async function entrarDepa() {
   calor = 0.45;
 }
 neuro.alGanar = ((previo) => (s) => { previo(s); if (s.id === 'depa-fresco') setTimeout(() => {
-    if (!abiertas.includes('oficinista')) { abiertas.push('oficinista'); try { localStorage.setItem('atlampa-historias', JSON.stringify(abiertas)); } catch {} } final = 0.001; seq.fundido(1, 2500); }, 2500); })(neuro.alGanar);
+    desbloquea(); final = 0.001; seq.fundido(1, 2500); }, 2500); })(neuro.alGanar);
 
 // ---------- acciones: sentarse en una banca, comprar y comer en un local ----------
 // banca: al sentarse, dos parpadeos lentos y el estrés baja 25 % (+ tranquilidad). Local: se compra, se come, baja el hambre.
@@ -320,14 +371,28 @@ const taco = (() => {
   verde.position.set(0, 0.03, 0.01);
   g.add(tortilla, relleno, verde); g.visible = false; esc.add(g); return g;
 })();
+const bolsa = (() => {
+  const g = new THREE.Group();
+  const papel = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.16), new THREE.MeshStandardMaterial({ color: 0xb58a58, roughness: 0.95 }));
+  const hojas = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0).scale(1, 1.6, 0.8), new THREE.MeshStandardMaterial({ color: 0x4f9a3a, roughness: 0.8, flatShading: true }));
+  hojas.position.set(-0.05, 0.2, 0); const fruta = new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshStandardMaterial({ color: 0xd8321e, roughness: 0.5 })); fruta.position.set(0.07, 0.17, 0.02);
+  g.add(papel, hojas, fruta); g.visible = false; esc.add(g); return g;
+})();
 let sentadoT = -1, comiendo = -1;
 const _o = new THREE.Vector3();
 function acciones(dt) {
   hud.indica = null;
   const banca = !ctl.sentado && comiendo < 0 && MOB.bancas.find((b) => Math.hypot(ctl.x - b.x, ctl.z - b.z) < 1.5);
-  const puesto = !ctl.sentado && comiendo < 0 && !neuro.medallas.has('comer') && PU.lista.find((p) => Math.hypot(ctl.x - p.x, ctl.z - p.z) < 2.6);
-  if (banca) { hud.indica = 'banca'; if (ctl.accion) { ctl.sienta(banca); sentadoT = 0; } }
-  else if (puesto) { hud.indica = 'comer'; if (ctl.accion) { comiendo = 0; ctl.vibra(0.2, 60); } }
+  const pa = lugar === 'predio' && RUTA[meta], modo = pa && pa.tipo === 'puesto' ? pa.modo : null;
+  const puesto = modo && !ctl.sentado && comiendo < 0 && PU.lista.find((p) => Math.hypot(ctl.x - p.x, ctl.z - p.z) < 2.6);
+  if (banca && !puesto) { hud.indica = 'banca'; if (ctl.accion) { ctl.sienta(banca); sentadoT = 0; } } // el paso en curso (comprar) manda sobre la banca de al lado
+  else if (puesto) {
+    hud.indica = modo === 'despensa' ? 'despensa' : 'comer';
+    if (ctl.accion && modo === 'despensa') { bolsa.visible = true; neuro.humorMeta = Math.max(neuro.humorMeta, 0.5); hud.flota('despensa', [250, 205, 60]); neuro.otorga('despensa'); ctl.vibra(0.2, 60); }
+    else if (ctl.accion) { comiendo = 0; ctl.vibra(0.2, 60); }
+  }
+  // bolsa de la despensa: se lleva abajo a la derecha
+  if (bolsa.visible) { _o.set(0.32, -0.42, -0.55).applyQuaternion(cam.quaternion).add(cam.position); bolsa.position.copy(_o); bolsa.quaternion.copy(cam.quaternion); }
   // sentado: parpadeos lentos (1.0–1.7 s y 2.2–3.2 s); al terminar el segundo, baja el estrés
   if (ctl.sentado && sentadoT >= 0) {
     const a = sentadoT; sentadoT += dt;
@@ -365,11 +430,9 @@ function paso(dt) {
   if (!seq.actualiza(dt)) {
     ctl.actualiza(dt);
     if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true, desde: 0.22 }); }
-    if (lugar === 'predio' && meta < RUTA.length) {
-      const m = RUTA[meta];
-      if (m.id === 'banca' ? neuro.medallas.has('banca') : m.id === 'puesto' ? neuro.medallas.has('comer') : cerca(m)) { if (m.id === 'depa') { lugar = 'subiendo'; entrarDepa(); } meta++; }
-    }
     acciones(dt);
+    if (lugar === 'predio' && meta < RUTA.length && pasoHecho(RUTA[meta])) meta++;
+    if (lugar === 'predio' && HIS.enCultura(ctl.x, ctl.z)) neuro.otorga('cultura');
     // en la cama: la cámara se acuesta y mira el ventilador
     if (lugar === 'depa') {
       const enCama = Math.hypot(ctl.x - REC.cama.x, ctl.z - REC.cama.z) < 1.9 && ctl.vel < 0.2;
@@ -407,7 +470,8 @@ function paso(dt) {
 // luz de cielo ocluida por el mapa de alturas (bajo losas, entre edificios, bajo copas)
 const CV = crearCieloVis(mundo, A.copas, CEN);
 if (!qs.has('nocv')) CV.recorre(esc);
+if (!eligiendo) empiezaHistoria(ORDEN.includes(qs.get('historia')) ? qs.get('historia') : 'residente', false); // ?historia=deportista|oficinista
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) paso(dt); }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) paso(dt); }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
