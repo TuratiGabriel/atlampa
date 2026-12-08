@@ -4,7 +4,7 @@
 // se ve un cubemap del exterior tomado en el umbral (técnica clásica de interiores). Al salir se restaura el exterior.
 // La colisión es la misma (colision.js, coordenadas del mundo), así que se camina igual dentro y fuera.
 import * as THREE from 'three';
-import { cargaZonaBIM, aX, aZ, aU, aV } from './proyecto.js';
+import { cargaZonaBIM, mascaraBIM, aX, aZ, aU, aV } from './proyecto.js';
 import { glifo } from './hud.js';
 
 const MIN_CARGA = 1.1; // s: que la pantalla de carga se alcance a leer
@@ -41,7 +41,7 @@ export function crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar }) {
     { // mercado: planta baja de la nave sur (puestos y huertos), sin la plaza que le cortó el aro
       id: 'mercado', glifo: 'comer', rect: { u0: 507, u1: 556, v0: 327, v1: 392 }, y1: 5,
       dentro: (u, v, y, m) => enRect(u, v, NIVELES[0].rect, m) && !enCorte(u, v, -m) && y < NIVELES[0].y1 + m,
-      bim: (u, v, z, prog) => prog === 'comercio' && enRect(u, v, NIVELES[0].rect, 0.5) && z < 14,
+      bim: (u, v, z, prog, cat) => prog === 'comercio' && enRect(u, v, NIVELES[0].rect, 0.5) && z < 14 && !(cat === 'floors' && z < 0.3), // el piso lo pone piso()
       luz: [0xffe2b8, 0x8a7a66, 1.2],
     },
     { // oficina: último piso de la nave industrial (losa 6.3), se llega por el núcleo «Industria»
@@ -50,7 +50,20 @@ export function crearInteriores({ esc, motor, cam, ctl, mundo, G, conservar }) {
       bim: (u, v, z, prog) => prog === 'industria' && z > 5 && z < 13,
       luz: [0xeef3ff, 0x6d6a66, 1.3], sinPiso: true,
     },
+    { // arte y cultura: planta baja de los pabellones (anillo r0–r1 del aro en los ángulos de AtlampaGeo.CULTURA)
+      id: 'cultura', glifo: 'cultura', rect: null, sinPiso: true,
+      // dentro = sobre la losa de planta baja de cultura (máscara del BIM); histéresis: al salir se exige 1 m fuera
+      dentro: (u, v, y, m) => !!PB && y < 2.6 + m && (m > 0 ? [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]].some(([a, b]) => PB.tiene(u + a, v + b)) : PB.tiene(u, v) && PB.tiene(u - m, v) && PB.tiene(u + m, v) && PB.tiene(u, v - m) && PB.tiene(u, v + m)),
+      bim: (u, v, z, prog) => prog === 'cultura' && z < 4.4,
+      luz: [0xfff1dc, 0x8a7f72, 2.0],
+    },
   ];
+  let PB = null; mascaraBIM('cultura', 'floors', 0.6).then((k) => { PB = k; });
+  function enCulturaUV(u, v, m) {
+    const C = G.CULTURA, r = Math.hypot(u - A0.u, v - A0.v); if (r < C.r0 - m || r > C.r1 + m) return false;
+    const a = (Math.atan2(v - A0.v, u - A0.u) * 180 / Math.PI + 360) % 360, ma = m / r * 180 / Math.PI;
+    return C.pabellones.some(([a0, a1]) => a >= a0 - ma && a <= a1 + ma);
+  }
 
   let actual = null, ocupado = false, grupo = null, fondo = null, vis = null;
 

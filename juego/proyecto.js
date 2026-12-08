@@ -316,6 +316,16 @@ export async function crearProyecto(U, raiz = '..') {
   // --- BIM
   const buf = await (await fetch(raiz + '/' + R.archivo)).arrayBuffer();
   const porMat = {}, o = R.origen;
+  // vanos de puerta: celdas de 0.5 m (u,v) con hoja de puerta bajo 2.4 m; ahí muros y paneles no estorban (se pasa)
+  const vanos = new Set(), kV = (u, v) => Math.floor(u * 2) * 8192 + Math.floor(v * 2);
+  for (const r of R.grupos) {
+    if (r.categoria !== 'doors' || r.programa === 'sitio' || r.programa === 'estacionamiento') continue;
+    const d = new Float32Array(buf, r.offset, r.floats);
+    for (let i = 0; i + 8 < d.length; i += 9) {
+      const z = (d[i + 2] + d[i + 5] + d[i + 8]) / 3 + o[2]; if (z > 2.4) continue;
+      for (let k = 0; k < 9; k += 3) for (const [a2, b2] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) vanos.add(kV(d[i + k] + o[0] + a2, d[i + k + 1] + o[1] + b2));
+    }
+  }
   for (const r of R.grupos) {
     if (r.programa === 'sitio' || r.programa === 'estacionamiento') continue;
     let src = new Float32Array(buf, r.offset, r.floats);
@@ -342,10 +352,22 @@ export async function crearProyecto(U, raiz = '..') {
       for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
         const s = a / n, q = b / n, u = A[0] + (B[0] - A[0]) * s + (C[0] - A[0]) * q, v = A[1] + (B[1] - A[1]) * s + (C[1] - A[1]) * q;
         sombraEn(u, v, z0, z1);
-        if (muro && z0 < 1.9 && z1 > 0.3) { const k = bloq.i(u, v); if (k >= 0) bloq.a[k] = 1; }
+        if (muro && z0 < 1.9 && z1 > 0.3 && !vanos.has(kV(u, v))) { const k = bloq.i(u, v); if (k >= 0) bloq.a[k] = 1; }
       }
     }
-    if (r.categoria !== 'doors') col.agrega(pos, /floors|stairs|roofs/.test(r.categoria) ? 'piso' : 'muro');
+    if (r.categoria !== 'doors') {
+      const piso = /floors|stairs|roofs/.test(r.categoria);
+      if (piso) col.agrega(pos, 'piso');
+      else { // muros: fuera los triángulos bajos que caen en un vano de puerta
+        const keep = [];
+        for (let i = 0; i + 8 < src.length; i += 9) {
+          const u = (src[i] + src[i + 3] + src[i + 6]) / 3 + o[0], v = (src[i + 1] + src[i + 4] + src[i + 7]) / 3 + o[1], zc = (src[i + 2] + src[i + 5] + src[i + 8]) / 3 + o[2];
+          if (zc < 2.3 && vanos.has(kV(u, v))) continue;
+          for (let k = 0; k < 9; k++) keep.push(pos[i + k]);
+        }
+        col.agrega(keep, 'muro');
+      }
+    }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.computeVertexNormals();
     const clave = MAT_BIM[r.programa + '/' + r.categoria] || 'losa';
     (porMat[clave] ||= []).push(g);
@@ -496,6 +518,27 @@ export async function cargaZonaBIM(M, prueba, raiz = '..') {
   }
   for (const [k, gs] of Object.entries(porMat)) malla(grupo, M[k], gs);
   return grupo;
+}
+
+// celdas de 1 m (u,v) cubiertas por triángulos de un programa/categoría bajo zmax: «estar sobre la losa de X»
+export async function mascaraBIM(programa, categoria, zmax, raiz = '..') {
+  _bin ||= await (await fetch(raiz + '/' + R.archivo)).arrayBuffer();
+  const o = R.origen, celdas = new Set();
+  for (const r of R.grupos) {
+    if (r.programa !== programa || r.categoria !== categoria) continue;
+    const src = new Float32Array(_bin, r.offset, r.floats);
+    for (let i = 0; i + 8 < src.length; i += 9) {
+      if (Math.max(src[i + 2], src[i + 5], src[i + 8]) + o[2] > zmax) continue;
+      const us = [src[i], src[i + 3], src[i + 6]].map((x) => x + o[0]), vs = [src[i + 1], src[i + 4], src[i + 7]].map((y) => y + o[1]);
+      for (let u = Math.floor(Math.min(...us)); u <= Math.max(...us); u++) for (let v = Math.floor(Math.min(...vs)); v <= Math.max(...vs); v++) {
+        // centro de celda dentro del triángulo
+        const x = u + 0.5, y = v + 0.5, d = (vs[1] - vs[2]) * (us[0] - us[2]) + (us[2] - us[1]) * (vs[0] - vs[2]); if (!d) continue;
+        const l1 = ((vs[1] - vs[2]) * (x - us[2]) + (us[2] - us[1]) * (y - vs[2])) / d, l2 = ((vs[2] - vs[0]) * (x - us[2]) + (us[0] - us[2]) * (y - vs[2])) / d;
+        if (l1 >= -0.05 && l2 >= -0.05 && l1 + l2 <= 1.05) celdas.add(u * 4096 + v);
+      }
+    }
+  }
+  return { tiene: (u, v) => celdas.has(Math.floor(u) * 4096 + Math.floor(v)), n: celdas.size };
 }
 
 export function vegetacionProyecto() {
