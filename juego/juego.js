@@ -19,7 +19,10 @@ const CAL = {
   baja: { pr: 0.75, msaa: 0, sombra: 1024, pasto: 25000 },
 };
 const qs = new URLSearchParams(location.search);
-const Q = CAL[qs.get('q')] || CAL.alta;
+// estilo: 'ps2' (por omisión, parodia de mundo abierto de 2004: 480 líneas, sin antialias, smog) o 'real' (?estilo=real)
+const ESTILO = qs.get('estilo') === 'real' ? 'real' : 'ps2';
+const Q = { ...(CAL[qs.get('q')] || CAL.alta), estilo: ESTILO };
+if (ESTILO === 'ps2') Object.assign(Q, { msaa: 0, sombra: 2048, lineas: 480 });
 const G = window.AtlampaGeo;
 
 const canvas = document.createElement('canvas'); document.body.appendChild(canvas);
@@ -309,7 +312,7 @@ function cuadro() {
   if (final) final += dt;
   hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3, final > 2.6);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
-  if (lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
+  if (!Q.lineas && lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
   requestAnimationFrame(cuadro);
 }
 // luz de cielo ocluida por el mapa de alturas (bajo losas, entre edificios, bajo copas)

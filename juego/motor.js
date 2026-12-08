@@ -94,8 +94,8 @@ void main(){
 }`;
 
 const F_FINAL = `
-uniform sampler2D tEsc, tDepth, tAO, tBloom, tRayos, tLum; uniform mat4 uProjInv; uniform mat3 uCamRot; uniform vec3 uSol; uniform vec2 uPx;
-uniform float uT, uCalor, uExpo, uBloom, uDensN, uAO, uEstres, uMedalla, uCamY, uRayos, uClave, uAdapta, uTM; uniform vec3 uNiebla;
+uniform sampler2D tEsc, tDepth, tAO, tBloom, tRayos, tLum, tPrev; uniform mat4 uProjInv; uniform mat3 uCamRot; uniform vec3 uSol; uniform vec2 uPx;
+uniform float uT, uCalor, uExpo, uBloom, uDensN, uAO, uEstres, uMedalla, uCamY, uRayos, uClave, uAdapta, uTM, uPS2, uTrail; uniform vec3 uNiebla;
 varying vec2 vUv;
 ${COMUN}
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0., 1.); }
@@ -110,6 +110,9 @@ vec3 agx(vec3 v){
   float l = dot(v, vec3(.2126,.7152,.0722)); v = pow(max(v, 0.), vec3(1.32)); v = l + 1.38*(v - l);
   return Mi*v; // ya en espacio de pantalla (gamma)
 }
+// tramado ordenado 4x4 (color de 15 bits, como las consolas de 2004)
+float bayer2(vec2 a){ a = floor(a); return fract(a.x/2. + a.y*a.y*.75); }
+float bayer4(vec2 a){ return bayer2(.5*a)*.25 + bayer2(a); }
 vec3 vdir(vec2 uv, float d){ vec4 v = uProjInv*vec4(uv*2.-1., d*2.-1., 1.); return v.xyz/v.w; }
 void main(){
   vec2 uv = vUv;
@@ -124,7 +127,7 @@ void main(){
   // nitidez adaptativa (tipo CAS): realza el detalle fino que el submuestreo y el MSAA aplanan
   vec3 nb = texture2D(tEsc, uv+vec2(uPx.x,0.)).rgb + texture2D(tEsc, uv-vec2(uPx.x,0.)).rgb + texture2D(tEsc, uv+vec2(0.,uPx.y)).rgb + texture2D(tEsc, uv-vec2(0.,uPx.y)).rgb;
   float lc = dot(c, vec3(.3,.6,.1)), ln = dot(nb, vec3(.3,.6,.1))*.25;
-  c = max(c + (c - nb*.25)*0.45/(1. + abs(lc - ln)*3.), 0.);
+  c = max(c + (c - nb*.25)*0.45*(1. - uPS2)/(1. + abs(lc - ln)*3.), 0.);
   c *= mix(1., texture2D(tAO, uv).r, uAO);
   // perspectiva aérea: niebla de altura con dispersión hacia el sol
   vec3 Vw = normalize(uCamRot*vdir(vUv, min(dz, 0.9999)));
@@ -136,6 +139,12 @@ void main(){
     vec3 ins = mix(uNiebla, vec3(1.25, 1.02, 0.78), pow(mu, 5.)*0.7);
     c = mix(c, ins, f*0.92);
   }
+  // smog chilango: corta la vista a unos cientos de metros (distancia de dibujo de época) y tiñe el horizonte
+  if (uPS2 > .5) {
+    vec3 smog = vec3(1.18, 0.93, 0.62);
+    float fs = D < 1e5 ? smoothstep(30., 360., D)*0.88 : pow(1. - clamp(Vw.y, 0., 1.), 4.)*0.8;
+    c = mix(c, smog, fs);
+  }
   c += texture2D(tBloom, uv).rgb*uBloom;
   c += texture2D(tRayos, vUv).r*vec3(1.0, 0.86, 0.62)*uRayos;
   float Lad = texture2D(tLum, vec2(.5)).r;
@@ -145,7 +154,8 @@ void main(){
   // gradación: sombras frías, altas cálidas (separación de tonos)
   float l = dot(c, vec3(.2126,.7152,.0722));
   c += mix(vec3(-0.012, 0.004, 0.022), vec3(0.022, 0.008, -0.018), smoothstep(0.15, 0.8, l));
-  c = mix(vec3(l), c, 1.06 - 0.1*uCalor - 0.35*uEstres);
+  c = mix(vec3(l), c, 1.06 + 0.3*uPS2 - 0.1*uCalor - 0.35*uEstres);
+  if (uPS2 > .5) { c *= vec3(1.05, 1.0, 0.88); c = (c - .5)*1.08 + .5; c = c*0.96 + vec3(0.02, 0.012, 0.0); }
   c += vec3(0.08, 0.03, 0.)*uCalor*smoothstep(0.08, 0.5, dot(q,q));
   // estrés: túnel de visión que late a ritmo cardiaco (más rápido con más estrés)
   float lat = 0.5 + 0.5*sin(uT*6.2832*(1.0 + 0.9*uEstres));
@@ -154,9 +164,14 @@ void main(){
   // medalla: halo dorado que respira desde los bordes y se apaga
   c += vec3(1.0, 0.78, 0.35)*uMedalla*0.35*smoothstep(0.15, 0.6, dot(q,q)*2.);
   c *= 1. - dot(q,q)*0.55;
-  c += (h21(vUv*1024. + fract(uT)*91.) - .5)*0.018;
+  if (uPS2 > .5) {
+    c = mix(c, texture2D(tPrev, vUv).rgb, uTrail); // estela: el cuadro anterior se queda un instante
+    c = floor(clamp(c, 0., 1.)*31. + bayer4(gl_FragCoord.xy))/31.;
+  } else c += (h21(vUv*1024. + fract(uT)*91.) - .5)*0.018;
   gl_FragColor = vec4(c, 1.);
 }`;
+
+const F_COPIA = 'uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv); }';
 
 export class Motor {
   constructor(canvas, q) {
@@ -185,21 +200,26 @@ export class Motor {
     this.mFin = pase(F_FINAL, {
       tEsc: { value: null }, tDepth: { value: null }, tAO: { value: null }, tBloom: { value: null }, tRayos: { value: null }, tLum: { value: null },
       uProjInv: { value: new THREE.Matrix4() }, uCamRot: { value: new THREE.Matrix3() }, uSol: { value: this.sol }, uPx: { value: new THREE.Vector2() },
-      uCamY: { value: 0 }, uRayos: { value: 0 }, uClave: { value: 0.55 }, uAdapta: { value: 0.4 }, uTM: { value: 0 },
+      uCamY: { value: 0 }, uRayos: { value: 0 }, uClave: { value: 0.55 }, uAdapta: { value: q.estilo === 'ps2' ? 0.15 : 0.4 }, uTM: { value: 0 },
+      tPrev: { value: null }, uPS2: { value: q.estilo === 'ps2' ? 1 : 0 }, uTrail: { value: 0.32 },
       uT: { value: 0 }, uCalor: { value: 0 }, uEstres: { value: 0 }, uMedalla: { value: 0 }, uExpo: { value: 1 }, uBloom: { value: 0.07 }, uDensN: { value: 0.0016 }, uAO: { value: 0.8 },
       uNiebla: { value: new THREE.Color(0.62, 0.70, 0.80) },
     });
+    this.mCopia = pase(F_COPIA, { tSrc: { value: null } });
     this.tamano(); addEventListener('resize', () => this.tamano());
   }
 
   tamano() {
-    const r = this.r; r.setSize(innerWidth, innerHeight);
+    const r = this.r;
+    if (this.q.lineas) r.setPixelRatio(this.q.lineas / innerHeight); // resolución de época: pocas líneas, el navegador la estira
+    r.setSize(innerWidth, innerHeight);
     const W = Math.floor(innerWidth * r.getPixelRatio()), H = Math.floor(innerHeight * r.getPixelRatio());
-    for (const t of [this.rtE, this.rtAO, this.rtAO2, this.rtRayos, ...(this.baja || []), ...(this.sube || [])]) t && t.dispose();
+    for (const t of [this.rtE, this.rtAO, this.rtAO2, this.rtRayos, ...(this.rtF || []), ...(this.baja || []), ...(this.sube || [])]) t && t.dispose();
     const dt = new THREE.DepthTexture(W, H); dt.type = THREE.UnsignedIntType;
     this.rtE = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: this.q.msaa, depthTexture: dt });
     const ao = { type: THREE.UnsignedByteType, depthBuffer: false };
     this.rtAO = new THREE.WebGLRenderTarget(W >> 1, H >> 1, ao); this.rtAO2 = new THREE.WebGLRenderTarget(W >> 1, H >> 1, ao);
+    this.rtF = [0, 1].map(() => new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }));
     this.rtRayos = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.baja = []; this.sube = [];
     let w = W >> 1, h = H >> 1;
@@ -256,7 +276,10 @@ export class Motor {
     f.tEsc.value = this.rtE.texture; f.tDepth.value = this.rtE.depthTexture; f.tAO.value = this.rtAO2.texture; f.tBloom.value = this.sube[0].texture;
     f.uProjInv.value.copy(cam.projectionMatrixInverse);
     f.uT.value = u.t; f.uCalor.value = u.calor; f.uExpo.value = u.expo; f.uEstres.value = u.estres || 0; f.uMedalla.value = u.medalla || 0;
-    this.pasa(this.mFin, null);
+    if (f.uPS2.value > 0.5) {
+      f.tPrev.value = this.rtF[0].texture; this.pasa(this.mFin, this.rtF[1]);
+      this.mCopia.uniforms.tSrc.value = this.rtF[1].texture; this.pasa(this.mCopia, null); this.rtF.reverse();
+    } else this.pasa(this.mFin, null);
   }
 }
 
