@@ -1,7 +1,8 @@
 // Atlampa · neuroarquitectura — juego sobre el proyecto real (v1 sin texto).
 import * as THREE from 'three';
 import { Motor, materialCielo } from './motor.js';
-import { crearProyecto, vegetacionProyecto, aX, aZ, aU, aV, TIPO } from './proyecto.js';
+import { crearProyecto, vegetacionProyecto, aX, aZ, aU, aV, TIPO, CEN } from './proyecto.js';
+import { crearCieloVis } from './cielo.js';
 import { arboles, arbustos, agaves, pasto } from './vegetacion.js';
 import { poblacion } from './personas.js';
 import { Control } from './control.js';
@@ -33,6 +34,7 @@ const so = G.solEn(DIA, HORA), alt = so.alt * Math.PI / 180, az = so.az * Math.P
 const e = Math.sin(az) * Math.cos(alt), n = Math.cos(az) * Math.cos(alt), cg = Math.cos(G.GIRO), sg = Math.sin(G.GIRO);
 const SOL = new THREE.Vector3(e * cg - n * sg, Math.sin(alt), -(e * sg + n * cg)).normalize();
 
+motor.sol.copy(SOL);
 const mCielo = materialCielo(SOL, 1);
 const cielo = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), mCielo); cielo.frustumCulled = false; cielo.renderOrder = -1; esc.add(cielo);
 { // luz de cielo (IBL) desde el mismo cielo, sin disco solar
@@ -42,9 +44,9 @@ const cielo = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), mCielo); ci
   piso.position.y = -2; e2.add(piso);
   const pm = new THREE.PMREMGenerator(motor.r);
   esc.environment = pm.fromScene(e2, 0.02, 0.1, 500).texture;
-  esc.environmentIntensity = 0.75;
+  esc.environmentIntensity = 0.42; // menos relleno de cielo: más contraste sol/sombra
 }
-const sol = new THREE.DirectionalLight(new THREE.Color(1.0, 0.93, 0.82), 7.0);
+const sol = new THREE.DirectionalLight(new THREE.Color(1.0, 0.86, 0.68), 9.0);
 sol.castShadow = true; sol.shadow.mapSize.set(Q.sombra, Q.sombra);
 Object.assign(sol.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
 sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.04;
@@ -303,14 +305,17 @@ function cuadro() {
   const paso = 2 * ext / Q.sombra, dv = cam.getWorldDirection(_dv), dl = Math.hypot(dv.x, dv.z) || 1, fx = cam.position.x + dv.x / dl * ext * 0.45, fz = cam.position.z + dv.z / dl * ext * 0.45;
   sol.target.position.set(Math.round(fx / paso) * paso, 0, Math.round(fz / paso) * paso);
   sol.position.copy(sol.target.position).addScaledVector(SOL, 200);
-  motor.render(esc, cam, { t, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
+  motor.render(esc, cam, { t, dt, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
   if (final) final += dt;
   hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3, final > 2.6);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
   if (lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
   requestAnimationFrame(cuadro);
 }
+// luz de cielo ocluida por el mapa de alturas (bajo losas, entre edificios, bajo copas)
+const CV = crearCieloVis(mundo, A.copas, CEN);
+if (!qs.has('nocv')) CV.recorre(esc);
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
