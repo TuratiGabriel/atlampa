@@ -405,7 +405,8 @@
     const barra = document.createElement('nav');
     barra.className = 'ia-barra'; barra.setAttribute('aria-label', 'Vistas FR');
     let plegada = false; try { plegada = sessionStorage.getItem('atlampa-vistas-ia-barra') === 'plegada'; } catch (e) { /* sin almacenamiento */ }
-    barra.innerHTML = '<button class="ia-barra__tirador" type="button" aria-expanded="true">Vistas FR</button><div class="ia-barra__carril">' +
+    barra.innerHTML = '<button class="ia-barra__play" type="button" aria-pressed="false" aria-label="Recorrer las vistas" title="Recorrer las vistas: entra, renderiza 5 s, sale y pasa a la siguiente, sin fin"></button>' +
+      '<button class="ia-barra__tirador" type="button" aria-expanded="true">Vistas FR</button><div class="ia-barra__carril">' +
       '<button class="ia-barra__flecha ia-barra__flecha--izq" type="button" aria-label="Vistas anteriores"></button><div class="ia-barra__lista"></div>' +
       '<button class="ia-barra__flecha ia-barra__flecha--der" type="button" aria-label="Vistas siguientes"></button></div>';
     const lista = barra.querySelector('.ia-barra__lista'), tirador = barra.querySelector('.ia-barra__tirador');
@@ -472,12 +473,12 @@
     }
     // el velo: mientras se vuela o se ve un render, el ratón no llega al visor; en el render, moverse lo deshace
     const corta = ev => { ev.preventDefault(); ev.stopPropagation(); };
-    velo.addEventListener('pointerdown', ev => { corta(ev); if (estado === 'render') salir(); });
-    velo.addEventListener('wheel', ev => { corta(ev); if (estado === 'render') salir(); }, { passive: false });
+    velo.addEventListener('pointerdown', ev => { corta(ev); paraRecorrido(); if (estado === 'render') salir(); });
+    velo.addEventListener('wheel', ev => { corta(ev); paraRecorrido(); if (estado === 'render') salir(); }, { passive: false });
     ['dblclick', 'click', 'contextmenu', 'pointermove', 'pointerup'].forEach(t => velo.addEventListener(t, corta));
     window.addEventListener('keydown', ev => {
       if (estado === 'libre' || !activo) return;
-      if (ev.key === 'Escape') { corta(ev); if (estado === 'render') salir(); else suelta(); }
+      if (ev.key === 'Escape') { corta(ev); paraRecorrido(); if (estado === 'render') salir(); else suelta(); }
       else if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
         corta(ev);
         const v = pendiente || actual, k = v ? (v.i + (ev.key === 'ArrowRight' ? 1 : -1) + VISTAS.length) % VISTAS.length : 0;
@@ -751,9 +752,31 @@
       renderer.setRenderTarget(rt); quad.material = matQ;
       haceVis(op.camara());   // (matZ y matVis)
     }
+    /* ---------- recorrido (2026-12-08, Gabriel): play / pausa; entra a una vista, la renderiza, la deja RECORRIDO_S
+       segundos, la apaga y pasa a la siguiente, sin fin hasta que se pausa (o se mueve el ratón sobre el render, Esc
+       o se apaga el render). F8 oculta el botón con todo el HUD; el recorrido sigue. ---------- */
+    const RECORRIDO_S = 5;
+    let enRecorrido = false, recTok = 0;
+    const play = barra.querySelector('.ia-barra__play');
+    function marcaRec() { play.setAttribute('aria-pressed', String(enRecorrido)); play.setAttribute('aria-label', enRecorrido ? 'Pausar el recorrido' : 'Recorrer las vistas'); }
+    function paraRecorrido() { if (!enRecorrido) return; enRecorrido = false; recTok++; marcaRec(); }
+    async function recorrido() {
+      const t = ++recTok; enRecorrido = true; marcaRec();
+      let k = actual ? (actual.i + 1) % VISTAS.length : 0;
+      while (enRecorrido && t === recTok && activo) {
+        await ir(VISTAS[k]);
+        if (!enRecorrido || t !== recTok) break;
+        if (estado !== 'render') { await espera(400); if (estado !== 'render') continue; }
+        await espera(RECORRIDO_S * 1000);
+        if (!enRecorrido || t !== recTok) break;
+        await salir();
+        k = (k + 1) % VISTAS.length;
+      }
+    }
+    play.addEventListener('click', () => { if (enRecorrido) paraRecorrido(); else recorrido(); });
     function conRender(si) {
       activo = !!si;
-      if (!activo) suelta();
+      if (!activo) { paraRecorrido(); suelta(); }
       else if (!calentado) { clearTimeout(tCal); tCal = setTimeout(() => (window.requestIdleCallback || setTimeout)(calienta), 2500); }
       marcaUI();
       op.pide();

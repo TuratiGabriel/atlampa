@@ -692,3 +692,6 @@ body.con-datos .hud-camara{ opacity:0; pointer-events:none; }
 .hud-barra .hud-menu__t{ gap:6px; }
 .hud-icono{ display:inline-flex; align-items:center; justify-content:center; min-width:38px; padding:7px 9px; }
 .hud-icono[aria-pressed="true"]{ border-color:var(--fg); background:rgba(255,255,255,.14); }
+/* F8 (modo presentación) oculta TODO el HUD, también el del render y la circulación (2026-12-08) */
+body.modo-presentacion .ia-barra, body.modo-presentacion .ia-rotulo, body.modo-presentacion .ia-capa,
+body.modo-presentacion .circ-hud, body.modo-presentacion .ad-cambios, body.modo-presentacion .hud-v4-capas{ display:none !important; }
