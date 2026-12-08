@@ -3490,7 +3490,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (VENT) { const corte = !!(verPiso && verPiso.ap === 'vivienda'); VENT.ventanas.visible = capas.ventanas !== false && !corte; VENT.controlSolar.visible = capas['control-solar'] !== false && !corte; }
     gPai.visible = gPlantas.visible = !n && capas.paisaje && !gPai.userData.oculto;
     gCol.visible = gEstr.visible = !n && capas.estructura;
-    gEst.visible = !n && (ESC === 'estacionamiento' || elevacionAct) && !ocultos.has('estacionamiento');
+    // (en elevación con la textura del render no va el estacionamiento en rayos X: se veía la helicoidal bajo el suelo)
+    const renderOn = !!(window.AtlampaVista && window.AtlampaVista.renderActivo && window.AtlampaVista.renderActivo());
+    gEst.visible = !n && (ESC === 'estacionamiento' || (elevacionAct && !renderOn)) && !ocultos.has('estacionamiento');
     gEstEntradas.visible = !n && GENERAL && !ocultos.has('estacionamiento');
     gSol.visible = !n && capas.sol;
     gPers.visible = capas.personas;
@@ -4449,7 +4451,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     aumento: () => 1, azimut: () => AZ, elevacion: () => EL, estilo: cambiaEstilo, perspectiva, estilos: Object.keys(ESTILOS), motor: '3d',
     // (2026-12-02: el render se prende con el fondo ya terminado —el reparto por subuso cambia las mallas del Revit; si el
     // render las tomaba antes, el aro del Revit de cultura se quedaba blanco encima del aro—)
-    render: si => { if (si && RENDER && FONDO.length) { while (FONDO.length) FONDO.shift()(); aplicaEstilo(); } if (!si && IA) IA.suelta(); const r = RENDER ? RENDER.activa(si) : false; if (IA) IA.conRender(r); return r; },
+    render: si => { if (si && RENDER && FONDO.length) { while (FONDO.length) FONDO.shift()(); aplicaEstilo(); } if (!si && IA) IA.suelta(); const r = RENDER ? RENDER.activa(si) : false; if (IA) IA.conRender(r); visibles(); pide(); return r; },
     renderActivo: () => !!(RENDER && RENDER.activo()), renderAjuste: () => RENDER, vistasIA: () => IA
   };
 }
