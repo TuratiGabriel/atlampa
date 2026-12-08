@@ -78,7 +78,7 @@ function materiales(U) {
   M.vidrio = new THREE.MeshStandardMaterial({ color: 0x5d7486, roughness: 0.06, metalness: 0.55, envMapIntensity: 1.8 });
   M.vidrio.userData.sinSombra = true; M.vidrio.userData.esc = 2;
   const asf = T.asfalto(), ban = T.concretoBanqueta(), ado = T.adoquin(), tez = T.tezontle();
-  M.calle = new THREE.MeshStandardMaterial({ map: t(asf), normalMap: t(T.normalDe(asf, 1.5), { srgb: false }), roughness: 0.92 }); M.calle.userData.esc = 6;
+  M.calle = new THREE.MeshStandardMaterial({ map: t(asf), normalMap: t(T.normalDe(asf, 1.5), { srgb: false }), roughness: 0.92 }); M.calle.userData.esc = 8;
   M.banqueta = new THREE.MeshStandardMaterial({ map: t(ban), normalMap: t(T.normalDe(ban, 1.2), { srgb: false }), color: 0xd8d4cc, roughness: 0.88 }); M.banqueta.userData.esc = 2;
   M.plaza = new THREE.MeshStandardMaterial({ map: t(ado), normalMap: t(T.normalDe(ado, 2), { srgb: false }), color: 0xe4ddd0, roughness: 0.85 }); M.plaza.userData.esc = 3;
   M.jardin = new THREE.MeshStandardMaterial({ map: t(tez), color: 0x6b5a48, roughness: 1 }); M.jardin.userData.esc = 1.2;
@@ -190,6 +190,42 @@ export async function crearProyecto(U, raiz = '..') {
     { const p = lejos.geometry.attributes.position.array, uv = lejos.geometry.attributes.uv.array; for (let k = 0; k < uv.length / 2; k++) { uv[2 * k] = p[3 * k] / 2; uv[2 * k + 1] = p[3 * k + 2] / 2; } }
     lejos.material.normalMap = null; lejos.material.color.set(0x8f8a82);
     lejos.position.y = 0.0; lejos.receiveShadow = true; grupo.add(lejos);
+  }
+
+  // --- pintura vial (SUPUESTO, no hay levantamiento: mayor = doble amarilla continua al centro y carriles
+  // de 3.4 m con trazo blanco 3 m / hueco 5 m; menor = trazo amarillo al centro; vía del tren sin pintura).
+  // Sólo sobre celdas de calle y no dentro de los cruces (donde la perpendicular vuelve a caer en calle).
+  {
+    const pintura = (col, sem) => new THREE.MeshStandardMaterial({ map: T.tex(T.pinturaVial(col, sem)), roughness: 0.55, alphaTest: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    const RAYAS = { mayor: [[-0.13, 0.11, 'am', 0], [0.13, 0.11, 'am', 0], [-3.4, 0.12, 'bl', 1], [3.4, 0.12, 'bl', 1], [-6.8, 0.12, 'bl', 1], [6.8, 0.12, 'bl', 1]], menor: [[0, 0.11, 'am', 1]] };
+    const pos = { am: [], bl: [] }, uvs = { am: [], bl: [] };
+    const esCalle = (u, v) => { const i = tipo.i(u, v); return i >= 0 && tipo.a[i] === TIPO.calle; };
+    for (const [k, rayas] of Object.entries(RAYAS)) for (const l of D.calles[k]) {
+      const pts = pares(l); let s = 0;
+      for (let q = 0; q + 1 < pts.length; q++) {
+        const [a, b] = [pts[q], pts[q + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.01) continue;
+        const du = (b[0] - a[0]) / L, dv = (b[1] - a[1]) / L, nu = -dv, nv = du, paso = 1;
+        for (let t0 = 0; t0 < L; t0 += paso, s += paso) {
+          const t1 = Math.min(L, t0 + paso), um = a[0] + du * (t0 + t1) / 2, vm = a[1] + dv * (t0 + t1) / 2, R = HW[k] + 1.5;
+          if (esCalle(um + nu * R, vm + nv * R) || esCalle(um - nu * R, vm - nv * R)) continue; // cruce
+          for (const [off, w, c, trazo] of rayas) {
+            if (trazo && (s % 8) >= 3) continue;
+            if (!esCalle(um + nu * off, vm + nv * off)) continue;
+            for (const [tt, ee] of [[t0, -1], [t1, -1], [t1, 1], [t0, -1], [t1, 1], [t0, 1]]) {
+              const o = off + ee * w / 2, u = a[0] + du * tt + nu * o, v = a[1] + dv * tt + nv * o;
+              pos[c].push(aX(u), 0.02, aZ(v)); uvs[c].push((ee + 1) / 2, (s + tt - t0) / 2);
+            }
+          }
+        }
+      }
+    }
+    for (const [c, col, sem] of [['am', '#e8b62c', 7], ['bl', '#ecebe4', 5]]) {
+      if (!pos[c].length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos[c], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs[c], 2));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos[c].length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      malla(grupo, pintura(col, sem), [g], { uv: false, sombra: false });
+    }
   }
 
   // --- formas exactas: agua con borde de piedra, tezontle con canto de acero

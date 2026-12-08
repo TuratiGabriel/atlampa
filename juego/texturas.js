@@ -47,20 +47,85 @@ function manchas(g, n, r, cant, color, alfa, rad) {
   g.restore();
 }
 
+// dibuja f(ox, oy) en las 9 copias del mosaico: lo que cruza el borde reaparece del otro lado (sin costura)
+function envuelve(n, f) { for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) f(ox, oy); }
+function grieta(g, r, x, y, pasos, paso, ang) {
+  const p = [[x, y]];
+  for (let s = 0; s < pasos; s++) { ang += (r() - 0.5) * 0.9; x += Math.cos(ang) * paso; y += Math.sin(ang) * paso; p.push([x, y]); }
+  return p;
+}
+function traza(g, n, p, color, ancho) {
+  g.strokeStyle = color; g.lineWidth = ancho; g.lineJoin = 'round';
+  envuelve(n, (ox, oy) => { g.beginPath(); p.forEach(([x, y], k) => (k ? g.lineTo : g.moveTo).call(g, x + ox, y + oy)); g.stroke(); });
+}
+
+// asfalto de avenida chilanga (lienzo = 8 m): carpeta vieja deslavada, bacheo de distintas épocas,
+// grietas selladas con chapopote, piel de cocodrilo, manchas de aceite y algún bache abierto.
+// SUPUESTO: tonos y densidades de memoria (no hay foto del sitio); la pintura vial va aparte (pinturaVial).
 export function asfalto() {
   const r = azar(11);
   return lienzo(1024, (g, n) => {
-    g.fillStyle = '#3c3c3e'; g.fillRect(0, 0, n, n);
-    manchas(g, n, r, 30, '#2a2a2c', 0.18, [40, 160]);
-    manchas(g, n, r, 20, '#55534f', 0.12, [30, 120]);
-    motas(g, n, r, 60000, ['#29292b', '#4a4a4c', '#5c5a56', '#323234', '#6a6762'], [1, 2.6]);
-    g.strokeStyle = 'rgba(20,20,22,.7)'; g.lineWidth = 1.4;
-    for (let k = 0; k < 14; k++) {
-      let x = r() * n, y = r() * n; g.beginPath(); g.moveTo(x, y);
-      for (let s = 0; s < 40; s++) { x += (r() - 0.5) * 18; y += (r() - 0.3) * 14; g.lineTo(x, y); }
-      g.stroke();
+    g.fillStyle = '#4b4a4a'; g.fillRect(0, 0, n, n);
+    manchas(g, n, r, 26, '#46454a', 0.22, [60, 220]);
+    manchas(g, n, r, 18, '#6d6a64', 0.14, [50, 180]);
+    motas(g, n, r, 50000, ['#3b3a3c', '#4c4b4d', '#6e6b66', '#7f7b73', '#555456', '#8b867c'], [1, 2.4]);
+    // bacheo: rectángulos de carpeta más nueva (oscura) o ya gris, con orilla sellada
+    for (let k = 0; k < 9; k++) {
+      const w = 70 + r() * 230, h = 50 + r() * 160, x = r() * n, y = r() * n, a = (r() - 0.5) * 0.12, nuevo = r() < 0.55;
+      const c = nuevo ? ['#29292c', '#343437', '#1f1f21'] : ['#5a5855', '#64615b', '#3c3b3c'];
+      envuelve(n, (ox, oy) => {
+        g.save(); g.translate(x + ox, y + oy); g.rotate(a);
+        g.fillStyle = c[0]; g.fillRect(-w / 2, -h / 2, w, h);
+        g.globalAlpha = 0.55; g.fillStyle = c[1];
+        for (let i = 0; i < w * h / 30; i++) g.fillRect(-w / 2 + r() * w, -h / 2 + r() * h, 1 + r() * 2, 1 + r() * 2);
+        g.globalAlpha = 1; g.strokeStyle = c[2]; g.lineWidth = 3 + r() * 3; g.strokeRect(-w / 2, -h / 2, w, h);
+        g.restore();
+      });
+    }
+    // grietas largas selladas con chapopote (anchas, brillosas) y finas abiertas
+    for (let k = 0; k < 7; k++) traza(g, n, grieta(g, r, r() * n, r() * n, 26, 14, r() * 6.3), 'rgba(18,18,20,.85)', 4 + r() * 3);
+    for (let k = 0; k < 22; k++) traza(g, n, grieta(g, r, r() * n, r() * n, 14, 9, r() * 6.3), 'rgba(28,27,28,.75)', 1.2);
+    // piel de cocodrilo: celdas de grietas en dos zonas
+    for (let z = 0; z < 2; z++) {
+      const cx = r() * n, cy = r() * n;
+      for (let k = 0; k < 40; k++) {
+        const x = cx + (r() - 0.5) * 160, y = cy + (r() - 0.5) * 120;
+        traza(g, n, grieta(g, r, x, y, 4, 7, r() * 6.3), 'rgba(24,24,26,.8)', 1.1);
+      }
+    }
+    // manchas de aceite (gotean donde se paran los coches)
+    for (let k = 0; k < 10; k++) {
+      const x = r() * n, y = r() * n, s = 14 + r() * 40;
+      envuelve(n, (ox, oy) => {
+        const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, s);
+        gr.addColorStop(0, 'rgba(14,13,16,.55)'); gr.addColorStop(0.7, 'rgba(20,19,22,.25)'); gr.addColorStop(1, 'rgba(20,19,22,0)');
+        g.fillStyle = gr; g.beginPath(); g.ellipse(x + ox, y + oy, s, s * 0.6, r() * 3, 0, 7); g.fill();
+      });
+    }
+    // baches abiertos: hoyo oscuro con borde despostillado y grava suelta
+    for (let k = 0; k < 2; k++) {
+      const x = r() * n, y = r() * n, s = 16 + r() * 18;
+      envuelve(n, (ox, oy) => {
+        g.fillStyle = '#7a756c'; g.beginPath();
+        for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283, q = s * (1.25 + r() * 0.35); g.lineTo(x + ox + Math.cos(a) * q, y + oy + Math.sin(a) * q * 0.7); }
+        g.fill(); g.fillStyle = '#1b1a1b'; g.beginPath();
+        for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283, q = s * (0.8 + r() * 0.3); g.lineTo(x + ox + Math.cos(a) * q, y + oy + Math.sin(a) * q * 0.7); }
+        g.fill();
+      });
+      g.fillStyle = '#8d877c'; for (let i = 0; i < 60; i++) g.fillRect(x + (r() - 0.5) * s * 4, y + (r() - 0.5) * s * 3, 2, 2);
     }
   });
+}
+
+// pintura vial gastada (alfa): franja blanca o amarilla con huecos donde se la comieron las llantas
+export function pinturaVial(color = '#ecebe4', semilla = 5) {
+  const r = azar(semilla);
+  return lienzo(64, (g, n, m) => {
+    g.fillStyle = color; g.fillRect(0, 0, n, m);
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 900; i++) { g.globalAlpha = 0.3 + r() * 0.7; const s = 1 + r() * 4; g.fillRect(r() * n, r() * m, s, s * (0.5 + r())); }
+    for (let i = 0; i < 5; i++) { g.globalAlpha = 0.85; g.beginPath(); g.ellipse(r() * n, r() * m, 6 + r() * 14, 3 + r() * 8, r() * 3, 0, 7); g.fill(); }
+  }, 256);
 }
 
 export function concretoBanqueta() {
