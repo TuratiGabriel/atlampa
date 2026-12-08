@@ -34,6 +34,13 @@ const C = {
   bioclimatica(c) { c.beginPath(); c.arc(0, -0.05, 0.38, Math.PI, 0); c.fill(); c.lineWidth = 0.12; for (let k = 0; k < 5; k++) { const a = Math.PI + (k + 0.5) / 5 * Math.PI; c.beginPath(); c.moveTo(Math.cos(a) * 0.5, -0.05 + Math.sin(a) * 0.5); c.lineTo(Math.cos(a) * 0.72, -0.05 + Math.sin(a) * 0.72); c.stroke(); } for (const y of [0.22, 0.48]) { c.beginPath(); c.moveTo(-0.7, y); c.bezierCurveTo(-0.35, y - 0.15, -0.1, y + 0.15, 0.2, y); c.bezierCurveTo(0.4, y - 0.12, 0.55, y - 0.06, 0.7, y); c.stroke(); } },
   funciones: I.mercado,
 };
+// historias (pantalla de inicio, sin texto)
+const H = {
+  residente(c) { c.beginPath(); c.moveTo(-0.7, -0.05); c.lineTo(0, -0.7); c.lineTo(0.7, -0.05); c.lineTo(0.55, -0.05); c.lineTo(0.55, 0.7); c.lineTo(-0.55, 0.7); c.lineTo(-0.55, -0.05); c.closePath(); c.fill(); c.globalCompositeOperation = 'destination-out'; c.fillRect(-0.15, 0.25, 0.3, 0.45); c.globalCompositeOperation = 'source-over'; },
+  oficinista(c) { c.fillRect(-0.75, -0.3, 1.5, 0.95); c.lineWidth = 0.13; c.strokeRect(-0.28, -0.6, 0.56, 0.3); c.globalCompositeOperation = 'destination-out'; c.fillRect(-0.75, 0.05, 1.5, 0.08); c.globalCompositeOperation = 'source-over'; },
+  tercera(c) { c.setLineDash([0.18, 0.14]); c.lineWidth = 0.1; c.beginPath(); c.arc(0, -0.3, 0.26, 0, 6.283); c.stroke(); c.beginPath(); c.moveTo(-0.55, 0.7); c.quadraticCurveTo(-0.5, 0.05, 0, 0.05); c.quadraticCurveTo(0.5, 0.05, 0.55, 0.7); c.stroke(); c.setLineDash([]); },
+};
+const candado = (c) => { c.lineWidth = 0.14; c.beginPath(); c.arc(0, -0.15, 0.28, Math.PI, 0); c.stroke(); c.fillRect(-0.4, -0.15, 0.8, 0.62); };
 // humor: rojo → amarillo → verde
 const HUMOR = [[235, 70, 55], [250, 205, 60], [110, 210, 120]];
 const humorCol = (h) => (h < 0.5 ? mezcla(HUMOR[0], HUMOR[1], h * 2) : mezcla(HUMOR[1], HUMOR[2], (h - 0.5) * 2));
@@ -86,6 +93,26 @@ export class Hud {
     const lat = 0.5 + 0.5 * Math.sin(this.tf * 6.283 * 0.9);
     g.fillStyle = `rgba(${BIEN},0.9)`; g.beginPath(); g.arc(cx, cy, u * (0.25 + 0.05 * lat), 0, 6.283); g.fill();
     g.restore();
+  }
+
+  // inicio: tres historias; las cerradas llevan candado y tiemblan si se eligen
+  menu(dt, sel, abiertas, lista) {
+    this.t += dt;
+    const g = this.g, W = this.c.width, H2 = this.c.height, u = Math.min(W, H2) / 22;
+    g.clearRect(0, 0, W, H2);
+    lista.forEach((id, i) => {
+      const abierta = abiertas.includes(id), on = i === sel, x = W / 2 + (i - 1) * u * 6, y = H2 / 2;
+      const p = 0.5 + 0.5 * Math.sin(this.t * 4), tiem = on && this.tiembla > 0 ? Math.sin(this.t * 60) * u * 0.2 * this.tiembla : 0;
+      const s = u * (on ? 2.4 + 0.1 * p : 2.0);
+      g.save(); g.translate(x + tiem, y);
+      g.fillStyle = abierta ? (on ? 'rgba(240,182,42,0.95)' : 'rgba(255,255,255,0.14)') : 'rgba(255,255,255,0.05)';
+      g.beginPath(); g.roundRect(-s, -s, 2 * s, 2 * s, s * 0.22); g.fill();
+      g.strokeStyle = on ? 'rgba(255,236,170,1)' : 'rgba(255,255,255,0.3)'; g.lineWidth = u * (on ? 0.12 : 0.06); g.stroke();
+      g.save(); g.scale(s * 0.6, s * 0.6); g.fillStyle = g.strokeStyle = abierta ? (on ? 'rgba(60,35,5,0.95)' : 'rgba(255,255,255,0.85)') : 'rgba(255,255,255,0.25)'; g.lineCap = 'round'; H[id](g); g.restore();
+      if (!abierta) { g.translate(s * 0.62, s * 0.62); g.scale(u * 0.55, u * 0.55); g.fillStyle = g.strokeStyle = 'rgba(255,255,255,0.7)'; candado(g); }
+      g.restore();
+    });
+    if (this.tiembla > 0) this.tiembla = Math.max(0, this.tiembla - dt * 2.5);
   }
 
   dibuja(dt, e, medallas, quieto, fin) {

@@ -237,8 +237,26 @@ function rielAro(x, z) {
 }
 let vistoAro = false;
 const dentroAro = (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); return r > A0.ri && r < A0.re; };
-if (qs.has('sincine') || qs.has('uv') || qs.has('cam')) seq.fundido(0, 800);
-else { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada', desde: 0.5 }); } // la 2.ª mitad es el clip de Wan guiado por la profundidad de este mismo riel
+// ---------- tres historias (pantalla de inicio sin texto) ----------
+// residente que vuelve a casa (abierta) · oficinista (se abre al terminar la del residente) · tercera (por definir con Gabriel)
+const HISTORIAS = ['residente', 'oficinista', 'tercera'];
+const abiertas = (() => { try { return JSON.parse(localStorage.getItem('atlampa-historias')) || ['residente']; } catch { return ['residente']; } })();
+let eligiendo = !(qs.has('sincine') || qs.has('uv') || qs.has('cam')), sel = 0, historia = 'residente', _lado = 0, _ok = true;
+if (!eligiendo) seq.fundido(0, 800);
+function elige(dt) {
+  const T = ctl.teclas, g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
+  const ax = g ? (g.axes[0] || 0) + (g.buttons[15] && g.buttons[15].pressed ? 1 : 0) - (g.buttons[14] && g.buttons[14].pressed ? 1 : 0) : 0;
+  const lado = (T.has('ArrowRight') || T.has('KeyD') || ax > 0.5 ? 1 : 0) - (T.has('ArrowLeft') || T.has('KeyA') || ax < -0.5 ? 1 : 0);
+  if (lado && lado !== _lado) sel = (sel + lado + HISTORIAS.length) % HISTORIAS.length;
+  _lado = lado;
+  const ok = (g && g.buttons[0] && g.buttons[0].pressed) || T.has('Enter') || T.has('Space') || T.has('KeyE');
+  if (ok && !_ok) {
+    if (abiertas.includes(HISTORIAS[sel])) { eligiendo = false; historia = HISTORIAS[sel]; seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada', desde: 0.5 }); } // la 2.ª mitad es el clip de Wan
+    else { hud.tiembla = 1; ctl.vibra(0.3, 120); }
+  }
+  _ok = ok;
+  hud.menu(dt, sel, abiertas, HISTORIAS);
+}
 
 // ---------- recorrido: metas en orden, guía de pétalos, entrada al depa y final ----------
 const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
@@ -288,7 +306,8 @@ async function entrarDepa() {
   ctl.mundo = REC.mundo; ctl.x = REC.O.x + 1.2; ctl.z = REC.O.z - 1.2; ctl.y = 0; ctl.yaw = 2.6; ctl.pitch = -0.05;
   calor = 0.45;
 }
-neuro.alGanar = ((previo) => (s) => { previo(s); if (s.id === 'depa-fresco') setTimeout(() => { final = 0.001; seq.fundido(1, 2500); }, 2500); })(neuro.alGanar);
+neuro.alGanar = ((previo) => (s) => { previo(s); if (s.id === 'depa-fresco') setTimeout(() => {
+    if (!abiertas.includes('oficinista')) { abiertas.push('oficinista'); try { localStorage.setItem('atlampa-historias', JSON.stringify(abiertas)); } catch {} } final = 0.001; seq.fundido(1, 2500); }, 2500); })(neuro.alGanar);
 
 // ---------- acciones: sentarse en una banca, comprar y comer en un local ----------
 // banca: al sentarse, dos parpadeos lentos y el estrés baja 25 % (+ tranquilidad). Local: se compra, se come, baja el hambre.
@@ -341,6 +360,7 @@ const reloj = new THREE.Clock(); let t = 0, lento = 0, latido = 0;
 function cuadro() { paso(Math.min(0.05, reloj.getDelta())); requestAnimationFrame(cuadro); }
 // un paso de juego; JUEGO.avanza(seg) lo corre a mano (pruebas con el panel oculto, donde rAF casi no corre)
 function paso(dt) {
+  if (eligiendo) return elige(dt);
   t += dt; U.t.value = t; mCielo.uniforms.uT.value = t;
   if (!seq.actualiza(dt)) {
     ctl.actualiza(dt);
@@ -390,4 +410,4 @@ if (!qs.has('nocv')) CV.recorre(esc);
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) paso(dt); }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) paso(dt); }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
