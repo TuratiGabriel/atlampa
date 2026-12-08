@@ -43,22 +43,30 @@ const DIN = {
   sueno: { base: 0.0008, sube: {}, baja: { recamara: 0.05 } },
 };
 
-// ESTRATEGIAS = MEDALLAS. estado: qué debe mejorar; umbral: caída mínima desde el peor valor reciente, estando dentro.
-// en(x, z): dónde actúa; lo asigna juego.js con la geometría real del proyecto.
+// MEDALLAS = 4 CATEGORÍAS del proyecto (Gabriel, 2026-12-07): espacio público, paisajismo, bioclimática, funciones.
+// Cada LOGRO suma a una categoría. Los de zona se ganan solos (estado que mejora estando dentro, umbral = caída mínima);
+// los de acción (sentarse, comer) los otorga juego.js con neuro.otorga(id).
+export const CATEGORIAS = ['espacio-publico', 'paisajismo', 'bioclimatica', 'funciones'];
 export const ESTRATEGIAS = [
-  { id: 'sombra-arbolada', estado: 'calorCorp', umbral: 0.2, mueve: 'calor↓ bajo copas (árboles de calle y del predio)' },
-  { id: 'aro-sombra', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ refugio↑ bajo el aro (losa a +10 m)' },
-  { id: 'planta-libre', estado: 'estres', umbral: 0.12, mueve: 'refugio↑ calor↓ bajo los módulos sobre columnas' },
-  { id: 'laguna', estado: 'estres', umbral: 0.15, mueve: 'agua↑ calor↓ evaporación, vista abierta' },
-  { id: 'jardin-restaurador', estado: 'atencion', umbral: 0.15, mueve: 'verde↑ demanda↓ ruido↓' },
-  { id: 'mercado', estado: 'hambre', umbral: 0.3, mueve: 'comida en las naves de ladrillo' },
-  { id: 'depa-fresco', estado: 'sueno', umbral: 0.3, mueve: 'recámara al oriente, fresca y en penumbra: se duerme' },
+  // historia del residente que vuelve a casa (orden del recorrido)
+  { id: 'primeros-pasos', cat: 'espacio-publico', estado: 'calorCorp', umbral: 0.15, mueve: 'plaza que el aro le cortó a las naves: quieta, fresca, arbolada' },
+  { id: 'banca', cat: 'paisajismo', accion: true, mueve: 'sentarse bajo la copa: parpadeo lento, estrés −25 %' },
+  { id: 'comer', cat: 'funciones', accion: true, mueve: 'comprar y comer en un local del mercado: hambre↓, humor a amarillo' },
+  { id: 'depa-fresco', cat: 'bioclimatica', estado: 'sueno', umbral: 0.3, mueve: 'recámara al oriente, fresca y en penumbra: se duerme' },
+  // libres, en cualquier historia (SUPUESTO de categoría)
+  { id: 'sombra-arbolada', cat: 'paisajismo', estado: 'calorCorp', umbral: 0.2, mueve: 'calor↓ bajo copas' },
+  { id: 'aro-sombra', cat: 'bioclimatica', estado: 'calorCorp', umbral: 0.25, mueve: 'calor↓ refugio↑ bajo el aro (losa a +10 m)' },
+  { id: 'planta-libre', cat: 'bioclimatica', estado: 'estres', umbral: 0.12, mueve: 'refugio↑ calor↓ bajo los módulos sobre columnas' },
+  { id: 'laguna', cat: 'paisajismo', estado: 'estres', umbral: 0.15, mueve: 'agua↑ calor↓ evaporación, vista abierta' },
+  { id: 'jardin-restaurador', cat: 'paisajismo', estado: 'atencion', umbral: 0.15, mueve: 'verde↑ demanda↓ ruido↓' },
 ];
 
 export class Neuro {
   constructor() {
     // inicio: mediodía caluroso, saliendo de la calle
-    this.e = { calorCorp: 0.7, estres: 0.55, atencion: 0.5, fatiga: 0.3, hambre: 0.45, sueno: 0.35 };
+    this.e = { calorCorp: 0.7, estres: 0.55, atencion: 0.5, fatiga: 0.3, hambre: 0.6, sueno: 0.35 };
+    // humor: 0 rojo (llega de la calle) → 0.5 amarillo (comió) → 1 verde (en casa). Sube por hitos de la historia (SUPUESTO)
+    this.humor = 0; this.humorMeta = 0;
     this.medallas = new Set();
     this.entrada = {}; // valor del estado al entrar a la zona de cada estrategia
     this.alGanar = null; // callback(estrategia)
@@ -77,15 +85,18 @@ export class Neuro {
       e[k] = Math.max(0, Math.min(1, e[k] + v * dt));
     }
     for (const s of ESTRATEGIAS) {
-      if (!s.en || this.medallas.has(s.id)) continue;
+      if (s.accion || !s.en || this.medallas.has(s.id)) continue;
       const dentro = s.en(x, z);
       if (dentro && this.entrada[s.id] === undefined) this.entrada[s.id] = Math.max(e[s.estado], this.pico(s.estado));
       if (!dentro) { delete this.entrada[s.id]; continue; }
       if (this.entrada[s.id] - e[s.estado] >= s.umbral) { this.medallas.add(s.id); this.alGanar && this.alGanar(s); }
     }
+    this.humor += (this.humorMeta - this.humor) * Math.min(1, dt * 0.8);
     this._pico = this._pico || {};
     for (const k of ESTADOS) this._pico[k] = Math.max(e[k], (this._pico[k] || 0) * Math.exp(-dt / 20)); // memoria ~20 s del peor valor reciente
   }
+
+  otorga(id) { if (this.medallas.has(id)) return; const s = ESTRATEGIAS.find((q) => q.id === id); this.medallas.add(id); this.alGanar && this.alGanar(s); }
 
   pico(k) { return (this._pico && this._pico[k]) || 0; }
 }

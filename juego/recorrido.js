@@ -104,6 +104,7 @@ export class Guia {
     const pts = []; let k = t, c = 0;
     while (k !== s) { if (c++ % 3 === 0) pts.push([this.aX(b.u0 + (k % nu + 0.5) * b.h), this.aZ(b.v0 + (((k / nu) | 0) + 0.5) * b.h)]); k = prev[k]; }
     pts.push([x, z]); pts.reverse();
+    if (pts.length < 2) return null; // ya en la meta
     // suavizado
     for (let it = 0; it < 3; it++) for (let i = 1; i < pts.length - 1; i++) pts[i] = [(pts[i - 1][0] + pts[i][0] * 2 + pts[i + 1][0]) / 4, (pts[i - 1][1] + pts[i][1] * 2 + pts[i + 1][1]) / 4];
     const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -184,7 +185,7 @@ export function recamara() {
 }
 
 // ---------- mobiliario: luminarias (postes reales de ATLAMPA_DATOS) y bancas (SUPUESTO: alrededor de la laguna y en la plaza)
-export function mobiliario(mundo, D, G, aX, aZ) {
+export function mobiliario(mundo, D, G, aX, aZ, copasCorte = []) {
   const grupo = new THREE.Group(), bancas = [];
   const acero = new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.4, metalness: 0.7 });
   const madera = new THREE.MeshStandardMaterial({ map: tex(texMadera()), color: 0xb98a5c, roughness: 0.7 });
@@ -197,12 +198,12 @@ export function mobiliario(mundo, D, G, aX, aZ) {
     cabezas.push(new THREE.BoxGeometry(0.6, 0.12, 0.28).translate(x + 1.45, 7.85, z).toNonIndexed());
     const i = mundo.bloq.i(u, v); if (i >= 0) mundo.bloq.a[i] = 1;
   }
-  const banca = (u, v, ang) => {
+  const banca = (u, v, ang, extra = {}) => {
     const x = aX(u), z = aZ(v), m = new THREE.Matrix4().makeRotationY(ang).setPosition(x, 0.15, z);
     for (let k = 0; k < 4; k++) tablas.push(new THREE.BoxGeometry(1.8, 0.035, 0.1).translate(0, 0.45, -0.18 + k * 0.12).applyMatrix4(m).toNonIndexed());
     for (let k = 0; k < 2; k++) tablas.push(new THREE.BoxGeometry(1.8, 0.1, 0.03).translate(0, 0.62 + k * 0.13, -0.24).applyMatrix4(m).toNonIndexed());
     for (const s of [-0.75, 0.75]) patas.push(new THREE.BoxGeometry(0.06, 0.45, 0.5).translate(s, 0.22, -0.02).applyMatrix4(m).toNonIndexed());
-    bancas.push({ x, z });
+    bancas.push({ x, z, ang, ...extra });
   };
   // laguna: un anillo de bancas mirando al agua, fuera del borde de piedra
   const L = G.PAI.laguna;
@@ -210,6 +211,18 @@ export function mobiliario(mundo, D, G, aX, aZ) {
     const a = k / 9 * 6.283 + 0.3, r = L.borde + 2.2, u = L.c[0] + Math.cos(a) * r, v = L.c[1] + Math.sin(a) * r;
     let libre = true; for (let d = -1; d <= 1 && libre; d += 0.5) if (mundo.bloqueado(aX(u + Math.cos(a + 1.57) * d), aZ(v + Math.sin(a + 1.57) * d))) libre = false;
     if (libre && mundo.tipoEn(aX(u), aZ(v)) !== 4) banca(u, v, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI);
+  }
+  // plaza del corte del aro: una banca bajo cada copa, de espaldas al tronco (SUPUESTO de ubicación)
+  for (const c of copasCorte) {
+    let hecha = false;
+    for (let k = 0; k < 12 && !hecha; k++) {
+      const a = k / 12 * 6.283 + 0.4, d = Math.max(2.2, c.r * 0.5), x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
+      let libre = true;
+      for (const [ox, oz] of [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9], [Math.cos(a) * 1.5, Math.sin(a) * 1.5]]) if (mundo.bloqueado(x + ox, z + oz)) libre = false;
+      if (!libre) continue;
+      // frente del asiento = (sin ang, cos ang) en x, z = hacia afuera de la copa
+      banca(x + G.CEN[0], G.CEN[1] - z, Math.atan2(Math.cos(a), Math.sin(a)), { corte: true }); hecha = true;
+    }
   }
   const malla = (gs, mat) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = me.receiveShadow = true; grupo.add(me); };
   malla(postes, acero); malla(cabezas, lamp); malla(tablas, madera); malla(patas, acero);

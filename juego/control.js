@@ -9,6 +9,7 @@ export class Control {
     this.x = -32; this.z = 0; this.y = 0.15; this.yaw = -Math.PI / 2; this.pitch = 0.02;
     this.vx = 0; this.vz = 0; this.paso = 0; this.vel = 0; this.mando = false;
     this.teclas = new Set(); this.dm = [0, 0];
+    this.accion = false; this._acc = false; this.ojo = 1.62; this.sentado = null; // acción: A / Cruz, E, Espacio o Intro
     addEventListener('keydown', (e) => this.teclas.add(e.code));
     addEventListener('keyup', (e) => this.teclas.delete(e.code));
     canvas.addEventListener('click', () => canvas.requestPointerLock && canvas.requestPointerLock());
@@ -35,6 +36,10 @@ export class Control {
     if (T.has('ArrowLeft')) lx -= 0.8; if (T.has('ArrowRight')) lx += 0.8;
     if (T.has('ShiftLeft') || T.has('ShiftRight')) corre = true;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const b = (g && g.buttons[0] && g.buttons[0].pressed) || T.has('KeyE') || T.has('Space') || T.has('Enter');
+    this.accion = b && !this._acc; this._acc = b;
+    // sentado: no camina; empujar el stick o una tecla de marcha lo levanta
+    if (this.sentado) { if (ml > 0.5) this.sentado = null; else { mx = 0; mz = 0; } }
     // mirada
     this.yaw -= lx * 2.3 * dt + this.dm[0] * 0.0022;
     this.pitch -= ly * 1.7 * dt + this.dm[1] * 0.0022;
@@ -47,16 +52,20 @@ export class Control {
     const tx = (fx * -mz + rx * mx) * v, tz = (fz * -mz + rz * mx) * v;
     const k = 1 - Math.exp(-dt * 7);
     this.vx += (tx - this.vx) * k; this.vz += (tz - this.vz) * k;
-    this.mueve(this.vx * dt, this.vz * dt);
+    if (!this.sentado) this.mueve(this.vx * dt, this.vz * dt); else { this.vx = this.vz = 0; this.x += (this.sentado.x - this.x) * Math.min(1, dt * 4); this.z += (this.sentado.z - this.z) * Math.min(1, dt * 4); }
     this.vel = Math.hypot(this.vx, this.vz);
     this.paso += this.vel * dt * 4.2;
     this.y += (this.mundo.alturaPiso(this.x, this.z) - this.y) * Math.min(1, dt * 10);
     // cámara: ojo a 1.62 m con balanceo de paso
+    this.ojo += ((this.sentado ? 1.12 : 1.62) - this.ojo) * Math.min(1, dt * 3);
     const bob = Math.min(1, this.vel / 1.45) * (1 + 0.6 * (this.cansancio || 0));
     const c = this.cam;
-    c.position.set(this.x + Math.cos(this.yaw) * Math.sin(this.paso * 0.5) * 0.025 * bob, this.y + 1.62 + Math.abs(Math.sin(this.paso * 0.5)) * 0.04 * bob, this.z);
+    c.position.set(this.x + Math.cos(this.yaw) * Math.sin(this.paso * 0.5) * 0.025 * bob, this.y + this.ojo + Math.abs(Math.sin(this.paso * 0.5)) * 0.04 * bob, this.z);
     c.rotation.set(this.pitch + Math.sin(this.paso) * 0.004 * bob, this.yaw, Math.sin(this.paso * 0.5) * 0.006 * bob, 'YXZ');
   }
+
+  // se sienta en la banca b {x, z, ang}: mira hacia el frente del asiento
+  sienta(b) { this.sentado = b; this.yaw = b.ang + Math.PI; this.pitch = -0.05; }
 
   mueve(dx, dz) {
     const R = 0.3;

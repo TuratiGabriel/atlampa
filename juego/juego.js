@@ -6,7 +6,7 @@ import { crearCieloVis } from './cielo.js';
 import { arboles, arbustos, agaves, pasto } from './vegetacion.js';
 import { poblacion } from './personas.js';
 import { Control } from './control.js';
-import { Neuro, ESTRATEGIAS } from './neuro.js';
+import { Neuro, ESTRATEGIAS, CATEGORIAS } from './neuro.js';
 import { Hud } from './hud.js';
 import { Secuencia } from './secuencia.js';
 import { METAS, puestos, Guia, recamara, mobiliario } from './recorrido.js';
@@ -61,6 +61,10 @@ esc.add(mundo.grupo);
 const V = vegetacionProyecto();
 const A = arboles(V.arb, U); esc.add(A.grupo);
 const circulos = A.copas.map((c) => c.tronco);
+const enRect = (u, v, r) => u > r.u0 && u < r.u1 && v > r.v0 && v < r.v1;
+// espacio que el aro le cortó a las naves del mercado (radio G.CORTE): plaza arbolada, quieta y fresca
+const enCorte = (x, z) => { const u = aU(x), v = aV(z); return Math.hypot(u - G.ANILLO.u, v - G.ANILLO.v) < G.CORTE && G.NAVES.some((N) => N.L && enRect(u, v, N.L)); };
+const bajoCopa = (x, z) => A.copas.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
 esc.add(arbustos(V.plantas, U));
 esc.add(agaves(V.agaves));
 { // pasto sembrado en las celdas de jardín
@@ -109,7 +113,7 @@ const fijos = [[455, 460, 2.2], [462, 455, -0.9], [488, 418, 1.4], [497, 392, -2
   .map(([u, v, rot]) => ({ x: aX(u), z: aZ(v), rot }));
 // tránsito y autos estacionados (flujos de OSM)
 const AU = autos(window.ATLAMPA_DATOS, mundo, aX, aZ, aU, aV); esc.add(AU.grupo);
-const MOB = mobiliario(mundo, window.ATLAMPA_DATOS, G, aX, aZ); esc.add(MOB.grupo);
+const MOB = mobiliario(mundo, window.ATLAMPA_DATOS, G, aX, aZ, A.copas.filter((c) => enCorte(c.x, c.z))); esc.add(MOB.grupo);
 // mercado: puestos en la nave sur, con su marchante
 const PU = puestos(mundo, aX, aZ); esc.add(PU.grupo);
 for (const p of PU.lista) fijos.push({ x: p.vendedor.x, z: p.vendedor.z, rot: p.vendedor.rot });
@@ -133,10 +137,6 @@ function sombra(x, y, z) {
   return s;
 }
 const BASE = { calle: 1, banqueta: 0.88, plaza: 0.74, sendero: 0.7, tezontle: 0.82, jardin: 0.56, agua: 0.4 };
-const enRect = (u, v, r) => u > r.u0 && u < r.u1 && v > r.v0 && v < r.v1;
-// espacio que el aro le cortó a las naves del mercado (radio G.CORTE): plaza arbolada, quieta y fresca
-const enCorte = (x, z) => { const u = aU(x), v = aV(z); return Math.hypot(u - G.ANILLO.u, v - G.ANILLO.v) < G.CORTE && G.NAVES.some((N) => N.L && enRect(u, v, N.L)); };
-const bajoCopa = (x, z) => A.copas.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
 function calorObjetivo(x, z) {
   if (lugar === 'depa') return 0.12; // recámara al oriente, ventilación cruzada, sin sol de tarde
   let c = BASE[mundo.superficie(x, z)] * (1 - 0.72 * sombra(x, 1.4, z));
@@ -186,6 +186,7 @@ function estimulos(x, z) {
 
 // zonas de las estrategias sobre el proyecto real (SUPUESTO: cuáles son las formales lo confirma Gabriel)
 const zona = {
+  'primeros-pasos': (x, z) => enCorte(x, z),
   'sombra-arbolada': (x, z) => A.copas.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 1),
   'aro-sombra': (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); return r > A0.ri - 1 && r < A0.re + 1; },
   'planta-libre': (x, z) => cubierto(x, z) && !enNave(x, z),
@@ -198,7 +199,7 @@ for (const s of ESTRATEGIAS) if (zona[s.id]) s.en = zona[s.id];
 
 const neuro = new Neuro();
 let medalla = 0;
-const hud = new Hud(ESTRATEGIAS);
+const hud = new Hud(ESTRATEGIAS, CATEGORIAS);
 const sonido = new Ambiente();
 hud.fecha = [5, HORA]; // 12 de mayo, 15:30
 neuro.alGanar = (s) => { hud.gana(s.id); medalla = 1; ctl.vibra(0.35, 90); setTimeout(() => ctl.vibra(0.6, 160), 180); };
@@ -247,6 +248,14 @@ const guia = new Guia(esc, mundo, aX, aZ, aU, aV);
   if (mejor < 15) { m.u = m.u2 + 1.2; m.v = m.v2; }
 }
 let meta = 0, final = 0;
+// HISTORIA DEL RESIDENTE que vuelve a casa: calle caliente → plaza del corte del aro (primeros pasos) → banca bajo la copa
+// → un local del mercado (comer) → su depa. Las otras dos historias (oficinista y una tercera) quedan por definir.
+const RUTA = (() => {
+  const bc = MOB.bancas.filter((b) => b.corte), ini = [ctl.x, ctl.z];
+  const b = bc.sort((p, q) => Math.hypot(p.x - ini[0], p.z - ini[1]) - Math.hypot(q.x - ini[0], q.z - ini[1]))[0] || MOB.bancas[0];
+  const p = PU.lista.slice().sort((m, n) => Math.hypot(m.x - b.x, m.z - b.z) - Math.hypot(n.x - b.x, n.z - b.z))[0];
+  return [{ id: 'banca', u: aU(b.x), v: aV(b.z), r: 1.6, b }, { id: 'puesto', u: aU(p.x), v: aV(p.z), r: 2.4, p }, METAS.find((q) => q.id === 'depa')];
+})();
 const cerca = (m) => Math.hypot(aU(ctl.x) - m.u, aV(ctl.z) - m.v) < m.r;
 // subida al depa: la torre más alta del predio y, frente a ella, un punto de plaza a cielo abierto (ahí cae la meta)
 const TORRE = (() => {
@@ -275,21 +284,72 @@ function rielDepa(x, z) {
 async function entrarDepa() {
   // sube con la mirada por la fachada y corta a la recámara (clip 'depa' de Wan si existe)
   await seq.cine(rielDepa(ctl.x, ctl.z), 7, { video: 'depa', corte: true });
-  lugar = 'depa';
+  lugar = 'depa'; neuro.humorMeta = 1; // en casa: humor verde
   ctl.mundo = REC.mundo; ctl.x = REC.O.x + 1.2; ctl.z = REC.O.z - 1.2; ctl.y = 0; ctl.yaw = 2.6; ctl.pitch = -0.05;
   calor = 0.45;
 }
 neuro.alGanar = ((previo) => (s) => { previo(s); if (s.id === 'depa-fresco') setTimeout(() => { final = 0.001; seq.fundido(1, 2500); }, 2500); })(neuro.alGanar);
 
+// ---------- acciones: sentarse en una banca, comprar y comer en un local ----------
+// banca: al sentarse, dos parpadeos lentos y el estrés baja 25 % (+ tranquilidad). Local: se compra, se come, baja el hambre.
+const taco = (() => {
+  const g = new THREE.Group();
+  const tortilla = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 20, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe8c37a, roughness: 0.9 }));
+  const relleno = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 6, 0, 6.283, 0, 1.2).scale(0.25, 0.6, 1.2), new THREE.MeshStandardMaterial({ color: 0x8a3a1c, roughness: 0.8 }));
+  relleno.position.y = 0.012;
+  const verde = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 5).scale(0.3, 0.5, 1.6), new THREE.MeshStandardMaterial({ color: 0x3f8f2f, roughness: 0.8 }));
+  verde.position.set(0, 0.03, 0.01);
+  g.add(tortilla, relleno, verde); g.visible = false; esc.add(g); return g;
+})();
+let sentadoT = -1, comiendo = -1;
+const _o = new THREE.Vector3();
+function acciones(dt) {
+  hud.indica = null;
+  const banca = !ctl.sentado && comiendo < 0 && MOB.bancas.find((b) => Math.hypot(ctl.x - b.x, ctl.z - b.z) < 1.5);
+  const puesto = !ctl.sentado && comiendo < 0 && !neuro.medallas.has('comer') && PU.lista.find((p) => Math.hypot(ctl.x - p.x, ctl.z - p.z) < 2.6);
+  if (banca) { hud.indica = 'banca'; if (ctl.accion) { ctl.sienta(banca); sentadoT = 0; } }
+  else if (puesto) { hud.indica = 'comer'; if (ctl.accion) { comiendo = 0; ctl.vibra(0.2, 60); } }
+  // sentado: parpadeos lentos (1.0–1.7 s y 2.2–3.2 s); al terminar el segundo, baja el estrés
+  if (ctl.sentado && sentadoT >= 0) {
+    const a = sentadoT; sentadoT += dt;
+    const ojo = (t0, t1) => (sentadoT > t0 && sentadoT < t1 ? Math.sin((sentadoT - t0) / (t1 - t0) * Math.PI) : 0);
+    hud.parpado = Math.max(ojo(1.0, 1.7), ojo(2.2, 3.4));
+    if (a < 3.4 && sentadoT >= 3.4) {
+      neuro.e.estres *= 0.75; hud.flota('estres', [150, 225, 200]); ctl.vibra(0.15, 120);
+      if (ctl.sentado.corte) neuro.otorga('banca');
+    }
+  } else { hud.parpado = 0; if (!ctl.sentado) sentadoT = -1; }
+  // comer: el taco sube a la boca tres veces y desaparece
+  if (comiendo >= 0) {
+    comiendo += dt;
+    const k = Math.min(1, comiendo / 0.6), mord = Math.max(0, Math.sin(Math.max(0, comiendo - 0.8) * 3.2)) * (comiendo < 4 ? 1 : 0);
+    _o.set(0.05, -0.16 + 0.06 * mord - 0.2 * (1 - k), -0.38 + 0.12 * mord).applyQuaternion(cam.quaternion).add(cam.position);
+    taco.position.copy(_o); taco.quaternion.copy(cam.quaternion); taco.rotateX(-0.5); taco.rotateZ(0.25);
+    taco.scale.setScalar(1.6 * Math.max(0.01, 1 - Math.max(0, comiendo - 1) / 3.6));
+    taco.visible = comiendo < 4.6;
+    if (comiendo >= 4.6) {
+      comiendo = -1; taco.visible = false;
+      neuro.e.hambre = Math.max(0, neuro.e.hambre - 0.5); neuro.humorMeta = Math.max(neuro.humorMeta, 0.5);
+      hud.flota('comer', [250, 205, 60]); neuro.otorga('comer');
+    }
+  }
+}
+
 const _dv = new THREE.Vector3();
 // ---------- ciclo ----------
 const reloj = new THREE.Clock(); let t = 0, lento = 0, latido = 0;
-function cuadro() {
-  const dt = Math.min(0.05, reloj.getDelta()); t += dt; U.t.value = t; mCielo.uniforms.uT.value = t;
+function cuadro() { paso(Math.min(0.05, reloj.getDelta())); requestAnimationFrame(cuadro); }
+// un paso de juego; JUEGO.avanza(seg) lo corre a mano (pruebas con el panel oculto, donde rAF casi no corre)
+function paso(dt) {
+  t += dt; U.t.value = t; mCielo.uniforms.uT.value = t;
   if (!seq.actualiza(dt)) {
     ctl.actualiza(dt);
     if (!vistoAro && dentroAro(ctl.x, ctl.z)) { vistoAro = true; seq.cine(rielAro(ctl.x, ctl.z), 15, { video: 'aro', corte: true, desde: 0.22 }); }
-    if (lugar === 'predio' && meta < METAS.length && cerca(METAS[meta])) { if (METAS[meta].id === 'depa') { lugar = 'subiendo'; entrarDepa(); } meta++; }
+    if (lugar === 'predio' && meta < RUTA.length) {
+      const m = RUTA[meta];
+      if (m.id === 'banca' ? neuro.medallas.has('banca') : m.id === 'puesto' ? neuro.medallas.has('comer') : cerca(m)) { if (m.id === 'depa') { lugar = 'subiendo'; entrarDepa(); } meta++; }
+    }
+    acciones(dt);
     // en la cama: la cámara se acuesta y mira el ventilador
     if (lugar === 'depa') {
       const enCama = Math.hypot(ctl.x - REC.cama.x, ctl.z - REC.cama.z) < 1.9 && ctl.vel < 0.2;
@@ -299,7 +359,7 @@ function cuadro() {
     }
   }
   PU.actualiza(dt, t); REC.actualiza(dt); AU.actualiza(dt, ctl.x, ctl.z);
-  guia.actualiza(dt, t, ctl.x, ctl.z, lugar === 'predio' ? METAS[meta] : null, !seq.activo && lugar === 'predio');
+  guia.actualiza(dt, t, ctl.x, ctl.z, lugar === 'predio' ? RUTA[meta] : null, !seq.activo && lugar === 'predio');
   gente.actualiza(dt, t, cam.position);
   mundo.M.olaTex.offset.x += dt * 0.012; mundo.M.olaTex.offset.y += dt * 0.007;
   calor += (calorObjetivo(ctl.x, ctl.z) - calor) * (1 - Math.exp(-dt / 2.2));
@@ -319,10 +379,10 @@ function cuadro() {
   sol.position.copy(sol.target.position).addScaledVector(SOL, 200);
   motor.render(esc, cam, { t, dt, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
   if (final) final += dt;
+  hud.humor = neuro.humor;
   hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3, final > 2.6);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
   if (!Q.lineas && lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
-  requestAnimationFrame(cuadro);
 }
 // luz de cielo ocluida por el mapa de alturas (bajo losas, entre edificios, bajo copas)
 const CV = crearCieloVis(mundo, A.copas, CEN);
@@ -330,4 +390,4 @@ if (!qs.has('nocv')) CV.recorre(esc);
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) paso(dt); }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

@@ -21,15 +21,30 @@ const I = {
   laguna(c) { c.lineWidth = 0.14; for (const y of [-0.3, 0.05, 0.4]) { c.beginPath(); c.moveTo(-0.75, y); c.bezierCurveTo(-0.4, y - 0.25, -0.1, y + 0.25, 0.25, y); c.bezierCurveTo(0.45, y - 0.15, 0.6, y - 0.1, 0.75, y); c.stroke(); } },
   'jardin-restaurador'(c) { c.beginPath(); c.moveTo(0, 0.7); c.bezierCurveTo(-0.8, 0.2, -0.6, -0.6, 0.55, -0.7); c.bezierCurveTo(0.6, 0.0, 0.4, 0.5, 0, 0.7); c.fill(); },
   mercado(c) { c.beginPath(); c.moveTo(-0.8, -0.05); c.lineTo(-0.55, -0.6); c.lineTo(0.55, -0.6); c.lineTo(0.8, -0.05); c.fill(); c.fillRect(-0.6, 0.05, 1.2, 0.6); },
+  'primeros-pasos'(c) { for (const [x, y, r] of [[-0.3, 0.25, 0.2], [0.3, -0.3, -0.2]]) { c.save(); c.translate(x, y); c.rotate(r); c.beginPath(); c.ellipse(0, 0, 0.17, 0.3, 0, 0, 6.283); c.fill(); for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(-0.1 + k * 0.1, -0.4, 0.055, 0, 6.283); c.fill(); } c.restore(); } },
+  banca(c) { c.fillRect(-0.75, -0.05, 1.5, 0.16); c.fillRect(-0.75, -0.45, 1.5, 0.12); c.fillRect(-0.65, 0.1, 0.12, 0.5); c.fillRect(0.53, 0.1, 0.12, 0.5); },
+  comer(c) { c.beginPath(); c.arc(0, 0.2, 0.7, Math.PI, 0); c.closePath(); c.fill(); c.lineWidth = 0.1; for (const x of [-0.35, 0, 0.35]) { c.beginPath(); c.arc(x, -0.05, 0.12, Math.PI, 0); c.stroke(); } },
   'depa-fresco'(c) { c.fillRect(-0.75, 0.05, 1.5, 0.35); c.fillRect(-0.75, -0.3, 0.35, 0.35); c.fillRect(-0.8, 0.4, 0.1, 0.3); c.fillRect(0.7, 0.4, 0.1, 0.3); },
 };
 
+// categorías de medalla
+const C = {
+  'espacio-publico'(c) { for (const x of [-0.38, 0.38]) { c.beginPath(); c.arc(x, -0.4, 0.17, 0, 6.283); c.fill(); c.beginPath(); c.moveTo(x - 0.25, 0.65); c.lineTo(x - 0.2, -0.12); c.lineTo(x + 0.2, -0.12); c.lineTo(x + 0.25, 0.65); c.fill(); } c.fillRect(-0.85, 0.66, 1.7, 0.1); },
+  paisajismo: I['jardin-restaurador'],
+  bioclimatica(c) { c.beginPath(); c.arc(0, -0.05, 0.38, Math.PI, 0); c.fill(); c.lineWidth = 0.12; for (let k = 0; k < 5; k++) { const a = Math.PI + (k + 0.5) / 5 * Math.PI; c.beginPath(); c.moveTo(Math.cos(a) * 0.5, -0.05 + Math.sin(a) * 0.5); c.lineTo(Math.cos(a) * 0.72, -0.05 + Math.sin(a) * 0.72); c.stroke(); } for (const y of [0.22, 0.48]) { c.beginPath(); c.moveTo(-0.7, y); c.bezierCurveTo(-0.35, y - 0.15, -0.1, y + 0.15, 0.2, y); c.bezierCurveTo(0.4, y - 0.12, 0.55, y - 0.06, 0.7, y); c.stroke(); } },
+  funciones: I.mercado,
+};
+// humor: rojo → amarillo → verde
+const HUMOR = [[235, 70, 55], [250, 205, 60], [110, 210, 120]];
+const humorCol = (h) => (h < 0.5 ? mezcla(HUMOR[0], HUMOR[1], h * 2) : mezcla(HUMOR[1], HUMOR[2], (h - 0.5) * 2));
 const mezcla = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 const BIEN = [150, 225, 200], MAL = [255, 120, 70];
 
 export class Hud {
-  constructor(estrategias) {
+  constructor(estrategias, categorias) {
     this.est = estrategias.map((s) => s.id);
+    this.cats = categorias; this.catDe = Object.fromEntries(estrategias.map((s) => [s.id, s.cat]));
+    this.flotan = []; this.parpado = 0; this.indica = null; this.humor = 0;
     const c = document.createElement('canvas');
     Object.assign(c.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '10' });
     document.body.appendChild(c); this.c = c; this.g = c.getContext('2d');
@@ -38,7 +53,9 @@ export class Hud {
     ajusta(); addEventListener('resize', ajusta);
   }
 
-  gana(id) { this.brillo[id] = 1; }
+  gana(id) { this.brillo[this.catDe[id] || id] = 1; }
+  // «+tranquilidad» y similares, sin letras: un + y el glifo del estado suben desde la corona
+  flota(glifo, col = [150, 225, 200]) { this.flotan.push({ glifo, col, t: 0 }); }
 
   // cierre: sobre negro, las medallas en anillo alrededor de la corona en calma; aparecen una por una
   final(dt, e, medallas) {
@@ -96,9 +113,27 @@ export class Hud {
       G[k](g); g.restore();
     });
     // centro: punto que respira al ritmo del estrés
+    // centro: el humor (rojo → amarillo → verde) late al ritmo del estrés
     const lat = 0.5 + 0.5 * Math.sin(this.t * 6.283 * (1 + 0.9 * (e.estres || 0)));
-    g.fillStyle = `rgba(${mezcla(BIEN, MAL, e.estres || 0)},0.9)`; g.beginPath(); g.arc(cx, cy, u * (0.2 + 0.06 * lat), 0, 6.283); g.fill();
+    const hc = humorCol(this.humor);
+    g.fillStyle = `rgba(${hc},0.25)`; g.beginPath(); g.arc(cx, cy, u * (0.62 + 0.05 * lat), 0, 6.283); g.fill();
+    g.fillStyle = `rgba(${hc},0.95)`; g.beginPath(); g.arc(cx, cy, u * (0.38 + 0.05 * lat), 0, 6.283); g.fill();
     g.restore();
+    // lo que sube desde la corona: + y glifo
+    this.flotan = this.flotan.filter((f) => (f.t += dt) < 2.6);
+    for (const f of this.flotan) {
+      const a = Math.min(1, f.t * 3) * Math.min(1, (2.6 - f.t) / 0.8), y = cy - R - u * (0.6 + f.t * 1.3), x = cx + u * 0.4;
+      g.save(); g.globalAlpha = a; g.translate(x, y); g.fillStyle = g.strokeStyle = `rgb(${f.col})`; g.lineCap = 'round';
+      g.lineWidth = u * 0.16; g.beginPath(); g.moveTo(-u * 0.95, 0); g.lineTo(-u * 0.35, 0); g.moveTo(-u * 0.65, -u * 0.3); g.lineTo(-u * 0.65, u * 0.3); g.stroke();
+      g.scale(u * 0.5, u * 0.5); g.lineWidth = 0.16; (G[f.glifo] || C[f.glifo] || I[f.glifo])(g); g.restore();
+    }
+    // indicación de acción posible (sentarse, comprar): ícono con un anillo de botón que late
+    if (this.indica) {
+      const x = W / 2, y = H * 0.68, p = 0.5 + 0.5 * Math.sin(this.t * 5);
+      g.save(); g.fillStyle = 'rgba(10,14,16,0.45)'; g.beginPath(); g.arc(x, y, u * 0.85, 0, 6.283); g.fill();
+      g.strokeStyle = `rgba(255,255,255,${0.5 + 0.4 * p})`; g.lineWidth = u * 0.08; g.beginPath(); g.arc(x, y, u * (0.85 + 0.12 * p), 0, 6.283); g.stroke();
+      g.translate(x, y); g.scale(u * 0.5, u * 0.5); g.fillStyle = g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 0.12; I[this.indica](g); g.restore();
+    }
     // fecha sin texto, arriba a la izquierda: 12 puntos = meses (el del juego encendido) y arco del día con el sol
     if (this.fecha) {
       const fx = u * 1.9, fy = u * 1.9, fr = u * 1.15, [mes, hora] = this.fecha;
@@ -115,21 +150,31 @@ export class Hud {
       g.fillStyle = 'rgb(255,190,80)'; g.beginPath(); g.arc(fx + Math.cos(as) * u * 0.62, fy + u * 0.25 + Math.sin(as) * u * 0.62, u * 0.17, 0, 6.283); g.fill();
       g.restore();
     }
-    // bandeja de medallas: arriba a la derecha
-    const n = this.est.length, s = u * 0.62;
-    this.est.forEach((id, i) => {
-      const x = W - u * 1.2 - (n - 1 - i) * s * 2.15, y = u * 1.2, b = this.brillo[id] || 0, ok = medallas.has(id);
-      if (b > 0) this.brillo[id] = Math.max(0, b - dt / 4);
+    // bandeja de medallas por categoría: arriba a la derecha; el hexágono se llena de oro con cada logro de su categoría
+    const n = this.cats.length, s = u * 0.72;
+    this.cats.forEach((cat, i) => {
+      const x = W - u * 1.3 - (n - 1 - i) * s * 2.2, y = u * 1.3, b = this.brillo[cat] || 0;
+      const tot = this.est.filter((id) => this.catDe[id] === cat).length, gan = this.est.filter((id) => this.catDe[id] === cat && medallas.has(id)).length, f = tot ? gan / tot : 0;
+      if (b > 0) this.brillo[cat] = Math.max(0, b - dt / 4);
       const k = 1 + b * 0.6 * Math.sin(Math.min(1, b) * Math.PI);
+      const hex = () => { g.beginPath(); for (let q = 0; q < 6; q++) { const a = q / 6 * 6.283 + Math.PI / 6; g.lineTo(Math.cos(a) * s, Math.sin(a) * s); } g.closePath(); };
       g.save(); g.globalAlpha = Math.min(1, this.visible * 1.6); g.translate(x, y); g.scale(k, k);
-      g.beginPath(); for (let q = 0; q < 6; q++) { const a = q / 6 * 6.283 + Math.PI / 6; g.lineTo(Math.cos(a) * s, Math.sin(a) * s); } g.closePath();
-      g.fillStyle = ok ? 'rgba(240,182,42,0.95)' : 'rgba(10,14,16,0.3)'; g.fill();
-      g.strokeStyle = ok ? 'rgba(255,236,170,1)' : 'rgba(255,255,255,0.35)'; g.lineWidth = u * 0.06; g.stroke();
+      hex(); g.fillStyle = 'rgba(10,14,16,0.35)'; g.fill();
+      if (f > 0) { g.save(); hex(); g.clip(); g.fillStyle = 'rgba(240,182,42,0.95)'; g.fillRect(-s, s - 2 * s * f, 2 * s, 2 * s * f); g.restore(); }
+      hex(); g.strokeStyle = gan ? 'rgba(255,236,170,1)' : 'rgba(255,255,255,0.35)'; g.lineWidth = u * 0.06; g.stroke();
       if (b > 0) { g.strokeStyle = `rgba(255,220,120,${b})`; g.lineWidth = u * 0.12 * b; g.beginPath(); g.arc(0, 0, s * (1.2 + (1 - b) * 1.5), 0, 6.283); g.stroke(); }
+      for (let q = 0; q < tot; q++) { g.fillStyle = q < gan ? 'rgba(255,220,120,1)' : 'rgba(255,255,255,0.3)'; g.beginPath(); g.arc((q - (tot - 1) / 2) * u * 0.26, s + u * 0.32, u * 0.07, 0, 6.283); g.fill(); }
       g.scale(s * 0.62, s * 0.62);
-      g.fillStyle = g.strokeStyle = ok ? 'rgba(60,35,5,0.9)' : 'rgba(255,255,255,0.45)'; g.lineWidth = 0.12; g.lineCap = 'round';
-      I[id] && I[id](g);
+      g.fillStyle = g.strokeStyle = f >= 0.5 ? 'rgba(60,35,5,0.9)' : 'rgba(255,255,255,0.6)'; g.lineWidth = 0.12; g.lineCap = 'round';
+      C[cat](g);
       g.restore();
     });
+    // parpadeo: párpados negros que cierran desde arriba y abajo
+    if (this.parpado > 0.01) {
+      const p = Math.min(1, this.parpado), h = H * 0.52 * p;
+      g.fillStyle = '#050403';
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(W, 0); g.lineTo(W, h * 0.85); g.quadraticCurveTo(W / 2, h * 1.25, 0, h * 0.85); g.fill();
+      g.beginPath(); g.moveTo(0, H); g.lineTo(W, H); g.lineTo(W, H - h * 0.85); g.quadraticCurveTo(W / 2, H - h * 1.2, 0, H - h * 0.85); g.fill();
+    }
   }
 }
