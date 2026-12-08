@@ -37,11 +37,25 @@ export function crearNucleos(mundo, aX, aZ) {
       if (!mundo.bloqueado(x, z) && col.pisoBajo(x, z, y + 0.05) <= y + 0.05 && libre(x, y, z)) { paradas.push({ x, y, z }); break; }
       if (r === 0) break;
     }
+    // en cada losa: el punto libre más cercano al centro que esté CONECTADO a un área grande (pasillo), no dentro del
+    // cubo cerrado del elevador: búsqueda en anchura de ≤ 260 celdas de 0.5 m sobre la misma losa
+    const conectado = (x0, y0, z0) => {
+      const h = 0.5, vistos = new Set(['0,0']), q = [[0, 0]]; let n = 0;
+      while (q.length && n < 260) {
+        const [i, j] = q.shift(); n++;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const k = (i + di) + ',' + (j + dj); if (vistos.has(k)) continue; vistos.add(k);
+          const x = x0 + (i + di) * h, z = z0 + (j + dj) * h, f = col.pisoBajo(x, z, y0 + 0.55);
+          if (Math.abs(f - y0) < 0.6 && libre(x, f, z)) q.push([i + di, j + dj]);
+        }
+      }
+      return n >= 260;
+    };
     for (const y0 of lv) {
       let hecho = false;
-      for (let r = 0; r <= 5 && !hecho; r += 0.5) for (let a = 0; a < 16; a++) {
+      for (let r = 0; r <= 7 && !hecho; r += 0.5) for (let a = 0; a < 16; a++) {
         const x = cx + Math.cos(a * 0.393) * r, z = cz + Math.sin(a * 0.393) * r, f = col.pisoBajo(x, z, y0 + 0.1);
-        if (Math.abs(f - y0) < 0.12 && libre(x, f, z)) { paradas.push({ x, y: f, z }); hecho = true; break; }
+        if (Math.abs(f - y0) < 0.12 && libre(x, f, z) && conectado(x, f, z)) { paradas.push({ x, y: f, z }); hecho = true; break; }
         if (r === 0) break;
       }
     }
