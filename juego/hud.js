@@ -2,7 +2,9 @@
 // Estados (0 bien … 1 mal): el arco se llena y se calienta de color; el glifo late cuando el estado es alto.
 // Medallas: un hexágono por estrategia con su ícono; apagado hasta ganarla, luego dorado.
 
-const ESTADOS = ['calorCorp', 'estres', 'atencion', 'fatiga', 'hambre', 'sueno'];
+const ESTADOS = ['calorCorp', 'estres', 'atencion', 'fatiga', 'hambre', 'sueno', 'actividad'], NE = ESTADOS.length;
+// color de cada estado: los normales van de BIEN (bajo) a MAL (alto); actividad física al revés, de gris a BIEN
+const colEstado = (k, v) => k === 'actividad' ? mezcla([120, 130, 135], BIEN, v) : mezcla(BIEN, MAL, v);
 
 // glifos en un cuadro de −1..1
 const G = {
@@ -12,6 +14,8 @@ const G = {
   fatiga(c) { c.beginPath(); c.arc(-0.05, -0.62, 0.16, 0, 6.283); c.fill(); c.beginPath(); c.moveTo(-0.05, -0.42); c.lineTo(0.05, 0.1); c.lineTo(-0.35, 0.75); c.moveTo(0.05, 0.1); c.lineTo(0.4, 0.75); c.moveTo(-0.45, -0.15); c.lineTo(0.0, -0.3); c.lineTo(0.45, -0.05); c.stroke(); },
   hambre(c) { c.beginPath(); c.moveTo(-0.8, -0.05); c.lineTo(0.8, -0.05); c.quadraticCurveTo(0.75, 0.65, 0, 0.65); c.quadraticCurveTo(-0.75, 0.65, -0.8, -0.05); c.fill(); for (const x of [-0.3, 0, 0.3]) { c.beginPath(); c.moveTo(x, -0.25); c.quadraticCurveTo(x + 0.15, -0.45, x, -0.65); c.stroke(); } },
   sueno(c) { c.beginPath(); c.arc(0, 0, 0.62, 0.9, 5.4); c.arc(0.28, -0.18, 0.5, 4.7, 1.4, true); c.fill(); },
+  // actividad física: corredor inclinado con líneas de velocidad (distinto del caminante de fatiga)
+  actividad(c) { c.beginPath(); c.arc(0.3, -0.62, 0.15, 0, 6.283); c.fill(); c.beginPath(); c.moveTo(0.2, -0.44); c.lineTo(-0.08, 0.05); c.lineTo(0.35, 0.3); c.lineTo(0.28, 0.72); c.moveTo(-0.08, 0.05); c.lineTo(-0.32, 0.45); c.lineTo(-0.7, 0.4); c.moveTo(0.14, -0.32); c.lineTo(0.5, -0.12); c.moveTo(0.14, -0.32); c.lineTo(-0.22, -0.36); c.lineTo(-0.34, -0.06); c.moveTo(-0.92, -0.42); c.lineTo(-0.58, -0.42); c.moveTo(-0.98, -0.16); c.lineTo(-0.62, -0.16); c.stroke(); },
 };
 // íconos de estrategia (mismos ids que neuro.js)
 const bici = (c) => { c.lineWidth = 0.1; for (const x of [-0.45, 0.45]) { c.beginPath(); c.arc(x, 0.3, 0.3, 0, 6.283); c.stroke(); } c.beginPath(); c.moveTo(-0.45, 0.3); c.lineTo(-0.1, -0.2); c.lineTo(0.3, -0.2); c.lineTo(0.45, 0.3); c.moveTo(-0.1, -0.2); c.lineTo(0.05, 0.3); c.lineTo(0.3, -0.2); c.moveTo(-0.2, -0.38); c.lineTo(0.02, -0.38); c.moveTo(0.3, -0.2); c.lineTo(0.25, -0.45); c.stroke(); };
@@ -100,7 +104,7 @@ export class Hud {
     const k = Math.min(1, Math.max(0, this.tf - 0.6 * n) / 1.5);
     g.save(); g.globalAlpha = k;
     ESTADOS.forEach((st, i) => {
-      const v = Math.max(0, Math.min(1, e[st] || 0)), a0 = -Math.PI / 2 + i / 6 * 6.283 + 0.09, a1 = a0 + 6.283 / 6 - 0.18, col = mezcla(BIEN, MAL, v);
+      const v = Math.max(0, Math.min(1, e[st] || 0)), a0 = -Math.PI / 2 + i / NE * 6.283 + 0.09, a1 = a0 + 6.283 / NE - 0.18, col = colEstado(st, v);
       g.strokeStyle = `rgb(${col})`; g.lineWidth = u * 0.3; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy, u * 2.2, a0, a0 + (a1 - a0) * Math.max(0.04, v)); g.stroke();
       const am = (a0 + a1) / 2; g.save(); g.translate(cx + Math.cos(am) * u * 1.3, cy + Math.sin(am) * u * 1.3); g.scale(u * 0.42, u * 0.42);
       g.fillStyle = g.strokeStyle = `rgba(${col},0.95)`; g.lineWidth = 0.16; G[st](g); g.restore();
@@ -142,14 +146,14 @@ export class Hud {
     g.save(); g.globalAlpha = this.visible;
     g.fillStyle = 'rgba(10,14,16,0.28)'; g.beginPath(); g.arc(cx, cy, R + u * 0.62, 0, 6.283); g.fill();
     ESTADOS.forEach((k, i) => {
-      const v = Math.max(0, Math.min(1, e[k] || 0)), a0 = -Math.PI / 2 + i / 6 * 6.283 + 0.09, a1 = a0 + 6.283 / 6 - 0.18;
+      const v = Math.max(0, Math.min(1, e[k] || 0)), a0 = -Math.PI / 2 + i / NE * 6.283 + 0.09, a1 = a0 + 6.283 / NE - 0.18;
       g.lineCap = 'round';
       g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = u * 0.22; g.beginPath(); g.arc(cx, cy, R, a0, a1); g.stroke();
-      const col = mezcla(BIEN, MAL, v); g.strokeStyle = `rgb(${col})`; g.lineWidth = u * 0.24;
+      const col = colEstado(k, v); g.strokeStyle = `rgb(${col})`; g.lineWidth = u * 0.24;
       g.beginPath(); g.arc(cx, cy, R, a0, a0 + (a1 - a0) * Math.max(0.04, v)); g.stroke();
       // glifo
       const am = (a0 + a1) / 2, gx = cx + Math.cos(am) * (R - u * 0.85), gy = cy + Math.sin(am) * (R - u * 0.85);
-      const late = v > 0.65 ? 1 + 0.12 * Math.sin(this.t * (6 + v * 6)) : 1;
+      const late = v > 0.65 && k !== 'actividad' ? 1 + 0.12 * Math.sin(this.t * (6 + v * 6)) : 1;
       g.save(); g.translate(gx, gy); g.scale(u * 0.36 * late, u * 0.36 * late);
       g.fillStyle = g.strokeStyle = `rgba(${col},${0.55 + 0.45 * v})`; g.lineWidth = 0.16; g.lineCap = 'round'; g.lineJoin = 'round';
       G[k](g); g.restore();

@@ -22,6 +22,8 @@
 //  fatiga     física: sube al caminar/correr y con calor; baja sentado o a la sombra.
 //  hambre     sube con el tiempo y el esfuerzo; baja al comer en el mercado.
 //  sueno      presión homeostática (Borbély 1982, proceso S): sube con el día; sólo baja en la recámara fresca y oscura.
+//  actividad  actividad física acumulada (al revés: 0 = nada … 1 = mucha, es BUENO). Sube al correr (Gabriel) y,
+//             poco, al caminar; no baja en el día. Tasas SUPUESTO: una vuelta corriendo bajo el aro ≈ 0.9.
 //
 // SALIDA SIN TEXTO (regla v1): cada estado se ve o se siente, nunca se lee.
 //  calorCorp → calima, balance cálido, brillo en bordes (ya en motor.js).
@@ -31,16 +33,18 @@
 //  hambre    → (pendiente) el mercado “llama”: olor = partículas de vapor, color cálido.
 //  sueno     → parpadeo lento, viñeta oscura al final del día (pendiente).
 
-export const ESTADOS = ['calorCorp', 'estres', 'atencion', 'fatiga', 'hambre', 'sueno'];
+export const ESTADOS = ['calorCorp', 'estres', 'atencion', 'fatiga', 'hambre', 'sueno', 'actividad'];
+export const POSITIVOS = new Set(['actividad']); // estados donde más es mejor
 
 // por segundo de juego; sube[k] multiplica el estímulo, baja[k] el alivio; base < 0 = recuperación propia en calma
 // calorX = calor por encima de confort (0.35 ≈ límite UTCI 'sin estrés térmico' en esta escala, supuesto)
 const DIN = {
-  estres: { base: -0.002, sube: { calorX: 0.008, ruido: 0.004, gente: 0.004, demanda: 0.004 }, baja: { verde: 0.007, agua: 0.006, refugio: 0.005, carrera: 0.008 } }, // correr baja el estrés (ejercicio aerobio agudo; coeficiente SUPUESTO)
+  estres: { base: -0.002, sube: { calorX: 0.008, ruido: 0.004, gente: 0.004, demanda: 0.004 }, baja: { verde: 0.007, agua: 0.006, refugio: 0.005 } },
   atencion: { base: -0.002, sube: { demanda: 0.010, ruido: 0.004 }, baja: { verde: 0.008, agua: 0.006 } },
   fatiga: { base: 0.0, sube: { marcha: 0.004, carrera: 0.012, calorX: 0.004 }, baja: { asiento: 0.03, refugio: 0.004, quieto: 0.004 } },
   hambre: { base: 0.0015, sube: { carrera: 0.002 }, baja: { comida: 0.08 } },
   sueno: { base: 0.0008, sube: {}, baja: { recamara: 0.05 } },
+  actividad: { base: 0, sube: { marcha: 0.001, carrera: 0.012 }, baja: {} },
 };
 
 // MEDALLAS = 7 CATEGORÍAS del proyecto (Gabriel, 2026-12-07): espacio público, paisajismo, bioclimática, funciones,
@@ -56,7 +60,7 @@ export const ESTRATEGIAS = [
   { id: 'depa-fresco', cat: 'bioclimatica', h: ['residente'], estado: 'sueno', umbral: 0.3, mueve: 'recámara al oriente, fresca y en penumbra: se duerme' },
   // deportista: llega en Ecobici a correr al aro (SUPUESTO de recorrido según Gabriel)
   { id: 'bici-llega', cat: 'conectividad', h: ['deportista'], accion: true, mueve: 'deja la Ecobici en la estación junto al predio' },
-  { id: 'vuelta-aro', cat: 'espacio-publico', h: ['deportista'], accion: true, mueve: 'una vuelta corriendo bajo el aro: fatiga↑, estrés↓' },
+  { id: 'vuelta-aro', cat: 'espacio-publico', h: ['deportista'], accion: true, mueve: 'una vuelta corriendo bajo el aro: actividad física↑, fatiga↑' },
   { id: 'locales', cat: 'funciones', h: ['deportista'], accion: true, mueve: 'pasa frente a los locales comerciales de la vivienda' },
   { id: 'horticultura', cat: 'paisajismo', h: ['deportista'], accion: true, mueve: 'huertos en la planta baja de la nave sur' },
   { id: 'despensa', cat: 'funciones', h: ['deportista'], accion: true, mueve: 'hace la despensa en el mercado' },
@@ -80,7 +84,7 @@ const OCIO = ['funciones', 'espacio-publico', 'arte-cultura', 'paisajismo', 'con
 export class Neuro {
   constructor() {
     // inicio: mediodía caluroso, saliendo de la calle
-    this.e = { calorCorp: 0.7, estres: 0.55, atencion: 0.5, fatiga: 0.3, hambre: 0.6, sueno: 0.35 };
+    this.e = { calorCorp: 0.7, estres: 0.55, atencion: 0.5, fatiga: 0.3, hambre: 0.6, sueno: 0.35, actividad: 0 };
     // humor: 0 rojo (llega de la calle) → 0.5 amarillo (comió) → 1 verde (en casa). Sube por hitos de la historia (SUPUESTO)
     this.humor = 0; this.humorMeta = 0;
     this.medallas = new Set();

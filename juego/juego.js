@@ -249,6 +249,7 @@ const dentroAro = (x, z) => { const r = Math.hypot(aU(x) - A0.u, aV(z) - A0.v); 
 const abiertas = (() => { try { const a = JSON.parse(localStorage.getItem('atlampa-historias')); return Array.isArray(a) ? a.filter((h) => ORDEN.includes(h)) : ['residente']; } catch { return ['residente']; } })();
 { const n = Math.max(0, ...abiertas.map((h) => ORDEN.indexOf(h))); abiertas.length = 0; abiertas.push(...ORDEN.slice(0, n + 1)); } // siempre en orden: si una está abierta, las anteriores también
 let eligiendo = !(qs.has('sincine') || qs.has('uv') || qs.has('cam')), sel = 0, historia = 'residente', _lado = 0, _ok = true;
+let _actQ = 0; // cuartos de actividad física ya festejados con un «+ corredor»
 function elige(dt) {
   const T = ctl.teclas, g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
   const ax = g ? (g.axes[0] || 0) + (g.buttons[15] && g.buttons[15].pressed ? 1 : 0) - (g.buttons[14] && g.buttons[14].pressed ? 1 : 0) : 0;
@@ -288,6 +289,7 @@ function empiezaHistoria(nombre, conCine) {
   if (!qs.has('cam') && !qs.has('uv')) { ctl.x = h.inicio.x; ctl.z = h.inicio.z; ctl.yaw = h.inicio.yaw; ctl.pitch = 0.02; }
   ponHora(h.hora, h.dia);
   vistoAro = nombre !== 'residente'; // el vuelo por el aro es de la llegada del residente
+  neuro.e.actividad = 0; _actQ = 0; // cada historia empieza sin actividad física acumulada
   if (nombre !== 'residente') { neuro.e.calorCorp = 0.35; neuro.e.hambre = 0.35; neuro.e.sueno = 0.15; neuro.e.estres = 0.45; } // mañana (SUPUESTO)
   if (h.llegada && conCine) { seq.fundido(0, 2500); seq.cine(rielLlegada, 16, { video: 'llegada', desde: 0.5 }); } // la 2.ª mitad es el clip de Wan
   else seq.fundido(0, 1500);
@@ -466,6 +468,7 @@ function paso(dt) {
   if (final) final += dt;
   if (motor.hora != null) hud.fecha = [new Date(2026, 0, motor.dia || 132).getMonth() + 1, motor.hora]; // el dial sigue al sol del motor (incluye ?hora=)
   hud.humor = neuro.humor;
+  { const q = Math.floor(neuro.e.actividad * 4); if (q > _actQ) { _actQ = q; hud.flota('actividad', [150, 225, 200]); ctl.vibra(0.12, 80); } }
   hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3, final > 2.6);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);
   if (!Q.lineas && lento > 2.5 && motor.r.getPixelRatio() > 0.75) { motor.r.setPixelRatio(motor.r.getPixelRatio() - 0.25); motor.tamano(); lento = 0; }
