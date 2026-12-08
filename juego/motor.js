@@ -277,12 +277,18 @@ export class Motor {
   }
 
   // actualiza sol, luz directa, luz de cielo y emisivos nocturnos (cada 5 s; el sol avanza 0.25° por minuto)
+  // hora y día de la historia (null = hora real); ?hora= y ?dia= mandan sobre todo. Al cambiar, se recalcula ya.
+  get horaJuego() { return this._horaJuego ?? null; }
+  set horaJuego(h) { this._horaJuego = h ?? null; this._tSol = 0; }
+  get diaJuego() { return this._diaJuego ?? null; }
+  set diaJuego(d) { this._diaJuego = d ?? null; this._tSol = 0; }
+
   cicloSol(esc) {
     const G = window.AtlampaGeo, ahora = performance.now();
     if (!G || !solJuego || (this._tSol && ahora - this._tSol < 5000)) return;
     this._tSol = ahora;
     const real = ahoraCDMX(), hf = horaFija();
-    this.hora = hf ?? real.hora; this.dia = +(qsSol.get('dia') || real.dia);
+    this.hora = hf ?? this._horaJuego ?? real.hora; this.dia = +(qsSol.get('dia') || this._diaJuego || real.dia);
     const so = G.solEn(this.dia, this.hora), alt = so.alt * Math.PI / 180, az = so.az * Math.PI / 180;
     const e = Math.sin(az) * Math.cos(alt), n = Math.cos(az) * Math.cos(alt), cg = Math.cos(G.GIRO), sg = Math.sin(G.GIRO);
     solJuego.set(e * cg - n * sg, Math.sin(alt), -(e * sg + n * cg)).normalize(); this.sol.copy(solJuego);

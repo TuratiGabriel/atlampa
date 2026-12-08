@@ -59,7 +59,7 @@ float visCielo(vec3 p, vec3 n){
     float lo = 0., hi = 1e4, lo2 = 0., hi2 = 1e4, s = 0.6;
     for (int j = 0; j < ${pasos}; j++){
       vec2 xz = q.xz + dd*s;
-      vec4 c = texture2D(tCV, vec2((xz.x - uCVr.x)/uCVr.z, (uCVr.y - xz.y)/uCVr.w));
+      vec4 c = textureLod(tCV, vec2((xz.x - uCVr.x)/uCVr.z, (uCVr.y - xz.y)/uCVr.w), 0.); // sin derivadas en el bucle (aviso X3595)
       if (c.g > y) { if (c.r <= y) lo = max(lo, (c.g - y)/s); else hi = min(hi, (c.r - y)/s); }
       if (c.a > y) { if (c.b <= y) lo2 = max(lo2, (c.a - y)/s); else hi2 = min(hi2, (c.b - y)/s); }
       s *= ${pasos > 6 ? '1.72' : '2.05'};
