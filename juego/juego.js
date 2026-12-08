@@ -13,6 +13,7 @@ import { Secuencia } from './secuencia.js';
 import { METAS, puestos, Guia, recamara, mobiliario, huertos } from './recorrido.js';
 import { autos } from './autos.js';
 import { Ambiente } from './audio.js';
+import { crearNucleos } from './nucleos.js';
 
 const CAL = {
   alta: { pr: 1.5, msaa: 4, sombra: 4096, pasto: 140000 },
@@ -153,6 +154,8 @@ function calorObjetivo(x, z) {
 
 // ---------- control ----------
 const ctl = new Control(canvas, cam, { ...mundo, circulos });
+// núcleos: elevador con parada en cada losa real (aro luminoso en el piso = parada)
+const NUC = crearNucleos(mundo, aX, aZ); esc.add(NUC.grupo);
 ctl.x = aX(437.6); ctl.z = aZ(452); ctl.yaw = -Math.PI / 2; // banqueta poniente de Fresno, viendo al predio
 if (qs.get('cam')) { const [x, z, yaw, pitch] = qs.get('cam').split(',').map(Number); ctl.x = x; ctl.z = z; ctl.yaw = yaw || 0; ctl.pitch = pitch || 0; }
 if (qs.get('uv')) { const [u, v, yaw, pitch] = qs.get('uv').split(',').map(Number); ctl.x = aX(u); ctl.z = aZ(v); ctl.yaw = yaw || 0; ctl.pitch = pitch || 0; }
@@ -383,12 +386,34 @@ const bolsa = (() => {
   g.add(papel, hojas, fruta); g.visible = false; esc.add(g); return g;
 })();
 let sentadoT = -1, comiendo = -1;
+// elevador abierto: { n, k (parada actual), sel, viaje (s; ≥0 mientras viaja) }
+let elev = null, _ejeElev = 0;
+function elevador(dt) {
+  const g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean), T = ctl.teclas;
+  if (elev.viaje >= 0) { // cierra los ojos, cambia de piso, los abre
+    elev.viaje += dt; hud.parpado = Math.min(1, elev.viaje / 0.35, Math.max(0, (1.3 - elev.viaje) / 0.35));
+    if (!elev.movido && elev.viaje > 0.4) { const p = elev.n.paradas[elev.sel]; ctl.x = p.x; ctl.z = p.z; ctl.y = p.y; ctl.vy = 0; ctl.vx = ctl.vz = 0; elev.movido = true; ctl.vibra(0.15, 200); }
+    if (elev.viaje > 1.3) { hud.parpado = 0; elev = null; ctl.congelado = false; hud.elevador = null; }
+    return;
+  }
+  const ay = g ? (g.axes[1] || 0) - (g.buttons[12] && g.buttons[12].pressed ? 1 : 0) + (g.buttons[13] && g.buttons[13].pressed ? 1 : 0) : 0;
+  const eje = (T.has('KeyW') || T.has('ArrowUp') || ay < -0.5 ? 1 : 0) - (T.has('KeyS') || T.has('ArrowDown') || ay > 0.5 ? 1 : 0);
+  if (eje && eje !== _ejeElev) elev.sel = Math.max(0, Math.min(elev.n.paradas.length - 1, elev.sel + eje));
+  _ejeElev = eje;
+  const sale = T.has('Escape') || T.has('KeyQ') || (g && g.buttons[1] && g.buttons[1].pressed);
+  if (sale) { elev = null; ctl.congelado = false; hud.elevador = null; return; }
+  if (ctl.accion) { if (elev.sel === elev.k) { elev = null; ctl.congelado = false; hud.elevador = null; return; } elev.viaje = 0; }
+  hud.elevador = { n: elev.n.paradas.length, k: elev.k, sel: elev.sel };
+}
 const _o = new THREE.Vector3();
 function acciones(dt) {
   hud.indica = null;
+  if (elev) return elevador(dt);
   const banca = !ctl.sentado && comiendo < 0 && MOB.bancas.find((b) => Math.hypot(ctl.x - b.x, ctl.z - b.z) < 1.5);
   const pa = lugar === 'predio' && RUTA[meta], modo = pa && pa.tipo === 'puesto' ? pa.modo : null;
   const puesto = modo && !ctl.sentado && comiendo < 0 && PU.lista.find((p) => Math.hypot(ctl.x - p.x, ctl.z - p.z) < 2.6);
+  const parada = !banca && !puesto && !ctl.sentado && comiendo < 0 && NUC.cerca(ctl.x, ctl.y, ctl.z);
+  if (parada) { hud.indica = 'elevador'; if (ctl.accion) { elev = { n: parada.n, k: parada.k, sel: Math.min(parada.n.paradas.length - 1, parada.k + 1), viaje: -1 }; ctl.congelado = true; } }
   if (banca && !puesto) { hud.indica = 'banca'; if (ctl.accion) { ctl.sienta(banca); sentadoT = 0; } } // el paso en curso (comprar) manda sobre la banca de al lado
   else if (puesto) {
     hud.indica = modo === 'despensa' ? 'despensa' : 'comer';
@@ -480,4 +505,4 @@ if (!eligiendo) empiezaHistoria(ORDEN.includes(qs.get('historia')) ? qs.get('his
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) { paso(dt); ctl.tocadas.clear(); } }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) { paso(dt); ctl.tocadas.clear(); } }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, NUC, get elev() { return elev; }, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './texturas.js';
+import { Colision } from './colision.js';
 
 const D = window.ATLAMPA_DATOS, G = window.AtlampaGeo, R = window.ATLAMPA_REVIT;
 export const CEN = G.CEN;
@@ -142,6 +143,8 @@ export async function crearProyecto(U, raiz = '..') {
   const bloq = new Rejilla(U0, V0, U1, V1, 0.5, Uint8Array);
   const zmin = new Rejilla(U0, V0, U1, V1, 1, Float32Array), zmax = new Rejilla(U0, V0, U1, V1, 1, Float32Array);
   zmin.a.fill(1e9); zmax.a.fill(-1e9);
+  // colisión 3D contra la geometría real (pisos, escaleras, losas, muros); las puertas no estorban
+  const col = new Colision(aX(U0), aZ(V1), aX(U1), aZ(V0));
   const sombraEn = (u, v, z0, z1) => { const i = zmin.i(u, v); if (i < 0) return; if (z0 < zmin.a[i]) zmin.a[i] = z0; if (z1 > zmax.a[i]) zmax.a[i] = z1; };
 
   // --- calles (ancho supuesto) y predio
@@ -342,6 +345,7 @@ export async function crearProyecto(U, raiz = '..') {
         if (muro && z0 < 1.9 && z1 > 0.3) { const k = bloq.i(u, v); if (k >= 0) bloq.a[k] = 1; }
       }
     }
+    if (r.categoria !== 'doors') col.agrega(pos, /floors|stairs|roofs/.test(r.categoria) ? 'piso' : 'muro');
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.computeVertexNormals();
     const clave = MAT_BIM[r.programa + '/' + r.categoria] || 'losa';
     (porMat[clave] ||= []).push(g);
@@ -356,8 +360,10 @@ export async function crearProyecto(U, raiz = '..') {
     const canto = (r) => new THREE.CylinderGeometry(r, r, A.canto, 256, 1, true).translate(c[0], y - A.canto / 2, c[1]);
     const ci = canto(A.ri); ci.scale(1, 1, 1);
     malla(grupo, M.amarillo, [top], { uv: false });
+    col.agrega(top.toNonIndexed().attributes.position.array, 'piso');
     const mb = M.blanco; malla(grupo, mb, [bot.toNonIndexed(), canto(A.re).toNonIndexed(), ci.toNonIndexed()], { uv: false });
     const bar = (r) => new THREE.CylinderGeometry(r, r, A.baranda, 256, 1, true).translate(c[0], y + A.baranda / 2, c[1]);
+    for (const b of [bar(A.ri + 0.1), bar(A.re - 0.1)]) col.agrega(b.toNonIndexed().attributes.position.array, 'muro');
     const mv = new THREE.MeshStandardMaterial({ color: 0xcfe0e6, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
     const bv = new THREE.Mesh(mergeGeometries([bar(A.ri + 0.1), bar(A.re - 0.1)]), mv); bv.renderOrder = 2; grupo.add(bv);
     const pas = (r) => new THREE.TorusGeometry(r, 0.035, 6, 256).rotateX(Math.PI / 2).translate(c[0], y + A.baranda, c[1]);
@@ -466,7 +472,8 @@ export async function crearProyecto(U, raiz = '..') {
     }
     return 0;
   };
-  return { grupo, M, tipo, bloq, zmin, zmax, sombraEn, superficie, tipoEn, alturaPiso, bloqueado, sombraRayo, limites: { x0: aX(U0) + 1, x1: aX(U1) - 1, z0: aZ(V1) + 1, z1: aZ(V0) - 1 } };
+  col.cierra();
+  return { grupo, M, tipo, bloq, zmin, zmax, sombraEn, superficie, tipoEn, alturaPiso, bloqueado, sombraRayo, col, limites: { x0: aX(U0) + 1, x1: aX(U1) - 1, z0: aZ(V1) + 1, z1: aZ(V0) - 1 } };
 }
 
 // listas de vegetación en coordenadas de juego

@@ -20,6 +20,8 @@ const G = {
 // íconos de estrategia (mismos ids que neuro.js)
 const bici = (c) => { c.lineWidth = 0.1; for (const x of [-0.45, 0.45]) { c.beginPath(); c.arc(x, 0.3, 0.3, 0, 6.283); c.stroke(); } c.beginPath(); c.moveTo(-0.45, 0.3); c.lineTo(-0.1, -0.2); c.lineTo(0.3, -0.2); c.lineTo(0.45, 0.3); c.moveTo(-0.1, -0.2); c.lineTo(0.05, 0.3); c.lineTo(0.3, -0.2); c.moveTo(-0.2, -0.38); c.lineTo(0.02, -0.38); c.moveTo(0.3, -0.2); c.lineTo(0.25, -0.45); c.stroke(); };
 const I = {
+  // elevador: cabina con flechas arriba y abajo
+  elevador(c) { c.beginPath(); c.roundRect(-0.6, -0.8, 1.2, 1.6, 0.12); c.stroke(); c.beginPath(); c.moveTo(0, -0.6); c.lineTo(0.32, -0.15); c.lineTo(-0.32, -0.15); c.closePath(); c.fill(); c.beginPath(); c.moveTo(0, 0.6); c.lineTo(0.32, 0.15); c.lineTo(-0.32, 0.15); c.closePath(); c.fill(); },
   'sombra-arbolada'(c) { c.beginPath(); c.arc(0, -0.25, 0.5, 0, 6.283); c.fill(); c.fillRect(-0.07, 0.15, 0.14, 0.55); },
   'aro-sombra'(c) { c.lineWidth = 0.2; c.beginPath(); c.ellipse(0, -0.2, 0.7, 0.3, 0, 0, 6.283); c.stroke(); c.lineWidth = 0.1; for (const x of [-0.5, 0.5]) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 0.7); c.stroke(); } },
   'planta-libre'(c) { c.fillRect(-0.7, -0.7, 1.4, 0.55); c.lineWidth = 0.12; for (const x of [-0.5, 0, 0.5]) { c.beginPath(); c.moveTo(x, -0.15); c.lineTo(x, 0.7); c.stroke(); } },
@@ -179,6 +181,19 @@ export class Hud {
       g.save(); g.fillStyle = 'rgba(10,14,16,0.45)'; g.beginPath(); g.arc(x, y, u * 0.85, 0, 6.283); g.fill();
       g.strokeStyle = `rgba(255,255,255,${0.5 + 0.4 * p})`; g.lineWidth = u * 0.08; g.beginPath(); g.arc(x, y, u * (0.85 + 0.12 * p), 0, 6.283); g.stroke();
       g.translate(x, y); g.scale(u * 0.5, u * 0.5); g.fillStyle = g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 0.12; I[this.indica](g); g.restore();
+    }
+    // elevador abierto: una columna de pisos (abajo = planta baja); hueco = donde estás, relleno = a donde vas
+    if (this.elevador) {
+      const { n, k, sel } = this.elevador, paso = Math.min(u * 0.9, H * 0.6 / n), x = W / 2, y0 = H / 2 + paso * (n - 1) / 2;
+      g.save(); g.fillStyle = 'rgba(10,14,16,0.5)'; g.beginPath(); g.roundRect(x - u * 0.9, y0 - paso * (n - 1) - u * 1.3, u * 1.8, paso * (n - 1) + u * 2.6, u * 0.5); g.fill();
+      for (let i = 0; i < n; i++) {
+        const y = y0 - i * paso, on = i === sel;
+        g.fillStyle = on ? 'rgba(127,231,255,1)' : 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(x, y, u * (on ? 0.3 : 0.17), 0, 6.283); g.fill();
+        if (i === k) { g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = u * 0.07; g.beginPath(); g.arc(x, y, u * 0.42, 0, 6.283); g.stroke(); }
+      }
+      const p = 0.5 + 0.5 * Math.sin(this.t * 5); g.fillStyle = `rgba(127,231,255,${0.5 + 0.5 * p})`;
+      for (const [yy, d] of [[y0 - paso * (n - 1) - u * 0.85, -1], [y0 + u * 0.85, 1]]) { g.beginPath(); g.moveTo(x, yy + d * u * 0.3); g.lineTo(x + u * 0.3, yy - d * u * 0.05); g.lineTo(x - u * 0.3, yy - d * u * 0.05); g.closePath(); g.fill(); }
+      g.restore();
     }
     // fecha sin texto, arriba a la izquierda: 12 puntos = meses (el del juego encendido) y arco del día con el sol
     if (this.fecha) {
