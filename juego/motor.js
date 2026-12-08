@@ -338,6 +338,16 @@ export class Motor {
     this.cicloSol(esc);
     // juego.js coloca la luz sobre SOL cada cuadro: de noche se reubica sobre la luna
     if (this.usaLuna && this._sol) this._sol.position.copy(this._sol.target.position).addScaledVector(this.luna, 200);
+    // mapa de sombras a medio ritmo: se rehace si la luz se movió (cámara de sombra que sigue al jugador, sol)
+    // y si no, cada 2 cuadros (autos y gente). Ahorra ~0.5–1 ms.
+    const r0 = this.r, sl = this._sol;
+    if (sl) {
+      r0.shadowMap.autoUpdate = false;
+      const mov = !this._sp || !this._sp.equals(sl.position) || this._sc !== sl.shadow.camera.right;
+      this._fr = (this._fr || 0) + 1;
+      if (mov || this._fr % 2 === 0) r0.shadowMap.needsUpdate = true;
+      (this._sp ||= new THREE.Vector3()).copy(sl.position); this._sc = sl.shadow.camera.right;
+    }
     const r = this.r;
     r.setRenderTarget(this.rtE); r.render(esc, cam);
     // oclusión ambiental

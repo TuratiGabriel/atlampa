@@ -104,7 +104,7 @@ float visCielo(vec3 p, vec3 n){
   function recorre(raiz) {
     raiz.traverse((o) => {
       if (!o.isMesh) return;
-      const barato = o.isInstancedMesh && o.count > 1500;
+      const barato = (o.isInstancedMesh && o.count > 1500) || (!Array.isArray(o.material) && o.material.userData.cvBarato);
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) parcha(m, barato);
     });
   }

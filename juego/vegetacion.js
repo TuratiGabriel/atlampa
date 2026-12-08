@@ -59,7 +59,7 @@ function geoRamas(segs, x, z) {
   const gs = [];
   for (const s of segs) {
     const d = s.b.clone().sub(s.a), L = d.length();
-    const g = new THREE.CylinderGeometry(s.r1, s.r0, L * 1.04, s.r0 > 0.08 ? 9 : 5, 1, true);
+    const g = new THREE.CylinderGeometry(s.r1, s.r0, L * 1.04, s.r0 > 0.12 ? 7 : s.r0 > 0.05 ? 5 : 3, 1, true); // ramitas de 3 lados: van dentro de la copa
     g.translate(0, L / 2, 0);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()));
     g.translate(s.a.x + x, s.a.y, s.a.z + z);
@@ -114,21 +114,27 @@ export function arboles(lista, U) {
   const tex1 = tex(hojasFresno()), tex2 = tex(floresJacaranda());
   const verde = (r) => { const v = r(); return [0.75 + v * 0.3, 0.85 + v * 0.25, 0.6 + v * 0.2]; };
   const lila = (r) => { const v = r(); return [0.9 + v * 0.15, 0.88 + v * 0.15, 0.95 + v * 0.1]; };
-  const tv = new Tarjetas(), tl = new Tarjetas(), ramas = [];
+  // por celdas de 32 m: cada celda es su propia malla y el renderer recorta las que quedan fuera de cuadro
+  const celdas = new Map(), L = 32;
   lista.forEach((a, i) => {
     const r = azar(1000 + i * 17);
     const { segs, puntas } = esqueleto(r, a.tipo);
-    ramas.push(geoRamas(segs, a.x, a.z));
-    const t = a.tipo === 'jacaranda' ? tl : tv;
+    const key = Math.floor(a.x / L) + ',' + Math.floor(a.z / L);
+    const cel = celdas.get(key) || celdas.set(key, { tv: new Tarjetas(), tl: new Tarjetas(), ramas: [] }).get(key);
+    cel.ramas.push(geoRamas(segs, a.x, a.z));
+    const t = a.tipo === 'jacaranda' ? cel.tl : cel.tv;
     const o = a.tipo === 'jacaranda' ? { porPunta: 22, radio: 0.95, tam: [0.7, 1.15], tono: lila }
       : { porPunta: a.tipo === 'calle' ? 16 : 20, radio: 1.0, tam: [0.75, 1.2], tono: verde };
     const cp = t.copa(r, puntas, a.x, a.z, o);
     copas.push({ x: cp.cen.x, y: cp.cen.y, z: cp.cen.z, r: cp.R * 0.85 + 0.5, tronco: { x: a.x, z: a.z, r: 0.35 } });
   });
-  const mr = new THREE.Mesh(mergeGeometries(ramas), mCorteza); mr.castShadow = mr.receiveShadow = true; grupo.add(mr);
-  for (const [t, mapa] of [[tv, tex1], [tl, tex2]]) {
-    if (!t.p.length) continue;
-    const m = new THREE.Mesh(t.geo(), materialFollaje(mapa, U)); m.castShadow = true; m.receiveShadow = true; grupo.add(m);
+  const mFol = [materialFollaje(tex1, U), materialFollaje(tex2, U)];
+  for (const { tv, tl, ramas } of celdas.values()) {
+    const mr = new THREE.Mesh(mergeGeometries(ramas), mCorteza); mr.castShadow = mr.receiveShadow = true; grupo.add(mr);
+    [tv, tl].forEach((t, k) => {
+      if (!t.p.length) return;
+      const m = new THREE.Mesh(t.geo(), mFol[k]); m.castShadow = true; m.receiveShadow = true; grupo.add(m);
+    });
   }
   return { grupo, copas };
 }
@@ -227,6 +233,40 @@ export function pasto(zonas, total, U, valido) {
     col.convertSRGBToLinear(); im.setColorAt(k, col);
     k++;
   }
-  im.count = k; im.receiveShadow = true; im.frustumCulled = false;
-  return im;
+  im.count = k;
+  return parcelas(im, 16, [[0, 1], [22, 0.5], [55, 0]]);
+}
+
+// reparte un InstancedMesh en parcelas de L m, cada una un THREE.LOD (el renderer la actualiza solo):
+// niveles [distancia, fracción de briznas]; las instancias van barajadas, así la mitad es una muestra pareja.
+// Recorte por frustum de cada parcela. (antes: 140 k briznas dibujadas siempre, ~1 M triángulos)
+function parcelas(im, L, niveles) {
+  const grupo = new THREE.Group(), cel = new Map(), M = new THREE.Matrix4(), p = new THREE.Vector3(), c = new THREE.Color();
+  for (let i = 0; i < im.count; i++) {
+    im.getMatrixAt(i, M); p.setFromMatrixPosition(M);
+    const key = Math.floor(p.x / L) + ',' + Math.floor(p.z / L);
+    (cel.get(key) || cel.set(key, []).get(key)).push(i);
+  }
+  const r = azar(77);
+  for (const [key, ids] of cel) {
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    const [cx, cz] = key.split(',').map((v) => (+v + 0.5) * L), lod = new THREE.LOD(); lod.position.set(cx, 0, cz);
+    const base = new THREE.InstancedMesh(im.geometry, im.material, ids.length), T = new THREE.Matrix4().makeTranslation(-cx, 0, -cz);
+    ids.forEach((id, k) => { im.getMatrixAt(id, M); base.setMatrixAt(k, M.premultiply(T)); im.getColorAt(id, c); base.setColorAt(k, c); });
+    base.computeBoundingSphere();
+    for (const [d, f] of niveles) {
+      let o;
+      if (f <= 0) o = new THREE.Object3D();
+      else {
+        o = f >= 1 ? base : new THREE.InstancedMesh(im.geometry, im.material, ids.length);
+        if (o !== base) { o.instanceMatrix = base.instanceMatrix; o.instanceColor = base.instanceColor; o.boundingSphere = base.boundingSphere; }
+        o.count = Math.max(1, Math.round(ids.length * f)); o.receiveShadow = true;
+      }
+      lod.addLevel(o, d);
+    }
+    grupo.add(lod);
+  }
+  im.material.userData.cvBarato = true; // luz de cielo de 4 rumbos: pasto denso y bajo
+  im.dispose();
+  return grupo;
 }
