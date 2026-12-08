@@ -235,9 +235,11 @@ export function crea(api) {
     ponLineas(gCtx, tv, 'ctxtren', 0xffffff);
   }
   function armaEdificios(i0, i1) {
-    const m = new Malla();
-    D.edificios.slice(i0, i1).forEach(f => prisma(m, pares(f, 1), 0, f[0]));
-    pon(gCtxEd, m, 'contexto', null, 25);
+    const m = new Malla(), ids = [];
+    D.edificios.slice(i0, i1).forEach((f, k) => { const a = m.p.length; prisma(m, pares(f, 1), 0, f[0]); for (let j = a; j < m.p.length; j += 3) ids.push(i0 + k + 1); });
+    const me = pon(gCtxEd, m, 'contexto', null, 25);
+    // de qué edificio es cada vértice: la vista renderizada (atlampa-render.js) le da a cada uno su aplanado
+    if (me && me.geometry.attributes.position.count === ids.length) me.geometry.setAttribute('aEd', new THREE.Float32BufferAttribute(ids, 1));
   }
   function preparaContexto(listo) {
     if (!GENERAL) { if (listo) listo(); return; }

@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atlampa · Predio</title>
-<link rel="stylesheet" href="atlampa.css?v=20261201-robusto-1">
-<link rel="stylesheet" href="atlampa-3d-ctx.css?v=20261201-robusto-1">
+<link rel="stylesheet" href="atlampa.css?v=20261206-render-1">
+<link rel="stylesheet" href="atlampa-3d-ctx.css?v=20261206-render-1">
+<link rel="stylesheet" href="atlampa-vistas-ia.css?v=20261206-render-1">
 <!-- Three.js 0.170.0 y los complementos que se usan van en lib/ (sin CDN): el sitio funciona sin internet -->
 <script type="importmap">{"imports": {"three": "./lib/three-0.170.0.module.min.js", "three/addons/": "./lib/three-0.170.0-addons/"}}</script>
 </head>
@@ -15,7 +16,7 @@
   <section class="ad-trabajo" aria-label="Modelo">
     <svg class="ad-dibujo" data-dibujo role="img" tabindex="0" aria-labelledby="ad-titulo-dibujo" aria-describedby="ad-desc-dibujo">
       <title id="ad-titulo-dibujo">Axonometría · Atlampa</title>
-      <desc id="ad-desc-dibujo">Axonometría del predio de Atlampa entre las calles del Fresno, Sabino y Clavel y la avenida Profesora Eulalia Guzmán: las dos naves de comercio cortadas por el círculo del aro, el aro elevado, la industria, el edificio de arte y cultura con su plaza, los módulos de vivienda apilados hasta ocho niveles, el paisaje de la planta baja (áreas verdes, humedales, estanques y la laguna), el estacionamiento en sótanos como un volumen tenue y la espuela de ferrocarril por la calle Heliotropo. Los menús de arriba abren o esconden cada parte de lo propuesto, prenden capas y diagramas (contexto urbano, sol, flujos, postes, personas, accesos) y resaltan lo público, lo privado o un programa. Arrastrar orbita la cámara; con el botón derecho se mueve; la rueda acerca hacia el cursor.</desc>
+      <desc id="ad-desc-dibujo">Axonometría del predio de Atlampa entre las calles del Fresno, Sabino y Clavel y la avenida Profesora Eulalia Guzmán: las dos naves de comercio cortadas por el círculo del aro, el aro elevado, la industria, el edificio de arte y cultura con su plaza, los módulos de vivienda apilados hasta ocho niveles, el paisaje de la planta baja (jardines inundables, espejos de agua, pétreos y vegetación nativa), el estacionamiento en sótanos como un volumen tenue y la espuela de ferrocarril por la calle Heliotropo. Los menús de arriba abren o esconden cada parte de lo propuesto, prenden capas y diagramas (contexto urbano, sol, flujos, postes, personas, accesos) y resaltan lo público, lo privado o un programa. Arrastrar orbita la cámara; con el botón derecho se mueve; la rueda acerca hacia el cursor.</desc>
     </svg>
   </section>
 
@@ -181,6 +182,7 @@
         <p class="ad-fuente">Calles © colaboradores de OpenStreetMap</p>
       </div>
     </details>
+    <button class="hud-presentacion hud-render" type="button" data-modo-render aria-pressed="false" title="Vista realista: materiales, sol y sombras">Renderizar</button>
     <button class="hud-presentacion hud-historia" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Presentación (etapa 1); F9 para salir">Modo historia <span>(F9)</span></button>
     <button class="hud-presentacion" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Ocultar controles; F8 para recuperarlos">Modo presentación <span>(F8)</span></button>
   </nav>
@@ -206,18 +208,21 @@
 
   <p class="ad-ayuda">Arrastrar (derecho o izquierdo): orbitar · Shift + arrastrar o botón central: mover · rueda: zoom al cursor · clic en una parte: entrar · doble clic: aislarla (en el vacío: encuadre)</p>
 </main>
-<script src="atlampa-datos.js?v=20261201-robusto-1"></script>
-<script src="atlampa-modulos.js?v=20261201-robusto-1"></script>
-<script src="atlampa-estacionamiento.js?v=20261201-robusto-1"></script>
-<script src="atlampa-paisaje.js?v=20261201-robusto-1"></script>
-<script src="atlampa-mercado.js?v=20261201-robusto-1"></script>
-<script src="atlampa-estructura.js?v=20261201-robusto-1"></script>
-<script src="atlampa-industria.js?v=20261201-robusto-1"></script>
-<script src="atlampa-infraestructura.js?v=20261201-robusto-1"></script>
-<script src="atlampa-revit.js?v=20261201-robusto-1"></script>
-<script src="atlampa-ventanas.js?v=20261201-robusto-1"></script>
-<script src="vivienda4-sur.js?v=20261201-robusto-1"></script>
-<script src="atlampa-geo.js?v=20261201-robusto-1"></script>
-<script src="atlampa-pagina.js?v=20261201-robusto-1"></script>
+<script src="atlampa-datos.js?v=20261206-render-1"></script>
+<script src="atlampa-modulos.js?v=20261206-render-1"></script>
+<script src="atlampa-estacionamiento.js?v=20261206-render-1"></script>
+<script src="atlampa-paisaje.js?v=20261206-render-1"></script>
+<script src="atlampa-historia-paisaje.js?v=20261206-render-1"></script>
+<script src="atlampa-mercado.js?v=20261206-render-1"></script>
+<script src="atlampa-estructura.js?v=20261206-render-1"></script>
+<script src="atlampa-industria.js?v=20261206-render-1"></script>
+<script src="atlampa-infraestructura.js?v=20261206-render-1"></script>
+<script src="atlampa-revit.js?v=20261206-render-1"></script>
+<script src="atlampa-ventanas.js?v=20261206-render-1"></script>
+<script src="atlampa-render.js?v=20261206-render-1"></script>
+<script src="atlampa-vistas-ia.js?v=20261206-render-1"></script>
+<script src="vivienda4-sur.js?v=20261206-render-1"></script>
+<script src="atlampa-geo.js?v=20261206-render-1"></script>
+<script src="atlampa-pagina.js?v=20261206-render-1"></script>
 </body>
 </html>

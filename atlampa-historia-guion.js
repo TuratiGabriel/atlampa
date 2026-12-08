@@ -586,6 +586,7 @@ export default [
     capas: { colonia: true, coches: true, limite: true },
     marcas: ['demolicion', 'corteAro', 'aroReal', 'culturaVolumen', 'culturaCompleta', 'comercio', 'comercioTecho', 'comercioVanos', 'comercioCanceleria', 'industriaVolumen', 'industriaPatios', 'industriaConos', 'viviendaVolumen', 'viviendaSol', 'viviendaCorte', 'viviendaModulos', 'viviendaEdificio', 'paisajeAgua', 'paisajePisos', 'paisajeVegetacion', 'paisajeAnio', 'estacionamiento'],
     foco: { uso: 'estacionamiento', desde: 'estacionamiento', tenue: 0.07 },
+    sinVentanas: true,   // las ventanas v7 de la vivienda no se apagan con el foco: aquí se quitan
     aro: { op: 0.95, sube: 0 },
     rotulos: []
   },

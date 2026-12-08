@@ -106,6 +106,8 @@ function humano(c, o) {
   const s = o.alto / 1.74, Y = y => o.y0 + y * s, zT = y => o.z0 + o.inclina * (y - 0.93) * s + (y > 1.5 ? o.cabezaZ : 0);
   const yC = Y(0.93), yR = Y(0.50), yT = Y(0.08), yH = Y(1.44);
   const sienta = !!o.sienta;
+  // (para el render, atlampa-render.js: la escala y el centro de la cabeza, con que reparte ropa, piel y pelo)
+  c.meta = { s, cab: o.cab, hy: Y(1.63) / s, hz: (zT(1.63) + o.cabezaZ * 0.5 + 0.02 * s) / s, falda: !!o.falda };
   // piernas
   [1, -1].forEach(sx => {
     const x = sx * o.cad * s * 1.0, id = sx > 0 ? 1 : 2;
@@ -210,13 +212,12 @@ const TIPOS = [
 ];
 
 /* ---------- shaders ---------- */
-const VERT = /* glsl */`
-  precision highp float; precision highp sampler2D;
+// La animación (también la usa el render, atlampa-render.js): anima() da la pose en el mundo (w), su normal (nw),
+// el punto de la ruta bajo los pies (piso; .a: a la vista) y hacia dónde camina (f, en x z)
+export const ANIMA = /* glsl */`
   attribute vec2 aJ; attribute vec3 aP; attribute vec3 aQ; attribute vec3 aN;
   attribute float aRuta; attribute vec4 aInfo; attribute vec4 aMov; attribute vec4 aEst;
   uniform sampler2D uRutas; uniform float uTime; uniform vec4 uMod; uniform float uModo; uniform float uVert;
-  uniform float uLinea; uniform float uPx; uniform float uAltoPx;
-  varying vec3 vMundo; varying float vK;
   vec4 mu(float d) {
     float f = d / aInfo.y, i0 = floor(f), fr = f - i0, n = aInfo.z;
     float i1 = min(i0 + 1.0, n - 1.0); i0 = min(i0, n - 1.0);
@@ -261,7 +262,7 @@ const VERT = /* glsl */`
     }
     return a;
   }
-  void main() {
+  void anima(out vec3 w, out vec3 nw, out vec4 piso, out vec2 fw) {
     float L = aInfo.x, v = max(abs(aMov.y), 0.001), quietoG = step(abs(aMov.y), 0.01);
     float p0 = aEst.x, p1 = aEst.y, tW = L / v, T = 2.0 * tW + p0 + p1;
     float tc = mod(aMov.x / v + uTime, T);
@@ -294,13 +295,22 @@ const VERT = /* glsl */`
     p.y -= 0.47 * sit;                                        // sentada: la cadera baja a la altura del asiento
     p *= aInfo.w;
     vec2 perp = vec2(f.y, -f.x);
-    vec3 w = vec3(p0v.x + perp.x * aMov.z, p0v.y, p0v.z + perp.y * aMov.z) + vec3(perp.x * p.x + f.x * p.z, p.y, perp.y * p.x + f.y * p.z);
+    w = vec3(p0v.x + perp.x * aMov.z, p0v.y, p0v.z + perp.y * aMov.z) + vec3(perp.x * p.x + f.x * p.z, p.y, perp.y * p.x + f.y * p.z);
+    nw = vec3(perp.x * n.x + f.x * n.z, n.y, perp.y * n.x + f.y * n.z);
+    piso = p0v; fw = f;
+  }`;
+const VERT = /* glsl */`
+  precision highp float; precision highp sampler2D;` + ANIMA + `
+  uniform float uLinea; uniform float uPx; uniform float uAltoPx;
+  varying vec3 vMundo; varying float vK;
+  void main() {
+    vec3 w, nw; vec4 p0v; vec2 f;
+    anima(w, nw, p0v, f);
     vMundo = w;
     vK = mix(uVert, 1.0, p0v.a);
     vec4 mv = viewMatrix * vec4(w, 1.0);
     if (uLinea > 0.5) {
       // contorno: la malla se infla uPx píxeles hacia afuera y se empuja detrás de la figura (sólo asoma la silueta)
-      vec3 nw = vec3(perp.x * n.x + f.x * n.z, n.y, perp.y * n.x + f.y * n.z);
       vec3 nv = normalize((viewMatrix * vec4(nw, 0.0)).xyz + 1e-6);
       bool orto = projectionMatrix[3][3] > 0.5;
       float mpp = (orto ? 2.0 : 2.0 * max(-mv.z, 0.01)) / (projectionMatrix[1][1] * uAltoPx);
@@ -332,7 +342,7 @@ const FRAG = /* glsl */`
 /* ---------- la flota ---------- */
 const GEO = [];   // geometrías de cada tipología (se arman una vez)
 function geoTipo(i) {
-  if (!GEO[i]) { const c = new Cuerpo(); TIPOS[i].arma(c); GEO[i] = c.geo(); }
+  if (!GEO[i]) { const c = new Cuerpo(); TIPOS[i].arma(c); GEO[i] = c.geo(); GEO[i].userData.meta = c.meta || null; }
   return GEO[i];
 }
 export const TIPO = { adulto: 0, adulta: 1, nino: 2, mayor: 3, bolsa: 4, carriola: 5, silla: 6, ciclista: 7, ecobici: 8, anclaje: 9, totem: 10 };
@@ -394,6 +404,9 @@ export function flota(rutas, personas, o) {
       mats.push(m);
       const obj = new THREE.Mesh(gi, m);
       obj.frustumCulled = false; obj.renderOrder = o.renderOrder || 9; obj.userData.persona = true;
+      // (el render cambia el relleno por un material con luz que reusa ANIMA, y quita el contorno)
+      if (q) obj.userData.personaContorno = true;
+      else obj.userData.rPersona = { anima: ANIMA, uniforms: m.uniforms, meta: g.userData.meta, tipo: t, modo: TIPOS[t].modo };
       if (q) obj.onBeforeRender = alPintar;
       grupo.add(obj);
     });
@@ -449,8 +462,9 @@ function angMundo(W, u, v, z, du, dv) { const a = W(u, v, z), b = W(u + du, v + 
    puertas, núcleos; nadie atraviesa bancas, mesas ni puestos). W: (u, v, z) → mundo. filtro(perfil): false deja fuera ese
    perfil. Las rutas con estancia (r.e: quien atiende un puesto, quien está sentado) llevan una sola persona.
    Devuelve { rutas, personas } listos para flota(). Más 24 personas de pie, quietas. */
-export function poblacion(datos, W, azar, filtro) {
-  const rutas = [], personas = [];
+// opc (el visor): { escala: { perfil: k } } cuántas personas por ruta (k ≤ 1 adelgaza), quietas: cuántas de pie (24)
+export function poblacion(datos, W, azar, filtro, opc) {
+  const rutas = [], personas = [], esc = (opc && opc.escala) || {}, nQuietas = opc && opc.quietas != null ? opc.quietas : 24;
   datos.rutas.forEach(r => {
     if (filtro && !filtro(r.p)) return;
     const pts = [];
@@ -465,11 +479,11 @@ export function poblacion(datos, W, azar, filtro) {
       personas.push(q);
       return;
     }
-    const n = Math.max(1, Math.round(pf.n * Math.min(2, Math.max(0.6, L / 60))));
+    const n = Math.max(1, Math.round(pf.n * (esc[r.p] != null ? esc[r.p] : 1) * Math.min(2, Math.max(0.6, L / 60))));
     for (let k = 0; k < n; k++) personas.push(persona(azar, i, L, r.p));
   });
   const base = rutas.length;
-  for (let k = 0; k < 24 && base; k++) {
+  for (let k = 0; k < nQuietas && base; k++) {
     const r = rutas[Math.floor(azar() * base)], i = Math.floor(azar() * (r.pts.length - 1)), a = r.pts[i], b = r.pts[i + 1];
     if (r.p === 'sirve' || r.p === 'sienta' || a[3] < 1 || b[3] < 1 || a[1] > 0.3) continue;
     rutas.push({ pts: [a, [a[0] + (b[0] - a[0]) * 0.05, a[1], a[2] + (b[2] - a[2]) * 0.05, 1]], p: 'quieta' });

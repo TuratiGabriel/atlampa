@@ -21,7 +21,7 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261201-robusto-1'
+V = '20261206-render-1'
 
 ICONOS = {
     'propuesto': '<path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/>',
@@ -118,7 +118,7 @@ CORTES = '''
 GENERAL_DESC = ('Axonometría del predio de Atlampa entre las calles del Fresno, Sabino y Clavel y la avenida Profesora '
                 'Eulalia Guzmán: las dos naves de comercio cortadas por el círculo del aro, el aro elevado, la industria, '
                 'el edificio de arte y cultura con su plaza, los módulos de vivienda apilados hasta ocho '
-                'niveles, el paisaje de la planta baja (áreas verdes, humedales, estanques y la laguna), el estacionamiento '
+                'niveles, el paisaje de la planta baja (jardines inundables, espejos de agua, pétreos y vegetación nativa), el estacionamiento '
                 'en sótanos como un volumen tenue y la espuela de ferrocarril por la calle Heliotropo. Los menús de arriba '
                 'abren o esconden cada parte de lo propuesto, prenden capas y diagramas (contexto urbano, sol, flujos, '
                 'postes, personas, accesos) y resaltan lo público, lo privado o un programa. Arrastrar orbita la cámara; con el botón derecho se mueve; '
@@ -169,12 +169,13 @@ APARTADOS = {
     },
     'paisajismo': {
         'titulo': 'Paisajismo',
-        'desc': 'La planta baja como paisaje y como la parte visible de la máquina viva que limpia el agua: '
-                'todo lo que no tiene desplante es área verde, y donde está el proyecto de paisaje, una propuesta de '
-                'plantación (árboles, arbustos, pastos y flores) sobre cubresuelos de tezontle, filtros vegetados '
-                '(humedales) a la vista, estanques con fuente, la laguna principal, la guía de agua que la cruza, los '
-                'jardines inundables, los senderos y el pavimento radial del hito. Las tuberías todavía no se dibujan.',
-        'datos': ['Máquina viva: humedales, estanques y laguna', 'Área verde: todo lo que no tiene desplante',
+        'desc': 'La planta baja como paisaje, según el Boceto 01d de Atlampa Landscape: los jardines inundables y '
+                'los espejos de agua, las guarniciones, el pasto navajita, los pétreos (tezontle rojo y negro, mármol '
+                'blanco y canto rodado gris) y la tierra de las arbustivas, cada franja con su color. Encima, las '
+                'arbustivas como masas con sus flores, los magueyes y las cucharillas, los pastos, juncos y espigas, '
+                'y los árboles por especie (tepozán, capulín y tejocote). La plaza y los andadores son piso. '
+                'Las tuberías todavía no se dibujan.',
+        'datos': ['Boceto 01d: 17 especies, 25 árboles', 'Agua: 4 espejos y jardines inundables',
                   '240 columnas llegan al piso', 'Tuberías: pendientes'],
         'extra': '', 'leyenda': [],
     },
@@ -216,6 +217,7 @@ PLANTILLA = '''<!doctype html>
 <title>Atlampa · {titulo_doc}</title>
 <link rel="stylesheet" href="atlampa.css?v={v}">
 <link rel="stylesheet" href="atlampa-3d-ctx.css?v={v}">
+<link rel="stylesheet" href="atlampa-vistas-ia.css?v={v}">
 <!-- Three.js 0.170.0 y los complementos que se usan van en lib/ (sin CDN): el sitio funciona sin internet -->
 <script type="importmap">{{"imports": {{"three": "./lib/three-0.170.0.module.min.js", "three/addons/": "./lib/three-0.170.0-addons/"}}}}</script>
 </head>
@@ -289,6 +291,7 @@ PLANTILLA = '''<!doctype html>
         <p class="ad-fuente">Calles © colaboradores de OpenStreetMap</p>
       </div>
     </details>
+    <button class="hud-presentacion hud-render" type="button" data-modo-render aria-pressed="false" title="Vista realista: materiales, sol y sombras">Renderizar</button>
     <button class="hud-presentacion hud-historia" type="button" data-modo-historia aria-pressed="false" aria-keyshortcuts="F9" title="Presentación (etapa 1); F9 para salir">Modo historia <span>(F9)</span></button>
     <button class="hud-presentacion" type="button" data-modo-presentacion aria-pressed="false" aria-keyshortcuts="F8" title="Ocultar controles; F8 para recuperarlos">Modo presentación <span>(F8)</span></button>
   </nav>
@@ -318,12 +321,15 @@ PLANTILLA = '''<!doctype html>
 <script src="atlampa-modulos.js?v={v}"></script>
 <script src="atlampa-estacionamiento.js?v={v}"></script>
 <script src="atlampa-paisaje.js?v={v}"></script>
+<script src="atlampa-historia-paisaje.js?v={v}"></script>
 <script src="atlampa-mercado.js?v={v}"></script>
 <script src="atlampa-estructura.js?v={v}"></script>
 <script src="atlampa-industria.js?v={v}"></script>
 <script src="atlampa-infraestructura.js?v={v}"></script>
 <script src="atlampa-revit.js?v={v}"></script>
 <script src="atlampa-ventanas.js?v={v}"></script>
+<script src="atlampa-render.js?v={v}"></script>
+<script src="atlampa-vistas-ia.js?v={v}"></script>
 <script src="vivienda4-sur.js?v={v}"></script>
 <script src="atlampa-geo.js?v={v}"></script>
 <script src="atlampa-pagina.js?v={v}"></script>
