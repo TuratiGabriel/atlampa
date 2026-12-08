@@ -426,7 +426,7 @@ function acciones(dt) {
 const _dv = new THREE.Vector3();
 // ---------- ciclo ----------
 const reloj = new THREE.Clock(); let t = 0, lento = 0, latido = 0;
-function cuadro() { paso(Math.min(0.05, reloj.getDelta())); requestAnimationFrame(cuadro); }
+function cuadro() { paso(Math.min(0.05, reloj.getDelta())); ctl.tocadas.clear(); requestAnimationFrame(cuadro); }
 // un paso de juego; JUEGO.avanza(seg) lo corre a mano (pruebas con el panel oculto, donde rAF casi no corre)
 function paso(dt) {
   if (eligiendo) return elige(dt);
@@ -480,4 +480,4 @@ if (!eligiendo) empiezaHistoria(ORDEN.includes(qs.get('historia')) ? qs.get('his
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) paso(dt); }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { get historia() { return historia; }, elige: (i) => { sel = i; }, HIS, get RUTA() { return RUTA; }, empiezaHistoria, avanza(seg, dt = 1 / 30) { for (let k = 0; k < seg / dt; k++) { paso(dt); ctl.tocadas.clear(); } }, A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

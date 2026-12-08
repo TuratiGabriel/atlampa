@@ -8,10 +8,14 @@ export class Control {
     this.cam = cam; this.mundo = mundo;
     this.x = -32; this.z = 0; this.y = 0.15; this.yaw = -Math.PI / 2; this.pitch = 0.02;
     this.vx = 0; this.vz = 0; this.paso = 0; this.vel = 0; this.mando = false;
-    this.teclas = new Set(); this.dm = [0, 0];
+    this.dm = [0, 0];
     this.accion = false; this._acc = false; this.ojo = 1.62; this.sentado = null; // acción: A / Cruz, E, Espacio o Intro
-    addEventListener('keydown', (e) => this.teclas.add(e.code));
-    addEventListener('keyup', (e) => this.teclas.delete(e.code));
+    // teclas: sostenidas + tocadas en este cuadro (un toque más corto que un cuadro también cuenta)
+    this.tocadas = new Set();
+    this.teclas = { has: (k) => this._sost.has(k) || this.tocadas.has(k) }; this._sost = new Set();
+    addEventListener('keydown', (e) => { this._sost.add(e.code); this.tocadas.add(e.code); if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); });
+    addEventListener('keyup', (e) => this._sost.delete(e.code));
+    addEventListener('blur', () => this._sost.clear());
     canvas.addEventListener('click', () => canvas.requestPointerLock && canvas.requestPointerLock());
     addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { this.dm[0] += e.movementX; this.dm[1] += e.movementY; } });
     addEventListener('gamepadconnected', () => (this.mando = true));
