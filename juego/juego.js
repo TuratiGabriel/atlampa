@@ -464,6 +464,7 @@ function paso(dt) {
   sol.position.copy(sol.target.position).addScaledVector(SOL, 200);
   motor.render(esc, cam, { t, dt, calor, expo: 1.0 + calor * 0.12, estres: Math.max(0, (neuro.e.estres - 0.3) / 0.7), medalla: Math.sin(Math.min(1, medalla) * Math.PI) });
   if (final) final += dt;
+  if (motor.hora != null) hud.fecha = [new Date(2026, 0, motor.dia || 132).getMonth() + 1, motor.hora]; // el dial sigue al sol del motor (incluye ?hora=)
   hud.humor = neuro.humor;
   hud.dibuja(dt, neuro.e, neuro.medallas, seq.activo ? null : ctl.vel < 0.3, final > 2.6);
   lento = dt > 0.042 ? lento + dt : Math.max(0, lento - dt);

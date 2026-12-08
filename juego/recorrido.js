@@ -190,6 +190,7 @@ export function mobiliario(mundo, D, G, aX, aZ, copasCorte = []) {
   const acero = new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.4, metalness: 0.7 });
   const madera = new THREE.MeshStandardMaterial({ map: tex(texMadera()), color: 0xb98a5c, roughness: 0.7 });
   const lamp = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, emissive: 0xfff3d6, emissiveIntensity: 0.15 });
+  lamp.userData.noche = 8; // el motor la enciende de noche
   const postes = [], cabezas = [], tablas = [], patas = [];
   for (const [u, v] of D.postes) {
     const x = aX(u), z = aZ(v);
