@@ -133,10 +133,15 @@ function sombra(x, y, z) {
   return s;
 }
 const BASE = { calle: 1, banqueta: 0.88, plaza: 0.74, sendero: 0.7, tezontle: 0.82, jardin: 0.56, agua: 0.4 };
+const enRect = (u, v, r) => u > r.u0 && u < r.u1 && v > r.v0 && v < r.v1;
+// espacio que el aro le cortó a las naves del mercado (radio G.CORTE): plaza arbolada, quieta y fresca
+const enCorte = (x, z) => { const u = aU(x), v = aV(z); return Math.hypot(u - G.ANILLO.u, v - G.ANILLO.v) < G.CORTE && G.NAVES.some((N) => N.L && enRect(u, v, N.L)); };
+const bajoCopa = (x, z) => A.copas.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
 function calorObjetivo(x, z) {
   if (lugar === 'depa') return 0.12; // recámara al oriente, ventilación cruzada, sin sol de tarde
   let c = BASE[mundo.superficie(x, z)] * (1 - 0.72 * sombra(x, 1.4, z));
   c -= 0.15 * Math.max(0, 1 - dAgua(x, z) / 8); // el agua refresca
+  if (enCorte(x, z)) c -= bajoCopa(x, z) ? 0.16 : 0.07; // plaza del corte: suelo permeable y copas (SUPUESTO de magnitud)
   return Math.max(0, Math.min(1, c));
 }
 
@@ -148,7 +153,6 @@ if (qs.get('uv')) { const [u, v, yaw, pitch] = qs.get('uv').split(',').map(Numbe
 let calor = calorObjetivo(ctl.x, ctl.z);
 
 // ---------- estímulos del lugar (0..1) ----------
-const enRect = (u, v, r) => u > r.u0 && u < r.u1 && v > r.v0 && v < r.v1;
 function cubierto(x, z) { const i = mundo.zmin.i(aU(x), aV(z)); return i >= 0 && mundo.zmin.a[i] > 2.2 && mundo.zmin.a[i] < 30; }
 function enNave(x, z) { const u = aU(x), v = aV(z); return G.NAVES.some((N) => N.L && enRect(u, v, N.L)) && Math.hypot(u - A0.u, v - A0.v) > G.CORTE; }
 const cercaPuesto = (x, z) => PU.lista.some((p) => Math.hypot(x - p.x, z - p.z) < 2.6);
@@ -161,7 +165,12 @@ function estimulos(x, z) {
   }
   const sup = mundo.superficie(x, z), dc = dCalle(x, z), u = aU(x), v = aV(z);
   const predio = u > 446.4 && u < 560.3 && v > 320.8 && v < 489.8;
-  const ruido = Math.min(1, (sup === 'calle' ? 0.8 : 0.15 + 0.55 * Math.exp(-dc / 14) - (predio ? 0.1 : 0)) + 0.35 * AU.ruido(x, z));
+  // ruido: fondo de la calle más cercana según su tránsito + autos que pasan; el predio, el corte del aro y las copas lo amortiguan
+  const rc = AU.ruidoCalle(x, z), corte = enCorte(x, z);
+  let ruido = (sup === 'calle' ? 0.5 + 0.45 * rc : 0.06 + 0.8 * rc + 0.1 * Math.exp(-dc / 10)) + 0.3 * AU.ruido(x, z);
+  if (predio) ruido *= 0.8;
+  if (corte) ruido *= bajoCopa(x, z) ? 0.3 : 0.5;
+  ruido = Math.min(1, ruido);
   let verde = sup === 'jardin' ? 0.45 : sup === 'tezontle' ? 0.2 : 0;
   for (const c of A.copas) { const d = Math.hypot(x - c.x, z - c.z); if (d < 14) verde += 0.12 * (1 - d / 14); }
   const agua = Math.max(0, 1 - dAgua(x, z) / 10);
@@ -321,4 +330,4 @@ if (!qs.has('nocv')) CV.recorre(esc);
 requestAnimationFrame(cuadro);
 { const c = document.getElementById('carga'); if (c) { c.style.opacity = '0'; setTimeout(() => c.remove(), 1300); } }
 
-window.JUEGO = { CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };
+window.JUEGO = { A, MOB, enCorte, bajoCopa, CV, sonido, TORRE, rielDepa, rielLlegada, AU, guia, PU, REC, get lugar() { return lugar; }, get meta() { return meta; }, entrarDepa, seq, rielAro, hud, motor, esc, cam, ctl, gente, neuro, estimulos, mundo, SOL, get calor() { return calor; }, sombra, calorObjetivo, aX, aZ, aU, aV };

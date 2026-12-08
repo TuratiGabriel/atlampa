@@ -42,11 +42,14 @@ export function autos(D, mundo, aX, aZ, aU, aV) {
   // fuera del predio: dentro, las calles de OSM (Heliotropo) ya son plaza del proyecto
   const zona = (u, v) => u > 395 && u < 615 && v > 285 && v < 525 && !(u > 445.5 && u < 561 && v > 320 && v < 490.5);
   const carriles = [];
-  for (const [, uno, poly] of D.flujos) {
+  // intensidad de tránsito por calle (SUPUESTO por jerarquía vial de OSM; sin aforos): 1 = vía rápida
+  const INTENS = { 'Circuito Interior': 1, 'Circuito Interior (lateral)': 0.85, 'Av. Profra. Eulalia Guzmán': 0.7, 'Calle del Fresno': 0.35, 'Calle Clavel': 0.25 };
+  for (const [nombre, uno, poly] of D.flujos) {
+    const k = INTENS[nombre] ?? 0.15;
     const pts = []; for (let i = 0; i < poly.length; i += 2) pts.push([poly[i], poly[i + 1]]);
     // tramos contiguos dentro de la zona
     let tramo = [];
-    const cierra = () => { if (tramo.length > 1) { carriles.push({ pts: tramo, lado: 1.7 }); if (!uno) carriles.push({ pts: tramo.slice().reverse(), lado: 1.7 }); } tramo = []; };
+    const cierra = () => { if (tramo.length > 1) { carriles.push({ pts: tramo, lado: 1.7, k }); if (!uno) carriles.push({ pts: tramo.slice().reverse(), lado: 1.7, k }); } tramo = []; };
     for (let i = 0; i < pts.length; i++) {
       if (i > 0) { // densifica cada 6 m para recortar bien
         const [a, b] = [pts[i - 1], pts[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6));
@@ -66,7 +69,7 @@ export function autos(D, mundo, aX, aZ, aU, aV) {
   // ---- instancias
   const tipos = Object.keys(MODELOS), cuenta = { sedan: 0, compacto: 0, camioneta: 0 };
   const plan = [];
-  utiles.forEach((c) => { const n = Math.max(1, Math.round(c.tot / 45)); for (let k = 0; k < n; k++) plan.push({ c, d: (k + r()) * c.tot / n, v: 6 + r() * 3, mueve: true }); });
+  utiles.forEach((c) => { const n = Math.max(1, Math.round(c.tot / 45 * (0.4 + 1.6 * c.k))); for (let k = 0; k < n; k++) plan.push({ c, d: (k + r()) * c.tot / n, v: 6 + r() * 3, mueve: true }); });
   // estacionados: en las calles de doble sentido, junto a la guarnición
   for (const c of utiles) for (let d = 8; d < c.tot - 8; d += 6 + r() * 14) {
     if (r() < 0.45) continue;
@@ -117,5 +120,8 @@ export function autos(D, mundo, aX, aZ, aU, aV) {
   };
   // ruido de tránsito cerca de (x, z): 0..1
   const ruido = (x, z) => { let s = 0; for (const p of lista) if (p.mueve) { const d = Math.hypot(x - p.x, z - p.z); if (d < 25) s += (1 - d / 25) * 0.5; } return Math.min(1, s); };
-  return { grupo, lista, actualiza, ruido };
+  // ruido de fondo de cada calle según su intensidad (no depende de que pase un auto justo ahora)
+  const RC = []; for (const c of carriles) for (let i = 0; i < c.pts.length; i += 1) RC.push([aX(c.pts[i][0]), aZ(c.pts[i][1]), c.k]);
+  const ruidoCalle = (x, z) => { let m = 0; for (const [px, pz, k] of RC) { const d = Math.hypot(x - px, z - pz); if (d < 60) m = Math.max(m, k * Math.exp(-d / 16)); } return m; };
+  return { grupo, lista, actualiza, ruido, ruidoCalle };
 }
