@@ -81,10 +81,20 @@ export function autos(D, mundo, aX, aZ, aU, aV) {
   // fuera del predio: dentro, las calles de OSM (Heliotropo) ya son plaza del proyecto
   const zona = (u, v) => u > 395 && u < 615 && v > 285 && v < 525 && !(u > 445.5 && u < 561 && v > 320 && v < 490.5);
   const carriles = [];
-  // intensidad de tránsito por calle (SUPUESTO por jerarquía vial de OSM; sin aforos): 1 = vía rápida
-  const INTENS = { 'Circuito Interior': 1, 'Circuito Interior (lateral)': 0.85, 'Av. Profra. Eulalia Guzmán': 0.7, 'Calle del Fresno': 0.35, 'Calle Clavel': 0.25 };
+  // intensidad de tránsito por calle = carriles (ambos sentidos) / 6 × densidad leída en Google Maps, tope 1.
+  // Densidad: capa de tránsito en vivo de Google Maps, lun 2026-12-07 22:06 (la vista limitada no da el típico):
+  //   sin dato 0.85 · verde 1 · verde con naranja 1.1–1.15 · rojo 1.3.  Carriles: los del visor (atlampa-3d-ctx.js
+  //   TRAMOS_SITIO: Eulalia Guzmán 3, Fresno 2, Clavel 2); Circuito central 3+3 y lateral 2+2 = SUPUESTO (sin levantamiento).
+  const CALLES = {
+    'Circuito Interior': [6, 1.1],            // verde con tramos rojos
+    'Circuito Interior (lateral)': [4, 1.3],  // rojo / guinda en el cruce con Eulalia Guzmán
+    'Av. Profra. Eulalia Guzmán': [3, 1.15],  // verde con tramos naranja
+    'Calle del Fresno': [2, 1.1],             // verde, naranja en el cruce con Eulalia Guzmán
+    'Calle Clavel': [2, 0.9],                 // verde al poniente de Fresno, sin dato al oriente
+  };
+  const intensidad = (nombre) => { const [c, g] = CALLES[nombre] || [1, 0.85]; return Math.min(1, c / 6 * g); };
   for (const [nombre, uno, poly] of D.flujos) {
-    const k = INTENS[nombre] ?? 0.15;
+    const k = intensidad(nombre);
     const pts = []; for (let i = 0; i < poly.length; i += 2) pts.push([poly[i], poly[i + 1]]);
     // tramos contiguos dentro de la zona
     let tramo = [];
