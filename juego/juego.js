@@ -143,7 +143,9 @@ function sombra(x, y, z) {
 const BASE = { calle: 1, banqueta: 0.88, plaza: 0.74, sendero: 0.7, tezontle: 0.82, jardin: 0.56, agua: 0.4 };
 function calorObjetivo(x, z) {
   if (lugar === 'depa') return 0.12; // recámara al oriente, ventilación cruzada, sin sol de tarde
-  let c = BASE[mundo.superficie(x, z)] * (1 - 0.72 * sombra(x, 1.4, z));
+  // el calor sigue la altura del sol (mañana y tarde-noche más frescas; SUPUESTO: 55 % de la carga con el sol bajo)
+  const alto = Math.min(1, Math.max(0, SOL.y / 0.8));
+  let c = BASE[mundo.superficie(x, z)] * (1 - 0.72 * sombra(x, 1.4, z)) * (0.55 + 0.45 * alto);
   c -= 0.15 * Math.max(0, 1 - dAgua(x, z) / 8); // el agua refresca
   if (enCorte(x, z)) c -= bajoCopa(x, z) ? 0.16 : 0.07; // plaza del corte: suelo permeable y copas (SUPUESTO de magnitud)
   return Math.max(0, Math.min(1, c));
