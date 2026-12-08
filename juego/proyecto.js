@@ -85,8 +85,16 @@ function materiales(U) {
   M.tezontle = new THREE.MeshStandardMaterial({ map: t(tez), normalMap: t(T.normalDe(tez, 3), { srgb: false }), roughness: 0.95 }); M.tezontle.userData.esc = 1.5;
   M.sendero = new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.9, map: t(ban) }); M.sendero.userData.esc = 1.2;
   M.fondo = new THREE.MeshStandardMaterial({ color: 0x1d2a28, roughness: 1 });
-  M.barrio = new THREE.MeshStandardMaterial({ map: t(T.fachadaPiso()), vertexColors: true, roughness: 0.88 });
-  M.barrioPB = new THREE.MeshStandardMaterial({ map: t(T.fachadaPB()), vertexColors: true, roughness: 0.85 });
+  // de noche (motor.cicloSol): ventanas y locales con luz; cada ventana del mosaico se prende o no según su celda
+  const fp = T.fachadaPiso(), fpb = T.fachadaPB();
+  const nocturno = (m, k) => {
+    m.emissive.set(0xffffff); m.emissiveMap = t(fp === k ? fp.noche : fpb.noche); m.emissiveIntensity = 0; m.userData.noche = 2.2;
+    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= step(0.42, fract(sin(dot(floor(vEmissiveMapUv*vec2(2., 1.)), vec2(12.9898, 78.233)))*43758.5453));'); };
+    m.customProgramCacheKey = () => 'barrioNoche';
+    return m;
+  };
+  M.barrio = nocturno(new THREE.MeshStandardMaterial({ map: t(fp), vertexColors: true, roughness: 0.88 }), fp);
+  M.barrioPB = nocturno(new THREE.MeshStandardMaterial({ map: t(fpb), vertexColors: true, roughness: 0.85 }), fpb);
   M.azotea = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   // agua: normal animado
   const ola = T.lienzo(256, (g, n) => {
@@ -225,6 +233,27 @@ export async function crearProyecto(U, raiz = '..') {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos[c], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs[c], 2));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos[c].length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
       malla(grupo, pintura(col, sem), [g], { uv: false, sombra: false });
+    }
+  }
+
+  // --- charcos de luz de las luminarias reales (D.postes; foco a 1.45 m del fuste, como en recorrido.js):
+  // calcomanía aditiva que sólo se prende de noche (userData.noche); nada de luces puntuales (rendimiento)
+  if (D.postes && D.postes.length) {
+    const pos = [], uv = [], R = 7.5;
+    for (const [u, v] of D.postes) {
+      const x = aX(u) + 1.45, z = aZ(v), i = tipo.i(aU(x), aV(z));
+      if (i < 0) continue;
+      const y = ALTO_T[tipo.a[i]] + 0.1; // el piso de plaza real queda a +0.20
+      for (const [a, b] of [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]]) { pos.push(x + a * R, y, z + b * R); uv.push((a + 1) / 2, (b + 1) / 2); }
+    }
+    if (pos.length) {
+      const grad = T.lienzo(64, (g, n) => { const gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, 'rgba(255,255,255,.55)'); gr.addColorStop(0.6, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.fillStyle = gr; g.fillRect(0, 0, n, n); });
+      const tg = new THREE.CanvasTexture(grad); tg.colorSpace = THREE.SRGBColorSpace;
+      const mc = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 1, emissive: 0xffc98a, emissiveMap: tg, emissiveIntensity: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+      mc.userData.noche = 1.6; mc.userData.soloNoche = true; mc.visible = false; mc.envMapIntensity = 0;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+      const m = new THREE.Mesh(g, mc); m.renderOrder = 3; grupo.add(m);
     }
   }
 

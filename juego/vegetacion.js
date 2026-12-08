@@ -19,8 +19,10 @@ function materialFollaje(mapa, U) {
       transformed.y += sin(uT*3.1 + fase*2.)*0.02*aViento;`);
     dobleCaraSuave(s);
     // luz que atraviesa la hoja
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb*0.06;');
+    // (emissive.r = luz de día: el ciclo solar la apaga de noche vía userData.dia)
+    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = diffuseColor.rgb*0.06*emissive.r;');
   };
+  m.emissive.set(0xffffff); m.userData.dia = 1;
   return m;
 }
 

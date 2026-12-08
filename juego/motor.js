@@ -1,5 +1,6 @@
 // Motor: render HDR + posproceso propio (oclusión ambiental, bloom, atmósfera, calima, gradación, ACES).
 import * as THREE from 'three';
+import { REBOTE } from './cielo.js';
 
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const pase = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
@@ -131,23 +132,24 @@ void main(){
   c *= mix(1., texture2D(tAO, uv).r, uAO);
   // perspectiva aérea: niebla de altura con dispersión hacia el sol
   vec3 Vw = normalize(uCamRot*vdir(vUv, min(dz, 0.9999)));
-  float mu = max(dot(Vw, uSol), 0.);
+  float mu = max(dot(Vw, uSol), 0.)*smoothstep(-0.1, 0.05, uSol.y), diaS = smoothstep(-0.1, 0.2, uSol.y);
+  vec3 solC = mix(vec3(1.25, 1.02, 0.78), vec3(1.3, 0.62, 0.3)*0.5, 1. - smoothstep(0.03, 0.3, uSol.y)); // el sol bajo tiñe naranja y pierde fuerza (extinción)
   if (D < 1e5) {
     float H = 70., e0 = exp(-max(uCamY, 0.)/H), dy = Vw.y*D;
     float col = abs(dy) > 0.05 ? (e0 - exp(-max(uCamY + dy, 0.)/H))*H/dy : e0;
     float f = 1. - exp(-uDensN*D*col);
-    vec3 ins = mix(uNiebla, vec3(1.25, 1.02, 0.78), pow(mu, 5.)*0.7);
+    vec3 ins = mix(uNiebla, solC, pow(mu, 5.)*0.7);
     c = mix(c, ins, f*0.92);
   }
   // smog chilango: corta la vista a unos cientos de metros (distancia de dibujo de época) y tiñe el horizonte
   if (uPS2 > .5) {
-    vec3 smog = vec3(1.18, 0.93, 0.62);
+    vec3 smog = vec3(1.18, 0.93, 0.62)*mix(0.05, 1., diaS);
     float fs = D < 1e5 ? smoothstep(30., 360., D)*0.88 : pow(1. - clamp(Vw.y, 0., 1.), 4.)*0.8;
     c = mix(c, smog, fs);
   }
   // estilo texel: bruma de distancia que toma el color del cielo y se enciende hacia el sol (aire denso, rayos)
   if (uTexel > .5) {
-    vec3 br = mix(uNiebla*vec3(1.08, 1.0, 0.9), vec3(1.35, 1.05, 0.72), pow(mu, 3.)*0.8);
+    vec3 br = mix(uNiebla*vec3(1.08, 1.0, 0.9), solC*vec3(1.08, 1.03, 0.92), pow(mu, 3.)*0.8);
     float fb = D < 1e5 ? smoothstep(25., 520., D)*0.62 : pow(1. - clamp(Vw.y, 0., 1.), 6.)*0.55;
     c = mix(c, br, fb);
   }
@@ -180,6 +182,33 @@ void main(){
   } else c += (h21(vUv*1024. + fract(uT)*91.) - .5)*0.018*(1. - uTexel);
   gl_FragColor = vec4(c, 1.);
 }`;
+
+// ---------- sol geolocalizado: Atlampa (AtlampaGeo.solEn: 19.458 N, 99.159 O, huso −6) a la hora real de CDMX ----------
+// ?hora=15.5 (o 15:30) y ?dia=132 lo fijan. Mueve en sitio el vector SOL que el juego ya usa para sombras, calor y cielo.
+let solJuego = null;
+function ahoraCDMX() {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false }).formatToParts(new Date());
+  const v = (t) => +p.find((x) => x.type === t).value;
+  return { dia: Math.round((Date.UTC(v('year'), v('month') - 1, v('day')) - Date.UTC(v('year'), 0, 1)) / 864e5) + 1, hora: (v('hour') % 24) + v('minute') / 60 + v('second') / 3600 };
+}
+const qsSol = new URLSearchParams(location.search);
+function horaFija() {
+  const h = qsSol.get('hora'); if (h == null) return null;
+  const [a, b] = h.split(':'); return +a + (b ? +b / 60 : 0);
+}
+// luna de baja precisión (~1°; Meeus simplificado, como SunCalc) y fase por mes sinódico
+function lunaEn(ms, lat, lon) {
+  const R = Math.PI / 180, d = (ms - 946728000000) / 864e5, e = 23.4397 * R;
+  const L = R * (218.316 + 13.176396 * d), M = R * (134.963 + 13.064993 * d), F = R * (93.272 + 13.22935 * d);
+  const l = L + R * 6.289 * Math.sin(M), b = R * 5.128 * Math.sin(F);
+  const ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l)), de = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+  const H = R * (280.16 + 360.9856235 * d) + lon * R - ra, fi = lat * R;
+  const alt = Math.asin(Math.sin(fi) * Math.sin(de) + Math.cos(fi) * Math.cos(de) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(fi) - Math.tan(de) * Math.cos(fi)) + Math.PI; // desde el norte
+  const edad = (((ms - 947182440000) / 864e5) % 29.530588853 + 29.530588853) % 29.530588853;
+  return { alt, az, luz: (1 - Math.cos(2 * Math.PI * edad / 29.530588853)) / 2 };
+}
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 const F_COPIA = 'uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv); }';
 
@@ -247,10 +276,68 @@ export class Motor {
     if (this.cam) { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
   }
 
+  // actualiza sol, luz directa, luz de cielo y emisivos nocturnos (cada 5 s; el sol avanza 0.25° por minuto)
+  cicloSol(esc) {
+    const G = window.AtlampaGeo, ahora = performance.now();
+    if (!G || !solJuego || (this._tSol && ahora - this._tSol < 5000)) return;
+    this._tSol = ahora;
+    const real = ahoraCDMX(), hf = horaFija();
+    this.hora = hf ?? real.hora; this.dia = +(qsSol.get('dia') || real.dia);
+    const so = G.solEn(this.dia, this.hora), alt = so.alt * Math.PI / 180, az = so.az * Math.PI / 180;
+    const e = Math.sin(az) * Math.cos(alt), n = Math.cos(az) * Math.cos(alt), cg = Math.cos(G.GIRO), sg = Math.sin(G.GIRO);
+    solJuego.set(e * cg - n * sg, Math.sin(alt), -(e * sg + n * cg)).normalize(); this.sol.copy(solJuego);
+    // instante (UTC) de esa hora en CDMX (huso −6, sin horario de verano desde 2022)
+    const ms = Date.UTC(new Date().getUTCFullYear(), 0, 1) + (this.dia - 1) * 864e5 + (this.hora + 6) * 36e5;
+    const lu = lunaEn(ms, 19.4582, -99.1589), le = Math.sin(lu.az) * Math.cos(lu.alt), ln = Math.cos(lu.az) * Math.cos(lu.alt);
+    (this.luna ||= new THREE.Vector3()).set(le * cg - ln * sg, Math.sin(lu.alt), -(le * sg + ln * cg)).normalize();
+    this.luzLuna = lu.luz * ss(-0.02, 0.25, this.luna.y);
+    const y = solJuego.y, dia = ss(-0.1, 0.2, y), luzSol = ss(-0.02, 0.18, y), ocaso = (1 - ss(0.03, 0.35, y)) * ss(-0.12, 0, y);
+    this.noche = 1 - dia;
+    if (!this._sol) esc.traverse((o) => { if (o.isDirectionalLight && o.castShadow) this._sol = o; });
+    if (this._sol) {
+      // de día el sol; de noche la luna (fase real), azulada, con sus propias sombras
+      this.usaLuna = luzSol < 0.02 && this.luzLuna > 0.02;
+      if (this.usaLuna) { this._sol.intensity = 0.9 * this.luzLuna; this._sol.color.setRGB(0.62, 0.72, 1.0); } else {
+        this._sol.intensity = 9 * Math.pow(luzSol, 0.8);
+        this._sol.color.setRGB(1.0, 0.86, 0.68).lerp(this._cOcaso || (this._cOcaso = new THREE.Color(1.0, 0.5, 0.24)), ocaso * 0.8);
+      }
+    }
+    esc.environmentIntensity = 0.42 * (4 - 3 * dia); // el cielo nocturno es muy oscuro: se le da más peso
+    REBOTE.value.setRGB(0.30, 0.25, 0.19).multiplyScalar(0.05 + 0.95 * luzSol);
+    const f = this.mFin.uniforms;
+    f.uNiebla.value.setRGB(0.06, 0.08, 0.14).lerp(this._nDia || (this._nDia = new THREE.Color(0.62, 0.70, 0.80)), dia);
+    f.uNiebla.value.lerp(this._nOc || (this._nOc = new THREE.Color(0.85, 0.52, 0.36)), ocaso * 0.5);
+    f.uAdapta.value = (this.texel ? 0.3 : 0.15) + 0.5 * this.noche * this.noche;
+    // luz de cielo (IBL): se rehace cuando el sol se movió más de ~2°
+    if (!this._solIBL || this._solIBL.dot(solJuego) < 0.9994) {
+      (this._solIBL ||= new THREE.Vector3()).copy(solJuego);
+      if (!this._iblEsc) {
+        this._iblEsc = new THREE.Scene(); this._pm = new THREE.PMREMGenerator(this.r);
+        this._iblEsc.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), materialCielo(solJuego, 0)));
+        this._piso = new THREE.Mesh(new THREE.CircleGeometry(90, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.30, 0.27) }));
+        this._piso.position.y = -2; this._iblEsc.add(this._piso);
+      }
+      this._piso.material.color.setRGB(0.32, 0.30, 0.27).multiplyScalar(0.06 + 0.94 * dia);
+      const viejo = this._env; this._env = this._pm.fromScene(this._iblEsc, 0.02, 0.1, 500);
+      esc.environment = this._env.texture; if (viejo) viejo.dispose();
+    }
+    // emisivos: userData.noche = intensidad máxima de noche (ventanas, locales); userData.dia = sólo de día (luz que atraviesa hojas)
+    esc.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m.userData.noche) { m.emissiveIntensity = m.userData.noche * ss(0.15, 0.85, this.noche); if (m.userData.soloNoche) m.visible = m.emissiveIntensity > 0.01; }
+        else if (m.userData.dia) m.emissiveIntensity = m.userData.dia * (1 - this.noche);
+      }
+    });
+  }
+
   pasa(mat, rt) { this.fs.material = mat; this.r.setRenderTarget(rt); this.r.render(this.fsEsc, this.fsCam); }
 
   render(esc, cam, u) {
     this.cam = cam;
+    this.cicloSol(esc);
+    // juego.js coloca la luz sobre SOL cada cuadro: de noche se reubica sobre la luna
+    if (this.usaLuna && this._sol) this._sol.position.copy(this._sol.target.position).addScaledVector(this.luna, 200);
     const r = this.r;
     r.setRenderTarget(this.rtE); r.render(esc, cam);
     // oclusión ambiental
@@ -285,7 +372,7 @@ export class Motor {
     this.pasa(this.mLum, this.lum[1]); this.lum.reverse();
     // composición
     const f = this.mFin.uniforms;
-    f.tRayos.value = this.rtRayos.texture; f.tLum.value = this.lum[0].texture; f.uRayos.value = rayos * (this.texel ? 1.5 : 0.9);
+    f.tRayos.value = this.rtRayos.texture; f.tLum.value = this.lum[0].texture; f.uRayos.value = rayos * (this.texel ? 1.5 : 0.9) * (1 - (this.noche || 0));
     f.uCamRot.value.setFromMatrix4(cam.matrixWorld); f.uCamY.value = cam.position.y; f.uPx.value.set(1 / this.W, 1 / this.H);
     f.tEsc.value = this.rtE.texture; f.tDepth.value = this.rtE.depthTexture; f.tAO.value = this.rtAO2.texture; f.tBloom.value = this.sube[0].texture;
     f.uProjInv.value.copy(cam.projectionMatrixInverse);
@@ -299,6 +386,7 @@ export class Motor {
 
 // Cielo: degradado con calima, sol HDR y cúmulos dispersos
 export function materialCielo(solDir, disco = 1) {
+  if (disco && !solJuego) solJuego = solDir; // el vector SOL del juego: el ciclo solar lo mueve en sitio
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
     uniforms: { uSol: { value: solDir }, uT: { value: 0 }, uDisco: { value: disco } },
@@ -310,19 +398,26 @@ float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s += a*ruido(p); p = 
 void main(){
   vec3 d = normalize(vDir);
   float h = max(d.y, 0.);
-  vec3 zen = vec3(0.045, 0.19, 0.60), hor = vec3(0.60, 0.72, 0.86);
+  // día / ocaso / noche según la altura del sol verdadero (uSol puede estar bajo el horizonte)
+  float dia = smoothstep(-0.12, 0.22, uSol.y), ocaso = (1. - smoothstep(0.03, 0.3, uSol.y))*smoothstep(-0.16, -0.01, uSol.y);
+  float haciaSol = pow(max(dot(normalize(d.xz + 1e-4), normalize(uSol.xz + 1e-4)), 0.)*0.5 + 0.5, 3.);
+  vec3 zen = mix(vec3(0.007, 0.013, 0.04), vec3(0.045, 0.19, 0.60), dia), hor = mix(vec3(0.075, 0.055, 0.05), vec3(0.60, 0.72, 0.86), dia); // de noche: resplandor naranja de la ciudad
+  hor = mix(hor, vec3(1.15, 0.5, 0.2), ocaso*0.85*haciaSol); zen = mix(zen, vec3(0.16, 0.12, 0.3), ocaso*0.5);
   vec3 c = mix(hor, zen, pow(h, 0.42));
   float s = max(dot(d, uSol), 0.);
-  c += vec3(1., .85, .6)*pow(s, 6.)*0.45 + vec3(1., .92, .75)*pow(s, 90.)*1.2;
+  c += (vec3(1., .85, .6)*pow(s, 6.)*0.45 + vec3(1., .92, .75)*pow(s, 90.)*1.2)*smoothstep(-0.1, 0.05, uSol.y);
   if (d.y > 0.) {
     vec2 p = d.xz/(d.y + 0.08)*1.4 + vec2(uT*0.006, 0.);
     float cob = smoothstep(0.58, 0.82, fbm(p));
     float luz = 0.75 + 0.6*pow(s, 3.);
-    vec3 nube = vec3(1.02, 1.0, 0.97)*luz*1.5;
+    vec3 nube = mix(vec3(0.05, 0.06, 0.1), mix(vec3(1.02, 1.0, 0.97), vec3(1.3, 0.62, 0.38), ocaso*haciaSol)*luz*1.5, dia);
     c = mix(c, nube, cob*smoothstep(0.02, 0.25, d.y)*0.9);
-  } else c = mix(hor*0.85, vec3(0.42, 0.40, 0.37), clamp(-d.y*4., 0., 1.));
+    // estrellas (sólo de noche; la ciudad deja ver pocas)
+    vec2 ce = floor(d.xz/(d.y + 0.25)*260.);
+    c += vec3(0.9, 0.95, 1.)*step(0.9975, h21(ce))*(1. - dia)*(1. - cob)*0.5*smoothstep(0.1, 0.4, d.y);
+  } else c = mix(hor*0.85, vec3(0.42, 0.40, 0.37)*mix(0.06, 1., dia), clamp(-d.y*4., 0., 1.));
   c *= 1.65;
-  c += vec3(1., .96, .88)*smoothstep(0.99955, 0.9998, s)*60.*uDisco;
+  c += vec3(1., .96, .88)*smoothstep(0.99955, 0.9998, s)*60.*uDisco*smoothstep(-0.01, 0.01, d.y)*mix(vec3(1.), vec3(1., 0.55, 0.3), ocaso);
   gl_FragColor = vec4(c, 1.);
 }`,
   });

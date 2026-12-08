@@ -302,9 +302,12 @@ export function tezontle() {
 }
 
 // fachada de barrio, pisos altos: 1 tile = 6 m × 3 m (2 vanos); blanco base, se tiñe con color de vértice
+// .noche: mapa emisivo (negro salvo vidrios con luz cálida de interior); el encendido salteado va en el shader
+function conNoche(n, m) { const c = lienzo(n, (gn) => { gn.fillStyle = '#000'; gn.fillRect(0, 0, n, m); }, m); return [c, c.getContext('2d')]; }
 export function fachadaPiso() {
-  const r = azar(4041);
-  return lienzo(512, (g, n, m) => {
+  const r = azar(4041); let noche;
+  const c = lienzo(512, (g, n, m) => {
+    const [cn, gn] = conNoche(n, m); noche = cn;
     g.fillStyle = '#f2eee6'; g.fillRect(0, 0, n, m);
     manchas(g, n, r, 30, '#d9d1c3', 0.25, [10, 60]);
     const px = n / 6; // px por metro
@@ -314,6 +317,8 @@ export function fachadaPiso() {
       g.fillStyle = '#d8d2c6'; g.fillRect(x - 6, y - 6, w + 12, h + 12);
       const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, '#7f97a8'); gr.addColorStop(0.55, '#3c4a55'); gr.addColorStop(1, '#262d33');
       g.fillStyle = gr; g.fillRect(x, y, w, h);
+      const gl = gn.createLinearGradient(0, y, 0, y + h); gl.addColorStop(0, k ? '#ffcf8a' : '#fff0d0'); gl.addColorStop(1, k ? '#c98a4a' : '#d9c7a0');
+      gn.fillStyle = gl; gn.fillRect(x + 3, y + 3, w - 6, h - 6); gn.fillStyle = '#000'; gn.fillRect(x + w / 2 - 3, y, 6, h);
       if (r() < 0.55) { g.fillStyle = ['#c9b48a', '#a85a4a', '#e8e0cc', '#6f8a6a'][(r() * 4) | 0]; g.globalAlpha = 0.85; g.fillRect(x + w * (r() < 0.5 ? 0 : 0.5), y, w * 0.5, h); g.globalAlpha = 1; } // cortina
       g.strokeStyle = '#efeae0'; g.lineWidth = 4; g.strokeRect(x, y, w, h); g.beginPath(); g.moveTo(x + w / 2, y); g.lineTo(x + w / 2, y + h); g.stroke();
       // herrería
@@ -325,12 +330,14 @@ export function fachadaPiso() {
     g.fillStyle = 'rgba(70,60,50,.16)'; g.fillRect(0, m - 8, n, 8); // entrepiso
     motas(g, n, r, 9000, ['#ddd6ca', '#f7f4ee', '#c8c0b2'], [1, 2]);
   }, 256);
+  c.noche = noche; return c;
 }
 
 // fachada de barrio, planta baja: 1 tile = 6 m × 3 m; dos locales con cortina metálica y franja de rótulo sin letras
 export function fachadaPB() {
-  const r = azar(5151);
-  return lienzo(512, (g, n, m) => {
+  const r = azar(5151); let noche;
+  const c = lienzo(512, (g, n, m) => {
+    const [cn, gn] = conNoche(n, m); noche = cn;
     g.fillStyle = '#ece6dc'; g.fillRect(0, 0, n, m);
     const px = n / 6;
     for (let k = 0; k < 2; k++) {
@@ -344,10 +351,12 @@ export function fachadaPB() {
       } else { // local abierto: interior en penumbra
         const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, '#2a2420'); gr.addColorStop(1, '#3f362e');
         g.fillStyle = gr; g.fillRect(x, y, w, h);
+        gn.fillStyle = '#fff4dc'; gn.fillRect(x, y, w, h); // local abierto: luz fluorescente
         for (let q = 0; q < 10; q++) { g.fillStyle = ['#d9a441', '#c0392b', '#e8e0cc', '#2e86c1'][(r() * 4) | 0]; g.fillRect(x + 8 + r() * (w - 30), y + h * 0.35 + r() * h * 0.4, 10 + r() * 18, 8 + r() * 14); }
       }
     }
     g.fillStyle = 'rgba(40,35,30,.35)'; g.fillRect(0, m - 0.25 * px, n, 0.25 * px); // zoclo sucio
     motas(g, n, r, 9000, ['#ddd6ca', '#f7f4ee', '#b9b0a2'], [1, 2]);
   }, 256);
+  c.noche = noche; return c;
 }

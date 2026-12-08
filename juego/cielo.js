@@ -6,6 +6,9 @@
 // el sol directo ya lo resuelve el mapa de sombras. Donde no hay cielo entra rebote cálido del suelo.
 import * as THREE from 'three';
 
+// rebote cálido del suelo: el ciclo solar (motor.js) lo apaga de noche
+export const REBOTE = { value: new THREE.Color(0.30, 0.25, 0.19) };
+
 export function crearCieloVis(mundo, copas, CEN) {
   const zn = mundo.zmin, zx = mundo.zmax, nu = zn.nu, nv = zn.nv, h = zn.h;
   const d = new Float32Array(nu * nv * 4);
@@ -33,7 +36,7 @@ export function crearCieloVis(mundo, copas, CEN) {
   const U = {
     tCV: { value: tex },
     uCVr: { value: new THREE.Vector4(zn.u0 - CEN[0], CEN[1] - zn.v0, nu * h, nv * h) },
-    uRebote: { value: new THREE.Color(0.30, 0.25, 0.19) },
+    uRebote: REBOTE,
     uCVk: { value: 1 },
   };
 
