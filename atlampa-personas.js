@@ -423,6 +423,27 @@ export function flota(rutas, personas, o) {
       return grupo.visible;
     },
     // relleno, sombra (el contorno de lejos), arista (el contorno de cerca), lejos (el relleno de lejos; si no, el mismo relleno)
+    // (2026-12-10, la guía) dónde va la persona i ahora (la misma cuenta que anima() del sombreador, sin el paso de lado)
+    ubica(i) {
+      const p = personas[i], r = R[p.ruta], L = r.L, v = Math.max(Math.abs(p.vel || 0), 0.001), e = p.est || [0, 0, 0, 99];
+      const tW = L / v, T = 2 * tW + e[0] + e[1], tc = (((p.s0 || 0) / v + U.uTime.value) % T + T) % T;
+      const d = Math.abs(p.vel || 0) < 0.01 ? Math.min(L, p.s0 || 0) : tc < e[0] ? 0 : tc < e[0] + tW ? (tc - e[0]) * v : tc < e[0] + tW + e[1] ? L : L - (tc - e[0] - tW - e[1]) * v;
+      const k = Math.min(r.n - 1, Math.floor(d / r.ds)), q = r.d[k], q1 = r.d[Math.min(r.n - 1, k + 1)], f = d / r.ds - k;
+      const w = new THREE.Vector3(q[0] + (q1[0] - q[0]) * f, q[1] + (q1[1] - q[1]) * f, q[2] + (q1[2] - q[2]) * f);
+      grupo.updateMatrixWorld(); return grupo.localToWorld(w).toArray();
+    },
+    // la que camina sin pausas, con la ruta más larga entre las que pasan filtro(primer punto)
+    elige(filtro) {
+      let mejor = -1, L = 0;
+      personas.forEach((p, i) => {
+        const r = R[p.ruta], e = p.est || [0, 0];
+        if (!r || Math.abs(p.vel || 0) < 0.6 || p.vel > 2 || e[0] || e[1] || r.L <= L || r.L > 400) return;
+        if (filtro && !filtro(r.d[0])) return;
+        if (r.d.some(q => q[3] < 0.5)) return;   // (sin tramos por núcleos ocultos)
+        mejor = i; L = r.L;
+      });
+      return mejor;
+    },
     estilo(relleno, sombra, arista, lejos) { U.uRelleno.value.set(relleno); U.uSombra.value.set(sombra); U.uArista.value.set(arista); U.uRellenoLejos.value.set(lejos || relleno); },
     destruye() { grupo.traverse(x => x.geometry && x.geometry.dispose()); mats.forEach(m => m.dispose()); tex.dispose(); if (grupo.parent) grupo.parent.remove(grupo); }
   };

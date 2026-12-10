@@ -18,15 +18,7 @@
   const ANCHO_EJE = [0.6, 1.1, 1.8];
   const MAX_GENTE = 6000;
   const DIAS = { lun: 'lunes', mar: 'martes', 'mié': 'miércoles', jue: 'jueves', vie: 'viernes', 'sáb': 'sábado', dom: 'domingo' };
-  // mientras corre, la vivienda se apaga (tapa la planta baja) y al salir se deja como estaba
-  let viviendaEra = null;
-  function vivienda(si) {
-    const b = document.querySelector('[data-capa="modulos"]');
-    if (!b) return;
-    if (si === null) { if (viviendaEra !== null && (b.getAttribute('aria-pressed') === 'true') !== viviendaEra) b.click(); viviendaEra = null; return; }
-    if (viviendaEra === null) viviendaEra = b.getAttribute('aria-pressed') === 'true';
-    if ((b.getAttribute('aria-pressed') === 'true') !== si) b.click();
-  }
+  // (2026-12-10, Gabriel) la vivienda ya no se apaga: el motor deja todo tenue y la página pasa a planta
 
   // rampa del desgaste: 0 transparente → ámbar → rojo
   function color(g, out, k) {
@@ -256,12 +248,12 @@
     function activa(si) {
       activo = !!si;
       if (!activo) {
-        g.visible = false; jugando = false; if (hud) hud.el.classList.remove('circ-hud--ver'); vivienda(null); pide(); return;
+        g.visible = false; jugando = false; if (hud) hud.el.classList.remove('circ-hud--ver'); pide(); return;
       }
       carga().then(() => {
         if (!activo) return;
         if (!hud) armaHud();
-        g.visible = true; hud.el.classList.add('circ-hud--ver'); vivienda(false);
+        g.visible = true; hud.el.classList.add('circ-hud--ver');
         jugando = true; ultimo = performance.now(); ponTiempo(t >= DURACION ? 0 : t);
       }).catch(e => { console.warn('Sin circulación:', e); });
     }

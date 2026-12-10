@@ -78,3 +78,30 @@ Lo que evita que el visor quede a medias o cambiado sin que nadie lo note (`atla
 - **Antes de presentar:** al entrar al modo presentación se avisa si hubo fallas o si la vista está cambiada.
 - **Prueba:** `python herramientas/prueba-visor.py [URL] --fallas` abre el visor en Edge sin ventana y revisa
   `body[data-visor-estado]` (`listo` / `falla`); con `--fallas` simula `?falla=fondo` y `?falla=bin`. Córrela antes de una entrega.
+
+## Guía de entrada, «Ver renders» y renders en el celular (2026-12-10)
+- **«Ver renders»** (`atlampa-guia.js` / `.css`): botón blanco con miniaturas, siempre a la vista en la general (celular: al centro
+  sobre la barra; escritorio: abajo a la izquierda). Prende el render y vuela a la vista 26; se esconde con el render prendido.
+- **Guía de entrada:** sólo la primera vez en ese navegador (`localStorage` `atlampa-guia-vista`), `?intro` la fuerza y «?» la
+  repite. Sin HUD, 4 pasos con barra tipo historias: contexto urbano → predio → corte hasta el nivel 4 → personas y circulación →
+  una pista sobre el botón. Tocar el modelo, Esc o «Saltar» la terminan y dejan todo como estaba. No corre con movimiento
+  reducido, con `#…` en la dirección (capturas) ni fuera de la general.
+- **Renders en pantallas angostas** (`atlampa-vistas-ia.js`, `muestraFoto`): ya armado el render, la misma imagen se pone como foto
+  completa (del tamaño de la toma se encoge hasta verse entera, con fondo difuminado). Deslizar = otra vista, tocar = ampliar y
+  recorrer, deslizar abajo = volver al modelo. En horizontal queda la toma a pantalla completa. El rótulo trae ‹ › en todas las pantallas.
+- `window.AtlampaPagina` (en `atlampa-pagina.js`): render, contexto, capas, corte y encuadre para la guía; no toca el motor.
+- Vista previa del link (Open Graph, en `paginas.py`): render 26 + una línea. `URL_SITIO` es la dirección pública.
+
+### Ronda 2 (2026-12-10)
+- **Pantalla de carga** (`atlampa-guia.js`): la elevación larga de la vivienda (en el cel, un volumen arriba del otro); un haz
+  recorre los módulos capa por capa, de atrás hacia adelante, y lo recorrido se apaga poco a poco. Mínimo una vuelta (2.6 s).
+- **Guía** (~12 s, sin botón para repetirla; `?intro` la fuerza): contexto de afuera hacia adentro → predio → corte rápido →
+  zoom a una persona y la sigue (`dib.personaGuia()`, `flota.ubica/elige` en `atlampa-personas.js`) → se aleja a la circulación.
+- **Circulación:** pasa sola a planta (y regresa al apagarla) y deja todo el modelo tenue (`tenueCirc` en `atlampa-3d.js`);
+  ya no apaga la vivienda.
+- **Minimapa:** chico y tenue; tocarlo lo abre (fachadas y zoom) y se cierra a los 3.5 s. Con el render: sólo norte y cámara, mínimo.
+- **Carrete de vistas:** sin «Vistas FR» ni flechas; miniaturas chicas y translúcidas; se apaga si no se toca.
+- **Foto en el celular:** ya no se encoge; va a ~40 mm (LENTE 1.15 sobre la toma) y el giroscopio mueve el punto de mira
+  (iOS pide permiso al tocar «Ver imágenes objetivo», una miniatura o ‹ ›). Sin giroscopio se arrastra; tocar = completa.
+- Teclas (Esc, ayuda de ratón) ocultas en pantallas táctiles.
+- Boceto aparte: `planeacion/boceto-historias-destacadas.html` (vistas como historias destacadas de Instagram).
