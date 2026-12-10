@@ -81,10 +81,12 @@ body.ia-foto-ver .hud-barra, body.ia-foto-ver .hud-dato-punto{ display:none !imp
 /* (pantallas angostas: el menú baja al pie y la brújula sube; la barra y el nombre van arriba) */
 @media (max-width:820px){
   .ia-barra{ top:58px; bottom:auto; left:12px; right:12px; transform:none; max-width:none; }
-  .ia-rotulo{ top:122px; bottom:auto; left:12px; right:12px; flex-wrap:wrap; }
-  .ia-rotulo__texto{ font-size:13.5px; flex:1 1 100%; }
-  /* con la foto abierta el nombre baja al pie, con ‹ › y Volver a la mano del pulgar */
-  body.ia-foto-ver .ia-rotulo{ top:auto; bottom:calc(16px + env(safe-area-inset-bottom)); z-index:5; }
+  /* (2026-12-10) el rótulo va siempre al pie, a la mano del pulgar: dónde estás arriba; ‹ ›, volver y Herramientas abajo */
+  .ia-rotulo{ top:auto; bottom:calc(16px + env(safe-area-inset-bottom)); left:12px; right:12px; flex-wrap:wrap; gap:6px; }
+  .ia-rotulo__texto{ flex:0 1 auto; max-width:100% !important; }
+  .ia-rotulo::before{ content:""; order:1; flex:1 0 100%; height:0; }   /* (el salto de renglón) */
+  .ia-rotulo__nav, .ia-volver, .ia-mas{ order:2; }
+  body.ia-foto-ver .ia-rotulo{ z-index:5; }
   body.ia-foto-ver .ia-barra{ z-index:5; }
   .ia-volver kbd{ display:none; }
 }
@@ -110,3 +112,13 @@ body.en-elevacion .ia-capa{ display:none !important; }
 }
 /* teclas: en pantallas táctiles no se usan */
 @media (pointer:coarse){ .ia-volver kbd{ display:none; } }
+
+/* ---------- el rótulo, también sin render (2026-12-10, Gabriel) ---------- */
+@media (min-width:821px){ .ia-rotulo{ bottom:84px; gap:6px; } }
+.ia-rotulo:not(.ia-rotulo--texto) .ia-rotulo__texto, .ia-rotulo:not(.ia-rotulo--vista) .ia-rotulo__nav{ display:none !important; }
+.ia-volver[hidden]{ display:none !important; }
+.ia-mas{ cursor:pointer; margin:0; }
+.ia-rotulo:not(.ia-rotulo--vista) .ia-volver kbd{ display:none; }
+.ia-mas[aria-expanded="true"]{ background:rgba(255,255,255,.16) !important; border-color:rgba(255,255,255,.5) !important; }
+.ia-rotulo__texto b{ display:none; }
+@media (max-width:820px){ .ia-rotulo:not(.ia-rotulo--texto)::before{ display:none; } }

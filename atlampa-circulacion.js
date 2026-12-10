@@ -250,12 +250,17 @@
       if (!activo) {
         g.visible = false; jugando = false; if (hud) hud.el.classList.remove('circ-hud--ver'); pide(); return;
       }
+      // (2026-12-10) la pantalla de carga mientras llegan los datos (sólo si tardan: atlampa-guia.js)
+      const CG = window.AtlampaCarga;
+      if (CG && !D) CG.pon('circulacion', 'Cargando la circulación');
+      const fin = () => { if (CG) CG.quita('circulacion'); };
       carga().then(() => {
+        fin();
         if (!activo) return;
         if (!hud) armaHud();
         g.visible = true; hud.el.classList.add('circ-hud--ver');
         jugando = true; ultimo = performance.now(); ponTiempo(t >= DURACION ? 0 : t);
-      }).catch(e => { console.warn('Sin circulación:', e); });
+      }).catch(e => { fin(); console.warn('Sin circulación:', e); });
     }
 
     function pinta() {

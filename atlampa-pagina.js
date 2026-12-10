@@ -411,8 +411,11 @@
     if (!GENERAL) return;
     marca(boton('contexto'), si);
     dib.reencuadra();
-    var listo = false;
-    if (si) dib.preparaContexto(function () { listo = true; });
+    var listo = false, CG = window.AtlampaCarga;
+    if (si) dib.preparaContexto(function () { listo = true; if (CG) CG.quita('contexto'); });
+    // (2026-12-10) si el contexto todavía se arma, la pantalla de carga (sólo si tarda: atlampa-guia.js)
+    if (si && !listo && CG) CG.pon('contexto', 'Armando el contexto');
+    if (!si && CG) CG.quita('contexto');
     if (inmediato || quieto.matches) {
       if (si && !listo) { recorre([[1, 1, 'suave', function () { return listo; }]]); return; }
       x = si ? 1 : 0; tramos = []; tramo = null; dib.vista(x, az, el); escala(); return;

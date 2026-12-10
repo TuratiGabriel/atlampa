@@ -104,4 +104,28 @@ Lo que evita que el visor quede a medias o cambiado sin que nadie lo note (`atla
 - **Foto en el celular:** ya no se encoge; va a ~40 mm (LENTE 1.15 sobre la toma) y el giroscopio mueve el punto de mira
   (iOS pide permiso al tocar «Ver imágenes objetivo», una miniatura o ‹ ›). Sin giroscopio se arrastra; tocar = completa.
 - Teclas (Esc, ayuda de ratón) ocultas en pantallas táctiles.
-- Boceto aparte: `planeacion/boceto-historias-destacadas.html` (vistas como historias destacadas de Instagram).
+- Boceto aparte (no está en master): rama `claude/boceto-historias`, `planeacion/boceto-historias-destacadas.html`.
+
+## Ronda 3 (2026-12-10): un solo menú, sin giroscopio, carga en todo
+
+Gabriel, después de probar el preview:
+- **Un solo menú con y sin render.** El carrete de las vistas está siempre (también sin el render y en los apartados);
+  tocar una miniatura prende el render y vuela a ella. Abajo va el rótulo: dónde estás (texto libre, sin número:
+  `LUGAR` en `atlampa-vistas-ia.js`; sin vista, «El predio en 3D · elige una imagen…» o el apartado), ‹ › y
+  «Volver al modelo» con una vista, «Quitar render» sin vista, y «Herramientas», que abre la barra de menús de siempre
+  (`body.menu-simple` / `body.menu-abierto`, en `atlampa-guia.css`). En aislado sigue su barra con Salir. Ya no hay
+  botón «Ver imágenes objetivo»: la pista final señala el carrete.
+- El nombre de la vista sale ya con el render armado (no mientras vuela o carga).
+- **Botones con las proporciones del carrete** en todos los modos: 30 px de alto (28 en el celular), translúcidos,
+  borde fino, letra de 12 px (`atlampa-guia.css`, «todos los botones»).
+- **Sin giroscopio** (no le gustó, y sólo respondía en la primera imagen): en el celular la foto se arrastra.
+- **Pantalla de carga más chica**: un tramo de 9 módulos del primer volumen. Es la misma para todo lo que carga
+  después: `window.AtlampaCarga.pon(clave, texto)` / `quita(clave)`; sale sólo si tarda más de 350 ms y se queda al
+  menos 700 ms. La usan: la imagen de una vista (se baja mientras la cámara vuela), el contexto, la circulación y el
+  salto a otro apartado (ese, de inmediato). En la guía no sale.
+- **Guía: del contexto al corte sin «recargar».** El contexto ya no se apaga al acercarse (eso rehacía el encuadre):
+  la cámara baja al encuadre del predio con el contexto puesto y el contexto se va cuando la cámara está encima de la
+  persona. El toque que corta la guía ya no entra al edificio de abajo; y cortarla justo al aparecer las personas
+  ya no deja el aviso «una parte del modelo no se armó bien».
+- El color de la vivienda: medido contra la versión de antes de la ronda 1 (a4a072f), en el modelo normal y en el
+  render el color es el mismo, pixel por pixel; lo único tenue a propósito es la planta de la circulación.
