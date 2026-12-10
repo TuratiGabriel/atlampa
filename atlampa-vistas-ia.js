@@ -462,14 +462,107 @@
     document.body.appendChild(barra);
     const rotulo = document.createElement('div');
     rotulo.className = 'ia-rotulo';
-    rotulo.innerHTML = '<div class="ia-rotulo__texto"><b></b><span></span></div><button class="ia-volver" type="button">Volver al modelo<kbd>Esc</kbd></button>';
+    // (2026-12-10) ‹ › a la vista en el rótulo: en el celular no hay flechas del teclado y en escritorio se descubren solas
+    rotulo.innerHTML = '<div class="ia-rotulo__texto"><b></b><span></span></div>' +
+      '<div class="ia-rotulo__nav"><button class="ia-paso" type="button" data-ia-paso="-1" aria-label="Vista anterior">‹</button>' +
+      '<button class="ia-paso" type="button" data-ia-paso="1" aria-label="Vista siguiente">›</button></div>' +
+      '<button class="ia-volver" type="button">Volver al modelo<kbd>Esc</kbd></button>';
     rotulo.querySelector('.ia-volver').addEventListener('click', () => { if (estado === 'render') salir(); });
+    rotulo.querySelectorAll('[data-ia-paso]').forEach(b => b.addEventListener('click', () => { paraRecorrido(); paso(+b.getAttribute('data-ia-paso')); }));
     document.body.appendChild(rotulo);
     function ponRotulo(v) {
       rotulo.querySelector('b').textContent = v ? v.n : '';
       rotulo.querySelector('span').textContent = v ? v.nombre : '';
       rotulo.classList.toggle('ia-rotulo--ver', !!v);
     }
+    function paso(s) {
+      const v = pendiente || actual, k = v ? (v.i + s + VISTAS.length) % VISTAS.length : 0;
+      ir(VISTAS[k]);
+    }
+
+    /* ---------- la foto completa en pantallas angostas (2026-12-10) ----------
+       El render es 16:9; en un celular vertical la toma (que llena el alto) dejaba ver sólo el tercio del centro.
+       Ya armado el render, encima se pone la misma imagen como foto: arranca del mismo tamaño que la toma (no se nota
+       el cambio) y se encoge hasta verse completa, con la imagen difuminada de fondo. Deslizar a los lados pasa a la
+       otra vista, tocar amplía (y arrastrar recorre la foto ampliada), deslizar hacia abajo vuelve al modelo.
+       Al girar el celular a horizontal la foto se va y queda la toma a pantalla completa, como en escritorio. */
+    const foto = document.createElement('div');
+    foto.className = 'ia-foto';
+    foto.innerHTML = '<div class="ia-foto__fondo"></div><div class="ia-foto__marco"><img class="ia-foto__img" alt="" draggable="false"></div>' +
+      '<p class="ia-foto__pista">Desliza para ver otra vista · toca para ampliar</p>';
+    document.body.appendChild(foto);
+    const fotoImg = foto.querySelector('.ia-foto__img'), fotoFondo = foto.querySelector('.ia-foto__fondo');
+    let fotoV = null, fotoZoom = false, fotoX = 0;
+    const angosta = () => (trabajo.clientWidth || 1) / (trabajo.clientHeight || 1) < ASP_IMG * 0.82;
+    // escala de la toma (la imagen llena el alto) contra la foto completa (llena el ancho)
+    const escalaToma = () => ((trabajo.clientHeight || 1) * ASP_IMG) / (trabajo.clientWidth || 1);
+    function ponFoto(s, x, anima) {
+      fotoImg.style.transition = anima ? 'transform .55s cubic-bezier(.2,.7,.2,1)' : 'none';
+      fotoImg.style.transform = 'translate3d(' + x + 'px,0,0) scale(' + s + ')';
+    }
+    function muestraFoto(v) {
+      if (!v || !angosta()) { quitaFoto(false); return; }
+      const src = 'renders-ia/' + v.n + '.jpg' + VER;
+      fotoV = v; fotoZoom = false; fotoX = 0; foto.classList.remove('ia-foto--zoom');
+      fotoFondo.style.backgroundImage = 'url("' + src + '")';
+      const pon = () => {
+        if (fotoV !== v) return;
+        ponFoto(escalaToma(), 0, false);
+        foto.classList.add('ia-foto--ver'); document.body.classList.add('ia-foto-ver');
+        // (un cuadro después, para que el navegador tome el tamaño de la toma antes de encoger)
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (fotoV === v) { ponFoto(1, 0, !QUIETO.matches); foto.classList.add('ia-foto--abierta'); } }));
+      };
+      if (fotoImg.getAttribute('src') === src && fotoImg.complete) pon();
+      else { fotoImg.onload = pon; fotoImg.src = src; }
+    }
+    // al salir crece de vuelta al tamaño de la toma, para que el render que se deshace debajo siga sin salto
+    function quitaFoto(anima) {
+      if (!fotoV) return;
+      fotoV = null; fotoImg.onload = null;
+      foto.classList.remove('ia-foto--abierta'); document.body.classList.remove('ia-foto-ver');
+      if (anima && !QUIETO.matches) {
+        ponFoto(escalaToma(), 0, true);
+        setTimeout(() => { if (!fotoV) foto.classList.remove('ia-foto--ver'); }, 420);
+      } else foto.classList.remove('ia-foto--ver');
+    }
+    const alCambiarTam = () => {
+      if (estado !== 'render') return;
+      if (!angosta()) quitaFoto(false);
+      else if (!fotoV) muestraFoto(actual);
+      else ponFoto(fotoZoom ? escalaToma() : 1, fotoZoom ? fotoX : 0, false);
+    };
+    window.addEventListener('resize', alCambiarTam);
+    // los gestos sobre la foto
+    let toque = null;
+    const limX = () => Math.max(0, ((trabajo.clientWidth || 1) * escalaToma() - (trabajo.clientWidth || 1)) / 2);
+    foto.addEventListener('pointerdown', ev => {
+      if (!fotoV) return;
+      toque = { x: ev.clientX, y: ev.clientY, t: performance.now(), x0: fotoX, id: ev.pointerId };
+      try { foto.setPointerCapture(ev.pointerId); } catch (e) { /* (sin captura) */ }
+    });
+    foto.addEventListener('pointermove', ev => {
+      if (!toque || ev.pointerId !== toque.id) return;
+      const dx = ev.clientX - toque.x;
+      if (fotoZoom) { fotoX = Math.max(-limX(), Math.min(limX(), toque.x0 + dx)); ponFoto(escalaToma(), fotoX, false); }
+      else ponFoto(1, dx * 0.35, false);   // (sigue un poco al dedo: se entiende que se puede deslizar)
+    });
+    const sueltaToque = ev => {
+      if (!toque || ev.pointerId !== toque.id) return;
+      const dx = ev.clientX - toque.x, dy = ev.clientY - toque.y, dt = performance.now() - toque.t;
+      toque = null;
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 350) {   // toque: amplía / regresa
+        fotoZoom = !fotoZoom; fotoX = 0;
+        foto.classList.toggle('ia-foto--zoom', fotoZoom);
+        ponFoto(fotoZoom ? escalaToma() : 1, 0, true);
+        return;
+      }
+      if (fotoZoom) return;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { paraRecorrido(); paso(dx < 0 ? 1 : -1); return; }
+      if (dy > 90 && Math.abs(dy) > Math.abs(dx)) { paraRecorrido(); salir(); return; }
+      ponFoto(1, 0, true);
+    };
+    foto.addEventListener('pointerup', sueltaToque);
+    foto.addEventListener('pointercancel', sueltaToque);
     // el velo: mientras se vuela o se ve un render, el ratón no llega al visor; en el render, moverse lo deshace
     const corta = ev => { ev.preventDefault(); ev.stopPropagation(); };
     velo.addEventListener('pointerdown', ev => { corta(ev); paraRecorrido(); if (estado === 'render') salir(); });
@@ -628,7 +721,7 @@
       if (estado === 'libre') guardaAntes();
       const t = ++tok;
       if (estado === 'render') {
-        estado = 'sale'; ponRotulo(null);
+        estado = 'sale'; ponRotulo(null); quitaFoto(true);
         if (!(await anima(AJUSTE.cambia, k => { U.uT.value = 1 - k; }, t))) return;
         U.uT.value = 0;
       }
@@ -639,13 +732,14 @@
       ponRotulo(v);
       if (!(await anima(AJUSTE.entra, k => { U.uT.value = k; }, t))) return;
       U.uT.value = 1; estado = 'render'; firmaHecha = ''; op.pide();
+      muestraFoto(v);
       if (pendiente) { const p = pendiente; pendiente = null; if (p !== v) ir(p); }
     }
     // el render se deshace de lo lejano a lo cercano y la cámara se suelta en el mismo punto
     async function salir() {
       if (estado !== 'render') return;
       const t = ++tok, v = actual, fin = camaraLibre(), de = v.toma;
-      estado = 'sale'; ponRotulo(null); pendiente = null;
+      estado = 'sale'; ponRotulo(null); pendiente = null; quitaFoto(true);
       const ok = await anima(AJUSTE.sale, k => {
         U.uT.value = 1 - k;
         op.camaraIA(null, mezclaToma(de, fin.toma, sm(0.35, 1, k)));
@@ -661,7 +755,7 @@
       if (estado === 'libre') return;
       const fin = camaraLibre();
       op.camaraIA(fin.giro, null);
-      U.uT.value = 0; estado = 'libre'; actual = null; pendiente = null; antes = null;
+      U.uT.value = 0; estado = 'libre'; actual = null; pendiente = null; antes = null; quitaFoto(false);
       regresaEtiquetas(); ponRotulo(null); marcaUI(); avisaPagina();
     }
 
@@ -784,8 +878,8 @@
       window.removeEventListener('pointermove', alMover, { capture: true }); window.removeEventListener('pointerdown', alBajar, true);
       window.removeEventListener('pointerup', alSubir, true); window.removeEventListener('click', alClic, true);
       window.removeEventListener('dblclick', alClic, true); trabajo.removeEventListener('pointerleave', alSalir);
-      window.removeEventListener('resize', ponFlechas);
-      capa.remove(); velo.remove(); barra.remove(); rotulo.remove();
+      window.removeEventListener('resize', ponFlechas); window.removeEventListener('resize', alCambiarTam);
+      capa.remove(); velo.remove(); barra.remove(); rotulo.remove(); foto.remove(); document.body.classList.remove('ia-foto-ver');
       clearTimeout(tVis); clearTimeout(tCal);
       rtProf.dispose(); rtProf.depthTexture.dispose(); rtLee.dispose(); rtVis.dispose(); rtVis.depthTexture.dispose(); rtVisLee.dispose();
       matQ.dispose(); matLee.dispose(); matZ.dispose(); matVis.dispose(); quad.geometry.dispose();

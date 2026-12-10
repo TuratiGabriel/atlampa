@@ -1,0 +1,69 @@
+/* La guía de entrada y el botón «Ver renders» (atlampa-guia.js, 2026-12-10) */
+
+/* ---------- el botón ---------- */
+.guia-cta{ position:fixed; z-index:6; width:max-content; left:var(--gutter, 40px); bottom:28px; display:flex; align-items:center; gap:8px;
+  opacity:0; transform:translateY(8px); pointer-events:none; transition:opacity .45s var(--ease-ui, ease), transform .45s var(--ease-ui, ease); }
+body.guia-lista .guia-cta{ opacity:1; transform:none; pointer-events:auto; }
+body.en-guia .guia-cta, body.guia-con-render .guia-cta, body.modo-presentacion .guia-cta, body.modo-historia .guia-cta,
+body.ia-foto-ver .guia-cta, body.con-datos .guia-cta{ opacity:0 !important; pointer-events:none !important; }
+.guia-cta__ver{ all:unset; cursor:pointer; display:flex; align-items:center; gap:12px; padding:7px 18px 7px 7px; border-radius:999px;
+  background:#fff; color:#111; box-shadow:0 10px 30px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.06);
+  transition:transform .18s var(--ease-ui, ease), box-shadow .18s var(--ease-ui, ease); }
+.guia-cta__ver:hover{ transform:translateY(-2px); box-shadow:0 14px 34px rgba(0,0,0,.42); }
+.guia-cta__ver:focus-visible{ outline:2px solid #fff; outline-offset:3px; }
+.guia-cta__fotos{ position:relative; width:64px; height:42px; flex:none; }
+.guia-cta__fotos img{ position:absolute; width:52px; height:34px; object-fit:cover; border-radius:8px; box-shadow:0 0 0 2px #fff; }
+.guia-cta__fotos img:first-child{ left:0; top:0; transform:rotate(-6deg); opacity:.9; }
+.guia-cta__fotos img:last-child{ right:0; bottom:0; }
+.guia-cta__txt{ display:flex; flex-direction:column; gap:2px; font-family:var(--font-display, system-ui); }
+.guia-cta__txt b{ font-weight:600; font-size:15.5px; letter-spacing:.01em; }
+.guia-cta__txt small{ font-size:11.5px; color:#5b6068; letter-spacing:.02em; }
+.guia-cta__otra{ all:unset; cursor:pointer; width:34px; height:34px; display:grid; place-items:center; border-radius:50%;
+  background:rgba(14,16,18,.66); border:1px solid rgba(255,255,255,.28); color:#fff; font:500 14px/1 var(--font-display, system-ui); }
+.guia-cta__otra:hover, .guia-cta__otra:focus-visible{ border-color:#fff; }
+/* al final de la guía: el botón llama (un anillo que late) */
+.guia-cta--llama .guia-cta__ver{ animation:guia-late 1.6s ease-out infinite; }
+@keyframes guia-late{ 0%{ box-shadow:0 10px 30px rgba(0,0,0,.35), 0 0 0 0 rgba(255,255,255,.75); } 100%{ box-shadow:0 10px 30px rgba(0,0,0,.35), 0 0 0 16px rgba(255,255,255,0); } }
+
+/* la pista: una sola, sobre el botón (con otra letra: se lee como nota, no como botón) */
+.guia-pista{ position:absolute; left:0; bottom:calc(100% + 12px); width:max-content; max-width:min(340px, calc(100vw - 32px)); margin:0;
+  padding:11px 14px; border-radius:12px; background:rgba(14,16,18,.86); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  font:400 14px/1.35 var(--font-display, system-ui); box-shadow:0 10px 30px rgba(0,0,0,.35); animation:guia-sube .4s var(--ease-ui, ease); }
+.guia-pista b{ font-weight:600; }
+.guia-pista span{ display:block; margin-top:5px; font-size:12px; color:rgba(255,255,255,.7); }
+.guia-pista::after{ content:""; position:absolute; left:34px; top:100%; border:7px solid transparent; border-top-color:rgba(14,16,18,.86); }
+.guia-pista[hidden]{ display:none; }
+@keyframes guia-sube{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
+
+/* ---------- la guía: como el modo presentación (sin HUD) ---------- */
+body.en-guia .hud-cabeza, body.en-guia .hud-barra, body.en-guia .hud-ficha, body.en-guia .hud-camara, body.en-guia .hud-dato-punto,
+body.en-guia .ad-ayuda, body.en-guia .ad-etiqueta, body.en-guia .ad-cambios, body.en-guia .circ-hud, body.en-guia [class*="circulacion-hud"]{
+  opacity:0 !important; pointer-events:none !important; }
+.guia{ position:fixed; inset:0; z-index:7; pointer-events:none; display:none; }
+.guia.guia--ver{ display:block; }
+.guia__barras{ position:absolute; top:calc(14px + env(safe-area-inset-top)); left:var(--gutter, 40px); right:120px; display:flex; gap:5px; max-width:520px; }
+.guia__barras i{ flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.28); overflow:hidden; }
+.guia__barras b{ display:block; height:100%; width:0; background:#fff; }
+.guia__saltar{ all:unset; pointer-events:auto; cursor:pointer; position:absolute; top:calc(6px + env(safe-area-inset-top)); right:var(--gutter, 40px);
+  padding:8px 14px; border-radius:999px; background:rgba(14,16,18,.6); border:1px solid rgba(255,255,255,.3); color:#fff;
+  font:400 13px/1 var(--font-display, system-ui); letter-spacing:.02em; }
+.guia__saltar:hover, .guia__saltar:focus-visible{ border-color:#fff; }
+.guia__texto{ position:absolute; left:var(--gutter, 40px); bottom:44px; max-width:520px; color:#fff; text-shadow:0 1px 12px rgba(0,0,0,.55); }
+.guia__texto--ver{ animation:guia-sube .55s var(--ease-ui, ease); }
+.guia__k{ margin:0 0 6px; font:500 12px/1 var(--font-display, system-ui); letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.78); }
+.guia__t{ margin:0; font:300 28px/1.2 var(--font-display, system-ui); letter-spacing:.005em; }
+
+@media (max-width:820px){
+  .guia-cta{ left:50%; bottom:calc(74px + env(safe-area-inset-bottom)); transform:translate(-50%, 8px); }
+  body.guia-lista .guia-cta{ transform:translateX(-50%); }
+  .guia-cta__ver{ padding:6px 16px 6px 6px; gap:10px; }
+  .guia-pista{ left:50%; transform:translateX(-50%); animation:none; }
+  .guia-pista::after{ left:50%; margin-left:-7px; }
+  .guia__barras{ left:16px; right:96px; }
+  .guia__saltar{ right:16px; }
+  .guia__texto{ left:16px; right:16px; bottom:calc(36px + env(safe-area-inset-bottom)); }
+  .guia__t{ font-size:21px; }
+}
+@media (prefers-reduced-motion:reduce){
+  .guia-cta--llama .guia-cta__ver, .guia-pista, .guia__texto--ver{ animation:none; }
+}

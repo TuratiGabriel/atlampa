@@ -21,7 +21,8 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261208-circulacion-3'
+V = '20261210-guia-movil'
+URL_SITIO = 'https://atlampa.vercel.app/'   # (para la vista previa del link: og:image necesita la dirección completa)
 
 ICONOS = {
     'propuesto': '<path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M17 8h2a2 2 0 0 1 2 2v11M3 21h19M8 7h5M8 11h5M8 15h5M8 19h5"/>',
@@ -223,10 +224,23 @@ PLANTILLA = '''<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atlampa · {titulo_doc}</title>
+<meta name="description" content="Atlampa, CDMX: recorre el proyecto en 3D y mira cómo se verá en 18 renders. Vivienda, mercado, arte y cultura, industria y paisaje.">
+<meta name="theme-color" content="#1f5c7b">
+<!-- (2026-12-10) la vista previa al mandar el link (WhatsApp, iMessage, redes): un render y una línea -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Atlampa">
+<meta property="og:title" content="Atlampa · {titulo_doc}">
+<meta property="og:description" content="Recorre el proyecto en 3D y mira cómo se verá: 18 renders del conjunto.">
+<meta property="og:image" content="{url_sitio}renders-ia/26.jpg">
+<meta property="og:image:width" content="1672">
+<meta property="og:image:height" content="941">
+<meta property="og:url" content="{url_sitio}{pagina}">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="atlampa.css?v={v}">
 <link rel="stylesheet" href="atlampa-3d-ctx.css?v={v}">
 <link rel="stylesheet" href="atlampa-vistas-ia.css?v={v}">
 <link rel="stylesheet" href="atlampa-circulacion.css?v={v}">
+<link rel="stylesheet" href="atlampa-guia.css?v={v}">
 <!-- Three.js 0.170.0 y los complementos que se usan van en lib/ (sin CDN): el sitio funciona sin internet -->
 <script type="importmap">{{"imports": {{"three": "./lib/three-0.170.0.module.min.js", "three/addons/": "./lib/three-0.170.0-addons/"}}}}</script>
 </head>
@@ -346,6 +360,7 @@ PLANTILLA = '''<!doctype html>
 <script src="vivienda4-sur.js?v={v}"></script>
 <script src="atlampa-geo.js?v={v}"></script>
 <script src="atlampa-pagina.js?v={v}"></script>
+<script src="atlampa-guia.js?v={v}"></script>
 </body>
 </html>
 '''
@@ -390,7 +405,7 @@ def main():
                         % (n, 'true' if not n else 'false', opcion_icono(n or 'nada'), t) for n, t in RESALTA)
     for clave, a in APARTADOS.items():
         html = PLANTILLA.format(
-            clave=clave, v=V, titulo=a['titulo'], titulo_doc='Predio' if clave == 'general' else a['titulo'],
+            clave=clave, v=V, url_sitio=URL_SITIO, pagina='' if clave == 'general' else pagina(clave), titulo=a['titulo'], titulo_doc='Predio' if clave == 'general' else a['titulo'],
             desc=a['desc'], ruta=a.get('ruta', '/ ' + a['titulo']), capas=botones(CAPAS), cortes=CORTES, diagramas=botones(DIAGRAMAS),
             resalta=resalta, propuesto=propuesto(), leyenda=LEYENDA, ficha=ficha(a), ficha_oculta='' if a['datos'] else ' hidden',
             icon_propuesto=icono('propuesto'), icon_capas=icono('capas'), icon_diagramas=icono('diagramas'),

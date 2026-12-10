@@ -1581,6 +1581,25 @@
       return result;
     };
   });
+  // (2026-12-10) lo que usan la guía de entrada y el botón «Ver renders» (atlampa-guia.js): mismas funciones que los menús
+  window.AtlampaPagina = {
+    listo: function () { return controlListo() && !historiaActiva; },
+    escena: function () { return ESCENA; },
+    aislado: function () { return aislado; },
+    vistasIA: function () { return dib && dib.vistasIA ? dib.vistasIA() : null; },
+    render: function (si) { if (si !== undefined && !!si !== renderAct) ponRender(!!si); return renderAct; },
+    contexto: function (si, inmediato) {
+      if (!dib || !GENERAL || aislado) return false;
+      if (prendida('contexto') !== !!si) ponContexto(!!si, inmediato);
+      return true;
+    },
+    capa: function (n, si) { if (!dib || !boton(n)) return false; if (prendida(n) !== !!si) ponCapa(n, !!si); return true; },
+    prendida: prendida,
+    corte: function (eje, t) { if (dib) ponCorte(eje, t); },
+    restableceCortes: function () { if (dib) { restableceCortes(); actualizaCambios(); } },
+    encuadre: function () { var b = document.querySelector('[data-zoom="0"]'); if (b) b.click(); },
+    gira: function (si) { return si ? window.AtlampaControl.startUrbanRotation() : stopUrbanRotation(); }
+  };
   var hoverPend = null, ultimaRueda = 0;
   zona.addEventListener('wheel', function (ev) {
     if (!dib) return;   // el motor 3D todavía carga

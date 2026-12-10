@@ -78,3 +78,16 @@ Lo que evita que el visor quede a medias o cambiado sin que nadie lo note (`atla
 - **Antes de presentar:** al entrar al modo presentación se avisa si hubo fallas o si la vista está cambiada.
 - **Prueba:** `python herramientas/prueba-visor.py [URL] --fallas` abre el visor en Edge sin ventana y revisa
   `body[data-visor-estado]` (`listo` / `falla`); con `--fallas` simula `?falla=fondo` y `?falla=bin`. Córrela antes de una entrega.
+
+## Guía de entrada, «Ver renders» y renders en el celular (2026-12-10)
+- **«Ver renders»** (`atlampa-guia.js` / `.css`): botón blanco con miniaturas, siempre a la vista en la general (celular: al centro
+  sobre la barra; escritorio: abajo a la izquierda). Prende el render y vuela a la vista 26; se esconde con el render prendido.
+- **Guía de entrada:** sólo la primera vez en ese navegador (`localStorage` `atlampa-guia-vista`), `?intro` la fuerza y «?» la
+  repite. Sin HUD, 4 pasos con barra tipo historias: contexto urbano → predio → corte hasta el nivel 4 → personas y circulación →
+  una pista sobre el botón. Tocar el modelo, Esc o «Saltar» la terminan y dejan todo como estaba. No corre con movimiento
+  reducido, con `#…` en la dirección (capturas) ni fuera de la general.
+- **Renders en pantallas angostas** (`atlampa-vistas-ia.js`, `muestraFoto`): ya armado el render, la misma imagen se pone como foto
+  completa (del tamaño de la toma se encoge hasta verse entera, con fondo difuminado). Deslizar = otra vista, tocar = ampliar y
+  recorrer, deslizar abajo = volver al modelo. En horizontal queda la toma a pantalla completa. El rótulo trae ‹ › en todas las pantallas.
+- `window.AtlampaPagina` (en `atlampa-pagina.js`): render, contexto, capas, corte y encuadre para la guía; no toca el motor.
+- Vista previa del link (Open Graph, en `paginas.py`): render 26 + una línea. `URL_SITIO` es la dirección pública.

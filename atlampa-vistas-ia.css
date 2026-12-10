@@ -55,11 +55,37 @@
 .ia-volver:hover, .ia-volver:focus-visible{ border-color:#fff; }
 .ia-volver kbd{ font:inherit; opacity:.6; margin-left:8px; }
 body.modo-historia .ia-barra, body.modo-historia .ia-rotulo{ display:none !important; }
+/* ‹ › en el rótulo: pasar de una vista a otra sin teclado (2026-12-10) */
+.ia-rotulo__nav{ display:flex; gap:4px; }
+.ia-paso{ all:unset; cursor:pointer; width:34px; height:32px; display:grid; place-items:center; border-radius:8px; background:rgba(14,16,18,.62);
+  border:1px solid rgba(255,255,255,.3); color:#fff; font:300 20px/1 var(--font-display); }
+.ia-paso:hover, .ia-paso:focus-visible{ border-color:#fff; }
+
+/* la foto completa en pantallas angostas (atlampa-vistas-ia.js: muestraFoto). Arranca del tamaño de la toma y se encoge */
+.ia-foto{ position:fixed; inset:0; z-index:3; display:none; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
+.ia-foto.ia-foto--ver{ display:block; }
+.ia-foto__fondo{ position:absolute; inset:-40px; background:#14181c center/cover no-repeat; filter:blur(26px) saturate(1.1) brightness(.55);
+  opacity:0; transition:opacity .5s var(--ease-ui); }
+.ia-foto--abierta .ia-foto__fondo{ opacity:1; }
+.ia-foto__marco{ position:absolute; inset:0; display:grid; place-items:center; }
+.ia-foto__img{ display:block; width:100%; height:auto; transform-origin:50% 50%; will-change:transform;
+  box-shadow:0 18px 50px rgba(0,0,0,.45); }
+.ia-foto__pista{ position:absolute; left:0; right:0; bottom:calc(124px + env(safe-area-inset-bottom)); margin:0; text-align:center; color:rgba(255,255,255,.82);
+  font:400 12.5px/1.3 var(--font-display); letter-spacing:.02em; text-shadow:0 1px 4px rgba(0,0,0,.6); opacity:0; transition:opacity .4s var(--ease-ui) .3s; }
+.ia-foto--abierta .ia-foto__pista{ opacity:1; }
+.ia-foto--zoom .ia-foto__pista{ opacity:0; }
+/* con la foto abierta, fuera la brújula y la barra de menús: sólo la foto, su nombre y cómo volver */
+body.ia-foto-ver .hud-camara, body.ia-foto-ver .hud-barra, body.ia-foto-ver .hud-dato-punto{ display:none !important; }
+
 /* (pantallas angostas: el menú baja al pie y la brújula sube; la barra y el nombre van arriba) */
 @media (max-width:820px){
   .ia-barra{ top:58px; bottom:auto; left:12px; right:12px; transform:none; max-width:none; }
   .ia-rotulo{ top:122px; bottom:auto; left:12px; right:12px; flex-wrap:wrap; }
-  .ia-rotulo__texto{ font-size:13.5px; }
+  .ia-rotulo__texto{ font-size:13.5px; flex:1 1 100%; }
+  /* con la foto abierta el nombre baja al pie, con ‹ › y Volver a la mano del pulgar */
+  body.ia-foto-ver .ia-rotulo{ top:auto; bottom:calc(16px + env(safe-area-inset-bottom)); z-index:5; }
+  body.ia-foto-ver .ia-barra{ z-index:5; }
+  .ia-volver kbd{ display:none; }
 }
 
 /* en elevación (que ahora entra con el render) no se dibujan las camaritas de las vistas FR */
