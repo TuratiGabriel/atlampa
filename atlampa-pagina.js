@@ -223,7 +223,9 @@
     if (dib && dib.render) dib.render(renderAct && !historiaActiva);
     [].forEach.call(document.querySelectorAll('[data-modo-render]'), function (b) { b.setAttribute('aria-pressed', String(renderAct)); });
     guarda('atlampa-render', renderAct);
+    document.body.classList.toggle('con-render', renderAct);
   }
+  document.body.classList.toggle('con-render', renderAct);
   // (el botón fijo de la barra, al día con lo guardado: el render sigue prendido al recargar)
   [].forEach.call(document.querySelectorAll('[data-modo-render]'), function (b) { b.setAttribute('aria-pressed', String(renderAct)); });
   /* Recorrido de vistas (2026-12-08, Gabriel: «sólo un play y pausa»): play prende el render si hace falta y recorre
@@ -421,6 +423,7 @@
     if (si) recorre(listo ? [[1, 1900, 'suave']] : [[0.05, 450, 'lenta'], [1, 1800, 'suave', function () { return listo; }]]);
     else recorre([[0, 1400, 'suave']]);
   }
+  var circPlanta = false;
   var elevRenderAntes = null;   // (si el render estaba prendido antes de entrar a elevación)
   function ponCapa(nombre, si, suave) {   // (suave: con el clic, la perspectiva se abre sin salto)
     marca(boton(nombre), si);
@@ -461,6 +464,11 @@
       dib.capa(otra, false);
     }
     dib.capa(nombre, si);
+    // (2026-12-10, Gabriel) la simulación de circulación se ve en planta; al apagarla, la vista regresa si la puso ella
+    if (nombre === 'circulacion') {
+      if (si && !prendida('planta')) { circPlanta = true; ponCapa('planta', true); }
+      else if (!si && circPlanta) { circPlanta = false; if (prendida('planta')) ponCapa('planta', false); }
+    }
     if (nombre === 'flujos') { flujos = si; dib.fluye(performance.now()); arranca(); }
     if (nombre === 'personas') { personas = si; arranca(); }
     if (nombre === 'sol') { sol = si; arranca(); }
@@ -1587,6 +1595,7 @@
     escena: function () { return ESCENA; },
     aislado: function () { return aislado; },
     vistasIA: function () { return dib && dib.vistasIA ? dib.vistasIA() : null; },
+    dib: function () { return dib; },
     render: function (si) { if (si !== undefined && !!si !== renderAct) ponRender(!!si); return renderAct; },
     contexto: function (si, inmediato) {
       if (!dib || !GENERAL || aislado) return false;

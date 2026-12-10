@@ -21,7 +21,7 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-V = '20261210-guia-movil'
+V = '20261210-guia-movil-2'
 URL_SITIO = 'https://atlampa.vercel.app/'   # (para la vista previa del link: og:image necesita la dirección completa)
 
 ICONOS = {

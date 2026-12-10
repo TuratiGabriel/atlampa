@@ -448,7 +448,7 @@
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'ia-mini'; b.title = v.n + ' · ' + v.nombre;
       b.innerHTML = '<img src="renders-ia/mini/' + v.n + '.jpg' + VER + '" alt="" loading="lazy" decoding="async"><span>' + v.n + '</span>';
-      b.addEventListener('click', () => ir(v));
+      b.addEventListener('click', () => { pideGiro(); ir(v); });
       lista.appendChild(b);
       return b;
     });
@@ -458,7 +458,12 @@
       ponFlechas();
     }
     tirador.addEventListener('click', () => pliega(!plegada));
-    pliega(plegada);
+    // (2026-12-10, Gabriel) sin «Vistas FR» ni flechas: el carrete siempre abierto, chico, y se apaga si no se toca
+    pliega(false);
+    let tViva = 0;
+    const despierta = () => { barra.classList.add('ia-barra--viva'); clearTimeout(tViva); tViva = setTimeout(() => barra.classList.remove('ia-barra--viva'), 2600); };
+    ['pointerdown', 'pointermove', 'focusin'].forEach(t => barra.addEventListener(t, despierta, { passive: true }));
+    lista.addEventListener('scroll', despierta, { passive: true });
     document.body.appendChild(barra);
     const rotulo = document.createElement('div');
     rotulo.className = 'ia-rotulo';
@@ -468,7 +473,7 @@
       '<button class="ia-paso" type="button" data-ia-paso="1" aria-label="Vista siguiente">›</button></div>' +
       '<button class="ia-volver" type="button">Volver al modelo<kbd>Esc</kbd></button>';
     rotulo.querySelector('.ia-volver').addEventListener('click', () => { if (estado === 'render') salir(); });
-    rotulo.querySelectorAll('[data-ia-paso]').forEach(b => b.addEventListener('click', () => { paraRecorrido(); paso(+b.getAttribute('data-ia-paso')); }));
+    rotulo.querySelectorAll('[data-ia-paso]').forEach(b => b.addEventListener('click', () => { pideGiro(); paraRecorrido(); paso(+b.getAttribute('data-ia-paso')); }));
     document.body.appendChild(rotulo);
     function ponRotulo(v) {
       rotulo.querySelector('b').textContent = v ? v.n : '';
@@ -480,86 +485,139 @@
       ir(VISTAS[k]);
     }
 
-    /* ---------- la foto completa en pantallas angostas (2026-12-10) ----------
+    /* ---------- la foto en pantallas angostas: una ventana que se mueve con el celular (2026-12-10) ----------
        El render es 16:9; en un celular vertical la toma (que llena el alto) dejaba ver sólo el tercio del centro.
-       Ya armado el render, encima se pone la misma imagen como foto: arranca del mismo tamaño que la toma (no se nota
-       el cambio) y se encoge hasta verse completa, con la imagen difuminada de fondo. Deslizar a los lados pasa a la
-       otra vista, tocar amplía (y arrastrar recorre la foto ampliada), deslizar hacia abajo vuelve al modelo.
-       Al girar el celular a horizontal la foto se va y queda la toma a pantalla completa, como en escritorio. */
+       Ya armado el render, encima va la misma imagen como foto, un poco más cerrada que la toma (LENTE: de ~35 a ~40 mm
+       equivalentes en vertical, un lente normal) para tener margen arriba y abajo. Con el giroscopio, girar o inclinar el
+       celular mueve el punto de mira por la imagen, como una cámara (los grados del giro, a la escala del campo de visión
+       del render); sin giroscopio (o sin permiso), se arrastra. Deslizar rápido a los lados = otra vista; tocar = la
+       foto completa (y otra vez, de vuelta); en la completa, deslizar hacia abajo = volver al modelo. Al girar el celular
+       a horizontal la foto se va y queda la toma a pantalla completa, como en escritorio. */
+    const LENTE = 1.15;
     const foto = document.createElement('div');
     foto.className = 'ia-foto';
     foto.innerHTML = '<div class="ia-foto__fondo"></div><div class="ia-foto__marco"><img class="ia-foto__img" alt="" draggable="false"></div>' +
-      '<p class="ia-foto__pista">Desliza para ver otra vista · toca para ampliar</p>';
+      '<p class="ia-foto__pista"></p>';
     document.body.appendChild(foto);
-    const fotoImg = foto.querySelector('.ia-foto__img'), fotoFondo = foto.querySelector('.ia-foto__fondo');
-    let fotoV = null, fotoZoom = false, fotoX = 0;
+    const fotoImg = foto.querySelector('.ia-foto__img'), fotoFondo = foto.querySelector('.ia-foto__fondo'), fotoPista = foto.querySelector('.ia-foto__pista');
+    let fotoV = null, completa = false, ox = 0, oy = 0, mx = 0, my = 0, rafF = 0;
     const angosta = () => (trabajo.clientWidth || 1) / (trabajo.clientHeight || 1) < ASP_IMG * 0.82;
+    const W_ = () => trabajo.clientWidth || 1, H_ = () => trabajo.clientHeight || 1;
     // escala de la toma (la imagen llena el alto) contra la foto completa (llena el ancho)
-    const escalaToma = () => ((trabajo.clientHeight || 1) * ASP_IMG) / (trabajo.clientWidth || 1);
-    function ponFoto(s, x, anima) {
+    const escalaToma = () => (H_() * ASP_IMG) / W_();
+    const escalaVer = () => completa ? 1 : escalaToma() * LENTE;
+    const lim = () => { const s = escalaVer(); return [Math.max(0, (W_() * s - W_()) / 2), Math.max(0, (W_() * s / ASP_IMG - H_()) / 2)]; };
+    function ponFoto(s, x, y, anima) {
       fotoImg.style.transition = anima ? 'transform .55s cubic-bezier(.2,.7,.2,1)' : 'none';
-      fotoImg.style.transform = 'translate3d(' + x + 'px,0,0) scale(' + s + ')';
+      fotoImg.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0) scale(' + s.toFixed(4) + ')';
     }
+    // el punto de mira sigue a su meta con un poco de inercia (el giroscopio tiembla)
+    function sigueMira() {
+      rafF = 0;
+      if (!fotoV || completa) return;
+      const [lx, ly] = lim();
+      mx = Math.max(-lx, Math.min(lx, mx)); my = Math.max(-ly, Math.min(ly, my));
+      ox += (mx - ox) * 0.18; oy += (my - oy) * 0.18;
+      ponFoto(escalaVer(), ox, oy, false);
+      if (Math.abs(mx - ox) > 0.3 || Math.abs(my - oy) > 0.3) rafF = requestAnimationFrame(sigueMira);
+    }
+    const pideMira = () => { if (!rafF) rafF = requestAnimationFrame(sigueMira); };
+    /* el giroscopio: px por grado = el ancho (o alto) de la imagen ampliada entre su campo de visión */
+    let giro = null, giroVivo = false, ref = null;
+    function alGirar(ev) {
+      if (ev.alpha == null || ev.beta == null) return;
+      giroVivo = true;
+      if (!fotoV || completa || toque) { ref = null; return; }
+      if (!ref) { ref = { a: ev.alpha, b: ev.beta, x: mx, y: my }; return; }
+      const v = fotoV, s = escalaVer();
+      const hfov = 2 * Math.atan(Math.tan(v.fov / 2 * RAD) * ASP_IMG) / RAD;
+      const kx = W_() * s / hfov, ky = W_() * s / ASP_IMG / v.fov;
+      const da = ((ev.alpha - ref.a + 540) % 360) - 180, db = ev.beta - ref.b;
+      mx = ref.x + da * kx; my = ref.y + db * ky;
+      // en el tope, la referencia se corre: al regresar, la imagen responde de inmediato
+      const [lx, ly] = lim();
+      if (Math.abs(mx) > lx) { ref.a += (Math.abs(mx) - lx) * Math.sign(mx) / kx; mx = Math.sign(mx) * lx; }
+      if (Math.abs(my) > ly) { ref.b += (Math.abs(my) - ly) * Math.sign(my) / ky; my = Math.sign(my) * ly; }
+      pideMira();
+    }
+    // iOS pide permiso (sólo dentro de un toque); lo piden «Ver imágenes objetivo», las miniaturas y ‹ ›
+    function pideGiro() {
+      if (giro || !('DeviceOrientationEvent' in window) || !window.matchMedia('(pointer: coarse)').matches) return;
+      const escucha = () => { giro = 'si'; window.addEventListener('deviceorientation', alGirar); };
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        giro = 'pidiendo';
+        DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') escucha(); else giro = 'no'; }).catch(() => { giro = 'no'; });
+      } else escucha();
+    }
+    window.AtlampaGiro = { pide: pideGiro, estado: () => ({ giro, giroVivo, ref, mx, my, ox, oy, completa, foto: !!fotoV }) };
+    const ponPista = () => {
+      fotoPista.textContent = completa ? 'Toca para acercar · desliza hacia abajo para volver al modelo'
+        : giroVivo ? 'Mueve el celular para mirar alrededor · desliza para otra vista'
+        : 'Arrastra para mirar · desliza rápido para otra vista · toca para verla completa';
+    };
     function muestraFoto(v) {
       if (!v || !angosta()) { quitaFoto(false); return; }
       const src = 'renders-ia/' + v.n + '.jpg' + VER;
-      fotoV = v; fotoZoom = false; fotoX = 0; foto.classList.remove('ia-foto--zoom');
+      fotoV = v; completa = false; ox = oy = mx = my = 0; ref = null; foto.classList.remove('ia-foto--completa');
       fotoFondo.style.backgroundImage = 'url("' + src + '")';
       const pon = () => {
         if (fotoV !== v) return;
-        ponFoto(escalaToma(), 0, false);
+        ponFoto(escalaToma(), 0, 0, false);   // (igual que la toma que está debajo: no se nota el cambio)
         foto.classList.add('ia-foto--ver'); document.body.classList.add('ia-foto-ver');
-        // (un cuadro después, para que el navegador tome el tamaño de la toma antes de encoger)
-        requestAnimationFrame(() => requestAnimationFrame(() => { if (fotoV === v) { ponFoto(1, 0, !QUIETO.matches); foto.classList.add('ia-foto--abierta'); } }));
+        ponPista();
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (fotoV === v) { ponFoto(escalaVer(), 0, 0, !QUIETO.matches); foto.classList.add('ia-foto--abierta'); } }));
+        setTimeout(() => { if (fotoV === v) ponPista(); }, 1200);   // (para entonces ya se sabe si hay giroscopio)
       };
       if (fotoImg.getAttribute('src') === src && fotoImg.complete) pon();
       else { fotoImg.onload = pon; fotoImg.src = src; }
     }
-    // al salir crece de vuelta al tamaño de la toma, para que el render que se deshace debajo siga sin salto
+    // al salir regresa al tamaño de la toma, para que el render que se deshace debajo siga sin salto
     function quitaFoto(anima) {
       if (!fotoV) return;
-      fotoV = null; fotoImg.onload = null;
+      fotoV = null; fotoImg.onload = null; cancelAnimationFrame(rafF); rafF = 0;
       foto.classList.remove('ia-foto--abierta'); document.body.classList.remove('ia-foto-ver');
       if (anima && !QUIETO.matches) {
-        ponFoto(escalaToma(), 0, true);
+        ponFoto(escalaToma(), 0, 0, true);
         setTimeout(() => { if (!fotoV) foto.classList.remove('ia-foto--ver'); }, 420);
       } else foto.classList.remove('ia-foto--ver');
+    }
+    function alternaCompleta() {
+      completa = !completa; ref = null;
+      foto.classList.toggle('ia-foto--completa', completa);
+      if (completa) ponFoto(1, 0, 0, true);
+      else { ox = oy = mx = my = 0; ponFoto(escalaVer(), 0, 0, true); }
+      ponPista();
     }
     const alCambiarTam = () => {
       if (estado !== 'render') return;
       if (!angosta()) quitaFoto(false);
       else if (!fotoV) muestraFoto(actual);
-      else ponFoto(fotoZoom ? escalaToma() : 1, fotoZoom ? fotoX : 0, false);
+      else { ref = null; ponFoto(escalaVer(), completa ? 0 : ox, completa ? 0 : oy, false); pideMira(); }
     };
     window.addEventListener('resize', alCambiarTam);
     // los gestos sobre la foto
     let toque = null;
-    const limX = () => Math.max(0, ((trabajo.clientWidth || 1) * escalaToma() - (trabajo.clientWidth || 1)) / 2);
     foto.addEventListener('pointerdown', ev => {
       if (!fotoV) return;
-      toque = { x: ev.clientX, y: ev.clientY, t: performance.now(), x0: fotoX, id: ev.pointerId };
+      toque = { x: ev.clientX, y: ev.clientY, t: performance.now(), mx, my, id: ev.pointerId };
       try { foto.setPointerCapture(ev.pointerId); } catch (e) { /* (sin captura) */ }
     });
     foto.addEventListener('pointermove', ev => {
       if (!toque || ev.pointerId !== toque.id) return;
-      const dx = ev.clientX - toque.x;
-      if (fotoZoom) { fotoX = Math.max(-limX(), Math.min(limX(), toque.x0 + dx)); ponFoto(escalaToma(), fotoX, false); }
-      else ponFoto(1, dx * 0.35, false);   // (sigue un poco al dedo: se entiende que se puede deslizar)
+      const dx = ev.clientX - toque.x, dy = ev.clientY - toque.y;
+      if (completa) { ponFoto(1, dx * 0.3, Math.max(0, dy) * 0.4, false); return; }
+      if (giroVivo) { ponFoto(escalaVer(), ox + dx * 0.3, oy, false); return; }   // (con giroscopio, el dedo sólo insinúa el cambio)
+      mx = toque.mx + dx; my = toque.my + dy; pideMira();
     });
     const sueltaToque = ev => {
       if (!toque || ev.pointerId !== toque.id) return;
-      const dx = ev.clientX - toque.x, dy = ev.clientY - toque.y, dt = performance.now() - toque.t;
+      const dx = ev.clientX - toque.x, dy = ev.clientY - toque.y, dt = Math.max(1, performance.now() - toque.t);
       toque = null;
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 350) {   // toque: amplía / regresa
-        fotoZoom = !fotoZoom; fotoX = 0;
-        foto.classList.toggle('ia-foto--zoom', fotoZoom);
-        ponFoto(fotoZoom ? escalaToma() : 1, 0, true);
-        return;
-      }
-      if (fotoZoom) return;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { paraRecorrido(); paso(dx < 0 ? 1 : -1); return; }
-      if (dy > 90 && Math.abs(dy) > Math.abs(dx)) { paraRecorrido(); salir(); return; }
-      ponFoto(1, 0, true);
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 350) { alternaCompleta(); return; }
+      const rapido = Math.abs(dx) > 90 && Math.abs(dx) / dt > 0.9;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) && (giroVivo || completa || rapido)) { paraRecorrido(); paso(dx < 0 ? 1 : -1); return; }
+      if (completa && dy > 90 && Math.abs(dy) > Math.abs(dx)) { paraRecorrido(); salir(); return; }
+      if (completa) ponFoto(1, 0, 0, true); else ponFoto(escalaVer(), ox, oy, true);
     };
     foto.addEventListener('pointerup', sueltaToque);
     foto.addEventListener('pointercancel', sueltaToque);
@@ -585,6 +643,7 @@
       velo.classList.toggle('ia-velo--ver', viendo);
       trabajo.classList.toggle('ia-viendo', viendo);
       minis.forEach((b, i) => b.classList.toggle('activa', viendo && actual === VISTAS[i]));
+      if (viendo && actual) despierta();
       if (viendo && actual) { const b = minis[actual.i], l = lista; if (b.offsetLeft < l.scrollLeft || b.offsetLeft + b.offsetWidth > l.scrollLeft + l.clientWidth) l.scrollTo({ left: b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
       capa.classList.toggle('ia-capa--ver', activo && !viendo);
       barra.classList.toggle('ia-barra--ver', activo);
@@ -878,7 +937,7 @@
       window.removeEventListener('pointermove', alMover, { capture: true }); window.removeEventListener('pointerdown', alBajar, true);
       window.removeEventListener('pointerup', alSubir, true); window.removeEventListener('click', alClic, true);
       window.removeEventListener('dblclick', alClic, true); trabajo.removeEventListener('pointerleave', alSalir);
-      window.removeEventListener('resize', ponFlechas); window.removeEventListener('resize', alCambiarTam);
+      window.removeEventListener('resize', ponFlechas); window.removeEventListener('resize', alCambiarTam); window.removeEventListener('deviceorientation', alGirar);
       capa.remove(); velo.remove(); barra.remove(); rotulo.remove(); foto.remove(); document.body.classList.remove('ia-foto-ver');
       clearTimeout(tVis); clearTimeout(tCal);
       rtProf.dispose(); rtProf.depthTexture.dispose(); rtLee.dispose(); rtVis.dispose(); rtVis.depthTexture.dispose(); rtVisLee.dispose();

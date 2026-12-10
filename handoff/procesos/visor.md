@@ -91,3 +91,17 @@ Lo que evita que el visor quede a medias o cambiado sin que nadie lo note (`atla
   recorrer, deslizar abajo = volver al modelo. En horizontal queda la toma a pantalla completa. El rótulo trae ‹ › en todas las pantallas.
 - `window.AtlampaPagina` (en `atlampa-pagina.js`): render, contexto, capas, corte y encuadre para la guía; no toca el motor.
 - Vista previa del link (Open Graph, en `paginas.py`): render 26 + una línea. `URL_SITIO` es la dirección pública.
+
+### Ronda 2 (2026-12-10)
+- **Pantalla de carga** (`atlampa-guia.js`): la elevación larga de la vivienda (en el cel, un volumen arriba del otro); un haz
+  recorre los módulos capa por capa, de atrás hacia adelante, y lo recorrido se apaga poco a poco. Mínimo una vuelta (2.6 s).
+- **Guía** (~12 s, sin botón para repetirla; `?intro` la fuerza): contexto de afuera hacia adentro → predio → corte rápido →
+  zoom a una persona y la sigue (`dib.personaGuia()`, `flota.ubica/elige` en `atlampa-personas.js`) → se aleja a la circulación.
+- **Circulación:** pasa sola a planta (y regresa al apagarla) y deja todo el modelo tenue (`tenueCirc` en `atlampa-3d.js`);
+  ya no apaga la vivienda.
+- **Minimapa:** chico y tenue; tocarlo lo abre (fachadas y zoom) y se cierra a los 3.5 s. Con el render: sólo norte y cámara, mínimo.
+- **Carrete de vistas:** sin «Vistas FR» ni flechas; miniaturas chicas y translúcidas; se apaga si no se toca.
+- **Foto en el celular:** ya no se encoge; va a ~40 mm (LENTE 1.15 sobre la toma) y el giroscopio mueve el punto de mira
+  (iOS pide permiso al tocar «Ver imágenes objetivo», una miniatura o ‹ ›). Sin giroscopio se arrastra; tocar = completa.
+- Teclas (Esc, ayuda de ratón) ocultas en pantallas táctiles.
+- Boceto aparte: `planeacion/boceto-historias-destacadas.html` (vistas como historias destacadas de Instagram).

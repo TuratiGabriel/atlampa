@@ -606,6 +606,7 @@ function crea(svg, op) {
   let resaltado = null, techoFuera = null, verPiso = null, animPisos = null;   // subuso destacado y ver por pisos (ver transitaPisos)
   // con el esquema compositivo, el modelo entero queda muy tenue (pero se lee: no se va a negro)
   const TENUE_ESQ = 0.32;
+  let tenueCirc = false;   // (2026-12-10) con la simulación de circulación, todo tenue como con el esquema
   /* PROPUESTA — todo editable (2026-11-30, Gabriel: «que las curvas no se pasen de los planos o de las
      superficies, que tengan menor opacidad, menor grosor»). aMano: el trazo de croquis (se pasa de las
      esquinas y va un poco chueco); apagado = aristas exactas, al paño. opacidad: factor sobre todas las
@@ -739,7 +740,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
         if (u.uModo.value > 1.5) { u.uGris.value = Math.max(u.uGris.value, 0.2); u.uTono.value = Math.max(u.uTono.value, 0.45); }
         else u.uTono.value = Math.min(1, u.uTono.value * 2.2);
       }
-      u.uBrillo.value = enfasis(m.userData.papel, m.userData.ref) * (conEsquema ? TENUE_ESQ : 1) * (resaltado && !esResaltado(m.userData) ? 0.22 : 1);
+      u.uBrillo.value = enfasis(m.userData.papel, m.userData.ref) * ((conEsquema || tenueCirc) ? TENUE_ESQ : 1) * (resaltado && !esResaltado(m.userData) ? 0.22 : 1);
       const ap = apagado(m.userData.papel), vid = m.userData.papel.startsWith('vidrio'), inf = !!infraAct;
       u.uOpacidad.value = (ap ? TENUE : 1) * (inf ? 0.09 : 1); m.transparent = ap || vid || inf; m.depthWrite = !ap && !vid && !inf;
       // inspeccionando la estructura: de lo demás, sólo el contorno (menos el aro)
@@ -750,14 +751,14 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     Object.keys(ARISTAS).forEach(k => {
       const m = ARISTAS[k], e = estilo.papel[m.userData.papel] || estilo.papel.proyecto;
       m.color.copy(tintaSub(m.userData, tinta(m.userData.papel)));
-      m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
+      m.opacity = Math.min(1, (elevacionAct ? Math.max(0.55, e.arista || 0) : e.arista || 0) * enfasis(m.userData.papel, m.userData.ref)) * (apagado(m.userData.papel) ? TENUE : 1) * (resaltado && !esResaltado(m.userData) ? 0.2 : 1) * (estilo.blanco || 1) * ((conEsquema || tenueCirc) ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr && m.userData.papel !== 'aro' && m.opacity > 0.001) m.opacity = 0.42;
       m.visible = m.opacity > 0.001 && !(sinLineas() && !/^est/.test(m.userData.papel || ''));
     });
     Object.keys(LINEAS).forEach(k => {
       const m = LINEAS[k], base = m.userData.nombre.split('-')[0];
       const pb = nada && ['pasto', 'flor', 'junco', 'tronco', 'sendero', 'rayo'].indexOf(base) >= 0 ? 1.3 : 1;
-      m.opacity = Math.min(1, (elevacionAct ? 0.42 : estilo.lineas[base] !== undefined ? estilo.lineas[base] : 0.4) * (m.userData.ref ? REF : pb)) * (apagadaLinea(base) ? TENUE : 1) * (conEsquema ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
+      m.opacity = Math.min(1, (elevacionAct ? 0.42 : estilo.lineas[base] !== undefined ? estilo.lineas[base] : 0.4) * (m.userData.ref ? REF : pb)) * (apagadaLinea(base) ? TENUE : 1) * ((conEsquema || tenueCirc) ? TENUE_ESQ : 1) * (infraAct ? 0.09 : 1) * TRAZO.opacidad;
       if (enEstr) { const est = m.userData.nombre === 'columna'; m.opacity = est ? 1 : m.opacity * 0.6; m.depthTest = !est; m.renderOrder = est ? 5 : 0; }
       else { m.depthTest = true; m.renderOrder = 0; }
       if (espacioAct && LINEAS_PAISAJE.indexOf(base) >= 0) m.color.set(ESPACIO_COLOR.publico);
@@ -767,7 +768,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     });
     // árboles de croquis: con Color, verde claro; tenues como referencia o si se resalta otra cosa
     const refArb = !GENERAL && ESC !== 'paisajismo', apArb = apagadaLinea('pasto');
-    VEG.aplica(MATS_VEG, { clay: estilo === ESTILOS.clay, fondo: estilo.fondo, brillo: (refArb ? REF : 1) * (conEsquema ? TENUE_ESQ : 1), espacio: espacioAct ? ESPACIO_COLOR.publico : null, color: conColor, tenue: apArb, infra: !!infraAct, estr: enEstr });
+    VEG.aplica(MATS_VEG, { clay: estilo === ESTILOS.clay, fondo: estilo.fondo, brillo: (refArb ? REF : 1) * ((conEsquema || tenueCirc) ? TENUE_ESQ : 1), espacio: espacioAct ? ESPACIO_COLOR.publico : null, color: conColor, tenue: apArb, infra: !!infraAct, estr: enEstr });
     // los árboles del boceto: con Color, el follaje de su especie
     if (conColor && estilo !== ESTILOS.clay && !espacioAct) VEG_TINTA.forEach(t => t.m.uniforms.uTinta.value.set(t.c));
     if (estiloPers) estiloPers();
@@ -2874,7 +2875,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
       const pob = PERSONAS_MOD.poblacion(PERSONAS_DAT, W, G.aleatorio(77), null, { escala: { comprador: 0.65, cultura: 0.7, industria: 0.7, ninos: 0.65, paseo: 0.65, lamina: 0.6 }, quietas: 16 });
       flotaP = PERSONAS_MOD.flota(pob.rutas, pob.personas, { padre: gPers, corte: { pos: CORTE_POS, act: CORTE_ACT, dir: CORTE_DIR } });
       estiloPers = () => {
-        const clay = estilo === ESTILOS.clay, k = conEsquema ? TENUE_ESQ : 1;
+        const clay = estilo === ESTILOS.clay, k = (conEsquema || tenueCirc) ? TENUE_ESQ : 1;
         [flotaP, flotaP2].forEach(f => {
           if (!f) return;
           if (clay) f.estilo('#ebe8e1', '#a9acaa', '#3c4144'); else f.estilo('#000000', '#000000', '#' + new THREE.Color(1, 1, 1).multiplyScalar(0.72 * k).getHexString());
@@ -2896,6 +2897,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   // (en el render no: los núcleos de las rutas, B1 a B8, son los del modelo anterior y no los del Revit; la gente que sube
   // por ellos se veía volando junto a la fachada sur del edificio norte. Ahí se funde al entrar)
   const nucleosVisibles = () => !(window.AtlampaVista && window.AtlampaVista.renderActivo && window.AtlampaVista.renderActivo()) && ((capas.modulos && !ocultos.has('vivienda')) || gEst.visible);
+  // (2026-12-10) la guía de entrada sigue a una persona: una que camina en planta baja, con una ruta larga, cerca del centro;
+  // devuelve () => [x, y, z] en el mundo (la misma cuenta que el sombreador), o null
+  function personaGuia() {
+    if (!flotaP || !flotaP.ubica) return null;
+    const i = flotaP.elige(q => q[1] < 1.5 && Math.hypot(q[0], q[2]) < 70);
+    return i < 0 ? null : () => flotaP.ubica(i);
+  }
   function camina(ms) {
     if (!capas.personas || !flotaP) return;
     ultimoPers = ms;
@@ -3908,7 +3916,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     if (nombre === 'paisaje') aplicaEstilo();
     if (nombre === 'sol' && era !== capas.sol) { solea(ultimoMs || performance.now()); vuelaA(); }
     if (nombre === 'personas' && si) camina(ultimoMs || performance.now());
-    if (nombre === 'circulacion' && CIRC) CIRC.activa(!!si);
+    // (2026-12-10, Gabriel) con la circulación todo el modelo queda tenue (la vivienda se ve, pero no tapa la planta baja)
+    if (nombre === 'circulacion' && CIRC) { CIRC.activa(!!si); if (tenueCirc !== !!si) { tenueCirc = !!si; aplicaEstilo(); } }
     if (nombre === 'nolli' && era !== capas.nolli) { if (si) armaNolli(); camaraSegun(); vuelaA(); }
     // Planta: la misma escena, vista desde arriba en ortográfica (la página pone la cámara cenital, norte arriba)
     if (nombre === 'planta' && era !== capas.planta) { camaraSegun(); vuelaA(); }
@@ -4435,7 +4444,7 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
 
   return {
     vista, solea, desarma, arma, completa, fondoPendiente: () => FONDO.length, destruye, apartadoEn, oculta, sotano, acerca, mueve, pivote, reencuadra, aspecto, capa, seleccion, espacio, inspeccionaEstructura, elevacionModo, historiaModo,
-    historia, camaraEstado, camaraA, historiaCorta: () => { histTok++; },
+    historia, camaraEstado, camaraA, camaraIA, personaGuia, historiaCorta: () => { histTok++; },
     aisla, partes, ponParte, despiece, aislado: () => aisl ? aisl.ap : null, camara, corta,
     naveNorteEn, apartamentoEn: ev => etapaVivienda4 === 'piso' ? detalle4.apartmentAt(ev) : null,
     muroEn: ev => etapaVivienda4 === 'departamento' ? detalle4.wallAt(ev) : null,
