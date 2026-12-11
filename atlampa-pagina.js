@@ -590,7 +590,7 @@
     if (esc !== ESCENA) { porAislar = ap; ir(esc); return; }
     if (aislado === ap) return;
     if (aislado) saleAislado();
-    cierraMenus();
+    cierraMenus(); tooltip(null);
     antesAislar = { persp: perspAct, resalta: resAct };
     if (prendida('contexto')) ponContexto(false, true);
     if (resAct) ponResalta('');
@@ -1408,14 +1408,15 @@
   var etiqueta = null;
   function tooltip(ap, ev) {
     if (!etiqueta) { etiqueta = document.createElement('div'); etiqueta.className = 'ad-etiqueta'; etiqueta.setAttribute('aria-hidden', 'true'); trabajo.appendChild(etiqueta); }
-    var ok = ap && ap !== ESCENA && PAGINAS[ap] && !yendo;
+    // (2026-12-11) la vivienda no tiene página, pero también se abre con un clic: también lleva su etiqueta
+    var ok = ap && ap !== ESCENA && (PAGINAS[ap] || (ap === 'vivienda' && GENERAL && !aislado)) && !yendo;
     etiqueta.style.display = ok ? '' : 'none';
     zona.classList.toggle('sobre-ap', !!ok);
     var ad = svg.querySelector('.ad');
     if (ad) ad.setAttribute('data-sobre', ok ? ap : '');
     if (!ok) return;
     var r = trabajo.getBoundingClientRect();
-    etiqueta.textContent = NOMBRES[ap] + ' →';
+    etiqueta.textContent = (NOMBRES[ap] || 'Vivienda') + ' →';
     etiqueta.style.left = (ev.clientX - r.left + 14) + 'px';
     etiqueta.style.top = (ev.clientY - r.top + 12) + 'px';
   }
@@ -1597,6 +1598,7 @@
     listo: function () { return controlListo() && !historiaActiva; },
     escena: function () { return ESCENA; },
     aislado: function () { return aislado; },
+    saleAislado: function () { if (aislado) saleAislado(); },
     vistasIA: function () { return dib && dib.vistasIA ? dib.vistasIA() : null; },
     dib: function () { return dib; },
     render: function (si) { if (si !== undefined && !!si !== renderAct) ponRender(!!si); return renderAct; },
