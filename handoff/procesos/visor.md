@@ -129,3 +129,25 @@ Gabriel, después de probar el preview:
   ya no deja el aviso «una parte del modelo no se armó bien».
 - El color de la vivienda: medido contra la versión de antes de la ronda 1 (a4a072f), en el modelo normal y en el
   render el color es el mismo, pixel por pixel; lo único tenue a propósito es la planta de la circulación.
+
+## Ronda 4 (2026-12-11): escritorio, una sola jerarquía Predio → Uso → Imagen
+
+Criterio de Gabriel: nada por tenerlo; sólo lo que funcione, haga más intuitiva la experiencia, quede bien en conjunto
+y se vea profesional. Todo sale de las piezas que ya había (carrete, rótulo, etiqueta del ratón, ficha de datos):
+- **El carrete va por uso** (Vivienda, Mercado, Industria, Arte y cultura, Aro: `USOS` y `usoDe` en
+  `atlampa-vistas-ia.js`). En el predio, todas con un separador entre usos y, en escritorio, el nombre del uso sobre la
+  primera de cada grupo. En un apartado (industria.html…) o con un uso aislado (la vivienda), sólo las de ese uso; ‹ ›
+  y las flechas recorren lo que se ve. Elegir una desde el aislado sale del aislado y vuela.
+- **Volver** (y Esc) regresa a donde se estaba antes de la primera imagen, con la misma cámara, y si el render lo
+  prendió el carrete, lo apaga: todo queda como estaba. Arrastrar sobre la imagen sigue soltando la cámara ahí
+  («Explorando desde la imagen», con Volver).
+- **Datos** en el rótulo: el mismo panel del punto blanco (que ya no va suelto), con los datos de donde se está
+  (predio, vivienda, industria…). La línea gris de atajos tampoco: los atajos van en los botones (Esc en Volver).
+- **Rótulo sin imagen:** «El predio · 18 imágenes objetivo», «Vivienda · 6 imágenes objetivo».
+- **Al pasar el ratón** sobre la vivienda también sale su etiqueta («Vivienda →»), con el estilo de los botones.
+- **Escritorio:** el carrete casi entero mientras se ve el modelo (es la navegación principal) y tenue sólo sobre una
+  imagen; miniaturas de 60×34 (84×47 desde 1700 px) para que las 18 quepan sin desplazarse en 1440; los menús de
+  Herramientas con su texto; sobre la imagen, el lugar como pie de foto.
+- **Más rápido:** al detener el ratón sobre una miniatura, la imagen se empieza a bajar; con ‹ ›, la siguiente también.
+- Se dejaron fuera, a propósito: comparador modelo ↔ render (la transición ya hace ese trabajo), hoja de atajos «?» y
+  cambiar el encuadre del motor.

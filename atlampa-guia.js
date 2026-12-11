@@ -221,7 +221,7 @@
   let tPista = 0;
   function muestraPista() {
     if (!document.querySelector('.ia-barra.ia-barra--ver')) return;
-    pista.innerHTML = '<b>Toca una imagen</b> para ver cómo se verá.<span>' +
+    pista.innerHTML = '<b>' + (celular() ? 'Toca' : 'Elige') + ' una imagen</b> para ver cómo se verá.<span>' +
       (celular() ? 'Arrastra para girar · pellizca para acercar · toca un edificio para entrar'
         : 'Arrastra para girar · rueda para acercar · clic en un edificio para entrar') + '</span>';
     pista.hidden = false;

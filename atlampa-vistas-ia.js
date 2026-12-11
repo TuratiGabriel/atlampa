@@ -58,6 +58,12 @@
     '24': 'Sobre la cubierta del aro', '25': 'En el patio bajo el aro',
     '26': 'El conjunto desde el aire', '27': 'Junto a la espuela, bajo el aro'
   };
+  // los usos (como los apartados del visor): cada vista es de uno, por su nombre; el carrete va en este orden
+  const USOS = [['vivienda', 'Vivienda'], ['comercio', 'Mercado'], ['industria', 'Industria'], ['cultura', 'Arte y cultura'], ['aro', 'Aro']];
+  const usoDe = nombre => /^Vivienda/.test(nombre) ? 'vivienda' : /^Mercado/.test(nombre) ? 'comercio' : /^Industria/.test(nombre) ? 'industria'
+    : /^Arte y cultura/.test(nombre) ? 'cultura' : /^Aro/.test(nombre) ? 'aro' : null;
+  const NOMBRE_USO = { general: 'El predio', vivienda: 'Vivienda', comercio: 'Comercio', industria: 'Industria', cultura: 'Arte y cultura', aro: 'Aro',
+    paisajismo: 'Paisajismo', estacionamiento: 'Estacionamiento' };
   const AJUSTE = {
     entra: 1500,      // ms: el modelo se vuelve render
     sale: 1100,       // ms: el render se deshace (y la cámara se suelta)
@@ -149,7 +155,7 @@
 
     const VISTAS = DATOS.map(([n, nombre, P, T, fov, s, horiz, aj], i) => {
       const P3 = V3(P), d = V3(T).sub(P3); if (horiz) d.y = 0; d.normalize();
-      const v = { i, n, nombre, lugar: LUGAR[n] || nombre, P: P3, d, fov, s, horiz, aj, az: azDe(d), el: elDe(d), calle: P[1] < 20 };
+      const v = { i, n, nombre, lugar: LUGAR[n] || nombre, uso: usoDe(nombre), P: P3, d, fov, s, horiz, aj, az: azDe(d), el: elDe(d), calle: P[1] < 20 };
       v.toma = { P: P3, d, fov, s, aspecto: ASP_IMG, recorte: 1, near: 0.3, lod: 100 };
       // la cámara de la imagen completa: lee el render y su profundidad desde cualquier giro en P
       const c = new THREE.PerspectiveCamera(2 * Math.atan(Math.tan(fov / 2 * RAD) * (1 + 2 * s)) / RAD, ASP_IMG / (1 + 2 * s), 0.3, 6000);
@@ -456,12 +462,32 @@
     }, { passive: false });
     window.addEventListener('resize', ponFlechas);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(ponFlechas);
+    /* (2026-12-11) Predio → uso → imagen: el carrete va agrupado por uso; en un apartado o con un uso aislado sólo
+       quedan las de ese uso (‹ › y las flechas recorren lo que se ve). Al detener el ratón sobre una miniatura, la
+       imagen se empieza a bajar: al elegirla ya está. */
+    const grupos = {};
+    let tPre = 0;
     const minis = VISTAS.map(v => {
+      if (v.uso && !grupos[v.uso]) {
+        const g = document.createElement('span');
+        g.className = 'ia-grupo'; g.textContent = (USOS.find(u => u[0] === v.uso) || [0, ''])[1];
+        lista.appendChild(g); grupos[v.uso] = g;
+      }
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'ia-mini'; b.title = v.lugar; b.setAttribute('aria-label', v.lugar);
-      b.innerHTML = '<img src="renders-ia/mini/' + v.n + '.jpg' + VER + '" alt="" loading="lazy" decoding="async">';
+      const primera = v.uso && !grupos[v.uso].dataset.lleno;
+      if (primera) grupos[v.uso].dataset.lleno = '1';
+      b.innerHTML = '<img src="renders-ia/mini/' + v.n + '.jpg' + VER + '" alt="" loading="lazy" decoding="async">' +
+        (primera ? '<em class="ia-mini__uso">' + grupos[v.uso].textContent + '</em>' : '');
       // (2026-12-10) el carrete está también sin el render: tocar una imagen lo prende y vuela a ella
-      b.addEventListener('click', () => { if (!activo && window.AtlampaPagina) window.AtlampaPagina.render(true); ir(v); });
+      b.addEventListener('click', () => {
+        const p = window.AtlampaPagina;
+        if (p && p.aislado && p.aislado() && p.saleAislado) p.saleAislado();
+        if (!activo && p) { p.render(true); renderPorVista = true; }
+        ir(v);
+      });
+      b.addEventListener('pointerenter', ev => { if (ev.pointerType !== 'mouse') return; clearTimeout(tPre); tPre = setTimeout(() => textura(v), 160); });
+      b.addEventListener('pointerleave', () => clearTimeout(tPre));
       lista.appendChild(b);
       return b;
     });
@@ -487,13 +513,18 @@
     rotulo.innerHTML = '<div class="ia-rotulo__texto"><span></span></div>' +
       '<div class="ia-rotulo__nav"><button class="ia-paso" type="button" data-ia-paso="-1" aria-label="Vista anterior">‹</button>' +
       '<button class="ia-paso" type="button" data-ia-paso="1" aria-label="Vista siguiente">›</button></div>' +
-      '<button class="ia-volver" type="button">Volver al modelo<kbd>Esc</kbd></button>' +
+      '<button class="ia-volver" type="button">Volver<kbd>Esc</kbd></button>' +
+      '<button class="ia-datos" type="button" title="Datos de lo que estás viendo">Datos</button>' +
       '<button class="ia-mas" type="button" aria-expanded="false" title="Herramientas">Herramientas</button>';
-    const volver = rotulo.querySelector('.ia-volver'), mas = rotulo.querySelector('.ia-mas');
+    const volver = rotulo.querySelector('.ia-volver'), mas = rotulo.querySelector('.ia-mas'), datos = rotulo.querySelector('.ia-datos');
+    // «Volver»: a donde se estaba antes de la primera imagen, como se estaba (si el render lo prendió el carrete, se apaga)
     volver.addEventListener('click', () => {
-      if (estado === 'render') salir();
+      if (estado === 'render') vuelve();
+      else if (estado === 'libre' && antes) vuelve();
       else if (estado === 'libre' && activo && window.AtlampaPagina) window.AtlampaPagina.render(false);
     });
+    // los datos de donde se está: el mismo panel del punto blanco (atlampa-pagina.js), que aquí ya no se ve suelto
+    datos.addEventListener('click', () => { const d = document.querySelector('.hud-dato-punto'); if (d) d.click(); });
     mas.addEventListener('click', () => {
       const si = !document.body.classList.contains('menu-abierto');
       document.body.classList.toggle('menu-abierto', si); mas.setAttribute('aria-expanded', String(si));
@@ -501,23 +532,50 @@
     rotulo.querySelectorAll('[data-ia-paso]').forEach(b => b.addEventListener('click', () => { paraRecorrido(); paso(+b.getAttribute('data-ia-paso')); }));
     document.body.appendChild(rotulo);
     document.body.classList.add('menu-simple');
+    // (entrar o salir de un uso aislado cambia lo que muestra el carrete)
+    const obs = new MutationObserver(() => { filtra(); if (estado === 'libre') ponRotulo(null); });
+    obs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     // (qué se ve sin vista: el predio o el apartado, del título de la página: «Atlampa · Industria»)
-    const QUE = (document.body.getAttribute('data-escena') || 'general') === 'general' ? 'El predio'
-      : ((document.title.split('·')[1] || '').trim() || 'El modelo');
+    const ESCENA = document.body.getAttribute('data-escena') || 'general';
+    function que() {
+      const p = window.AtlampaPagina, a = p && p.aislado ? p.aislado() : null;
+      return NOMBRE_USO[a || ESCENA] || ((document.title.split('·')[1] || '').trim() || 'El modelo');
+    }
     function ponRotulo(v) {
-      const libre = estado === 'libre';
-      const txt = v ? v.lugar : libre ? (QUE + (activo ? ', con el render · elige una imagen' : ' en 3D · elige una imagen para verlo')) : '';
+      const libre = estado === 'libre', n = visibles().length;
+      const txt = v ? v.lugar : libre ? (antes && activo ? 'Explorando desde la imagen' : que() + ' · ' + n + (n === 1 ? ' imagen objetivo' : ' imágenes objetivo')) : '';
       rotulo.querySelector('span').textContent = txt;
       rotulo.classList.toggle('ia-rotulo--texto', !!txt);
       rotulo.classList.toggle('ia-rotulo--vista', !!v);
       rotulo.classList.toggle('ia-rotulo--libre', libre);
-      volver.firstChild.textContent = v ? 'Volver al modelo' : 'Quitar render';
-      volver.hidden = !(v || (libre && activo));
+      volver.firstChild.textContent = v || (libre && antes) ? 'Volver' : 'Quitar render';
+      volver.hidden = !(v || (libre && (antes || activo)));
+      const dp = document.querySelector('.hud-dato-punto');
+      datos.hidden = !dp || dp.hidden;
       rotulo.classList.add('ia-rotulo--ver');
     }
+    // el uso de donde se está (un apartado o el uso aislado); sin vistas propias, todas
+    let usoAhora = null, renderPorVista = false;
+    function usoActual() {
+      const p = window.AtlampaPagina, a = p && p.aislado ? p.aislado() : null;
+      const u = a || (ESCENA !== 'general' ? ESCENA : null);
+      return u && VISTAS.some(v => v.uso === u) ? u : null;
+    }
+    const visibles = () => usoAhora ? VISTAS.filter(v => v.uso === usoAhora) : VISTAS;
+    function filtra() {
+      const u = usoActual();
+      if (u === usoAhora && filtra.hecho) return;
+      usoAhora = u; filtra.hecho = true;
+      minis.forEach((b, i) => { b.hidden = !!u && VISTAS[i].uso !== u; });
+      Object.keys(grupos).forEach(k => { grupos[k].hidden = !!u && k !== u; });
+      barra.classList.toggle('ia-barra--uso', !!u);
+      if (estado === 'libre') ponRotulo(null);
+    }
     function paso(s) {
-      const v = pendiente || actual, k = v ? (v.i + s + VISTAS.length) % VISTAS.length : 0;
-      ir(VISTAS[k]);
+      const L = visibles(), v = pendiente || actual, j = v ? L.indexOf(v) : -1;
+      const k = j < 0 ? (s > 0 ? 0 : L.length - 1) : (j + s + L.length) % L.length;
+      ir(L[k]);
+      const sig = L[(k + s + L.length) % L.length]; if (sig) setTimeout(() => textura(sig), 2500);   // (la que sigue, ya bajando)
     }
 
     /* ---------- la foto en pantallas angostas: una ventana que se mueve con el celular (2026-12-10) ----------
@@ -632,11 +690,10 @@
     ['dblclick', 'click', 'contextmenu', 'pointermove', 'pointerup'].forEach(t => velo.addEventListener(t, corta));
     window.addEventListener('keydown', ev => {
       if (estado === 'libre' || !activo) return;
-      if (ev.key === 'Escape') { corta(ev); paraRecorrido(); if (estado === 'render') salir(); else suelta(); }
+      if (ev.key === 'Escape') { corta(ev); paraRecorrido(); if (estado === 'render') vuelve(); else suelta(); }
       else if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
         corta(ev);
-        const v = pendiente || actual, k = v ? (v.i + (ev.key === 'ArrowRight' ? 1 : -1) + VISTAS.length) % VISTAS.length : 0;
-        ir(VISTAS[k]);
+        paso(ev.key === 'ArrowRight' ? 1 : -1);
       }
     }, true);
 
@@ -651,6 +708,8 @@
       if (viendo && actual) { const b = minis[actual.i], l = lista; if (b.offsetLeft < l.scrollLeft || b.offsetLeft + b.offsetWidth > l.scrollLeft + l.clientWidth) l.scrollTo({ left: b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
       capa.classList.toggle('ia-capa--ver', activo && !viendo);
       barra.classList.toggle('ia-barra--ver', true);   // (2026-12-10: también sin el render)
+      document.body.classList.toggle('ia-en-vista', viendo);
+      filtra();
       ponRotulo(estado === 'render' ? actual : null);
       ponFlechas();
       if (viendo || !activo) { ponEncima(null); abajo = null; MARCAS.forEach(m => { m.hv = 0; }); dibuja(wL || 1, hL || 1); }
@@ -758,7 +817,9 @@
       const ok = await vuelo({ E: a0.c.clone().addScaledVector(D, -R), D, fov: a0.fov, s: 0, r: 0, R }, t);
       if (!ok) return;
       op.camaraIA({ c: a0.c.toArray(), h: a0.h, az: a0.az, el: a0.el, fov: a0.fov }, null);
-      estado = 'libre'; marcaUI();
+      estado = 'libre';
+      if (renderPorVista && activo && window.AtlampaPagina) { renderPorVista = false; window.AtlampaPagina.render(false); }
+      marcaUI();
       if (!a0.persp) { const b = document.querySelector('[data-capa="perspectiva"]'); if (b && b.getAttribute('aria-pressed') === 'true') b.click(); }
       avisaPagina();
     }
@@ -803,6 +864,16 @@
       ponRotulo(v);
       muestraFoto(v);
       if (pendiente) { const p = pendiente; pendiente = null; if (p !== v) ir(p); }
+    }
+    // «Volver»: se deshace el render y la cámara regresa a donde se estaba antes de la primera imagen; si el render lo
+    // prendió el carrete, se apaga: se queda todo como estaba
+    async function vuelve() {
+      paraRecorrido();
+      if (estado === 'render') { const t = tok; await salir(); if (tok !== t + 1 || estado !== 'libre') return; }
+      if (estado !== 'libre') return;
+      if (antes) { const t = tok; await regresa(); if (tok !== t + 1 || estado !== 'libre') return; }
+      if (renderPorVista && activo && window.AtlampaPagina) { renderPorVista = false; window.AtlampaPagina.render(false); }
+      ponRotulo(null);
     }
     // el render se deshace de lo lejano a lo cercano y la cámara se suelta en el mismo punto
     async function salir() {
@@ -937,6 +1008,7 @@
     }
     function conRender(si) {
       activo = !!si;
+      if (!activo) renderPorVista = false;
       if (!activo) { paraRecorrido(); suelta(); }
       else if (!calentado) { clearTimeout(tCal); tCal = setTimeout(() => (window.requestIdleCallback || setTimeout)(calienta), 2500); }
       marcaUI();
@@ -948,7 +1020,7 @@
       window.removeEventListener('pointerup', alSubir, true); window.removeEventListener('click', alClic, true);
       window.removeEventListener('dblclick', alClic, true); trabajo.removeEventListener('pointerleave', alSalir);
       window.removeEventListener('resize', ponFlechas); window.removeEventListener('resize', alCambiarTam);
-      capa.remove(); velo.remove(); barra.remove(); rotulo.remove(); foto.remove(); document.body.classList.remove('ia-foto-ver');
+      obs.disconnect(); capa.remove(); velo.remove(); barra.remove(); rotulo.remove(); foto.remove(); document.body.classList.remove('ia-foto-ver');
       clearTimeout(tVis); clearTimeout(tCal);
       rtProf.dispose(); rtProf.depthTexture.dispose(); rtLee.dispose(); rtVis.dispose(); rtVis.depthTexture.dispose(); rtVisLee.dispose();
       matQ.dispose(); matLee.dispose(); matZ.dispose(); matVis.dispose(); quad.geometry.dispose();
