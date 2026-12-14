@@ -525,6 +525,11 @@
     });
     // los datos de donde se está: el mismo panel del punto blanco (atlampa-pagina.js), que aquí ya no se ve suelto
     datos.addEventListener('click', () => { const d = document.querySelector('.hud-dato-punto'); if (d) d.click(); });
+    // (2026-12-13) un panel a la vez: cualquier botón del rótulo que no sea Datos cierra los datos antes de actuar
+    rotulo.addEventListener('click', ev => {
+      const b = ev.target.closest('button');
+      if (b && b !== datos && window.AtlampaPagina && window.AtlampaPagina.datos) window.AtlampaPagina.datos(false);
+    }, true);
     mas.addEventListener('click', () => {
       const si = !document.body.classList.contains('menu-abierto');
       document.body.classList.toggle('menu-abierto', si); mas.setAttribute('aria-expanded', String(si));

@@ -262,6 +262,15 @@
       actualizaCambios();
     }
   }
+  // (2026-12-13, Gabriel) en el celular no hay F8: con todo escondido queda un solo botón, tenue, para volver a verlos
+  var muestraHud = document.createElement('button');
+  muestraHud.type = 'button';
+  muestraHud.className = 'hud-muestra';
+  muestraHud.setAttribute('aria-label', 'Mostrar los botones');
+  muestraHud.title = 'Mostrar los botones';
+  muestraHud.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  muestraHud.addEventListener('click', function (ev) { ev.stopPropagation(); ponModoPresentacion(false); });
+  document.body.appendChild(muestraHud);
   window.AtlampaPresentacion = {
     activar: function () { ponModoPresentacion(true); },
     desactivar: function () { ponModoPresentacion(false); },
@@ -793,7 +802,9 @@
     '<button class="hud-datos-cerrar" type="button" aria-label="Cerrar">&#215;</button>' +
     '<div data-datos-contenido></div></section>';
   pagina.appendChild(datosBoton);
-  pagina.appendChild(datosCapa);
+  // (2026-12-13) la capa de datos va directo en la página, encima de la foto del render (dentro del tablero quedaba
+  // detrás de ella: en el celular se «abría» sin verse y picarle otra vez a Datos no hacía nada)
+  document.body.appendChild(datosCapa);
   var datosBarrido = datosCapa.querySelector('.hud-datos-barrido');
   for (var dp = 0; dp < 64; dp++) {
     var puntoDatos = document.createElement('i');
@@ -1006,7 +1017,12 @@
     else datosAnimTimer = setTimeout(terminaCierre, 720);
     if (focoDatos && focoDatos.focus) focoDatos.focus();
   }
-  datosBoton.addEventListener('click', abreDatos);
+  // el mismo botón abre y cierra; abrir los datos cierra Herramientas (nunca dos paneles encimados)
+  datosBoton.addEventListener('click', function () {
+    if (datosAbiertos) { cierraDatos(false); return; }
+    document.body.classList.remove('menu-abierto');
+    abreDatos();
+  });
   datosCapa.querySelector('.hud-datos-fondo').addEventListener('click', function () { cierraDatos(false); });
   datosCapa.querySelector('.hud-datos-cerrar').addEventListener('click', function () { cierraDatos(false); });
   fetch('programa/programa.json', { credentials: 'same-origin' }).then(function (r) {
@@ -1612,7 +1628,8 @@
     corte: function (eje, t) { if (dib) ponCorte(eje, t); },
     restableceCortes: function () { if (dib) { restableceCortes(); actualizaCambios(); } },
     encuadre: function () { var b = document.querySelector('[data-zoom="0"]'); if (b) b.click(); },
-    gira: function (si) { return si ? window.AtlampaControl.startUrbanRotation() : stopUrbanRotation(); }
+    gira: function (si) { return si ? window.AtlampaControl.startUrbanRotation() : stopUrbanRotation(); },
+    datos: function (si) { if (si !== undefined && !!si !== datosAbiertos) { if (si) abreDatos(); else cierraDatos(false); } return datosAbiertos; }
   };
   var hoverPend = null, ultimaRueda = 0;
   zona.addEventListener('wheel', function (ev) {

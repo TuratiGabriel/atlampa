@@ -151,3 +151,20 @@ y se vea profesional. Todo sale de las piezas que ya había (carrete, rótulo, e
 - **Más rápido:** al detener el ratón sobre una miniatura, la imagen se empieza a bajar; con ‹ ›, la siguiente también.
 - Se dejaron fuera, a propósito: comparador modelo ↔ render (la transición ya hace ese trabajo), hoja de atajos «?» y
   cambiar el encuadre del motor.
+
+## Ronda 5 (2026-12-13): celular, carga e intro
+Gabriel: la carga hacía todo más tardado, la intro con textos y pasos se trababa, en el cel los botones se enciman.
+- **Pantalla de carga:** 6 × 3 módulos, una sola capa, sólo CSS (animaciones de opacidad, no usa el hilo principal).
+  Sin vuelta mínima: se va en cuanto el modelo está listo (antes esperaba al menos 2.6 s).
+- **Intro = video de 10 s sin texto** (`intro/intro-movil.mp4` vertical 540×1168, `intro-escritorio.mp4` 1280×720, con su
+  `.jpg` de póster). Corre mientras el modelo carga detrás; tocar o Esc la salta (ese toque no llega al modelo); si
+  termina antes que el modelo queda la carga. Misma regla de antes: primera vez en ese navegador, `?intro` la fuerza.
+  Se graba con `herramientas/graba-intro.js` (reloj falso de Playwright, 1/30 s por cuadro): contexto → predio →
+  corte al nivel 4 y de regreso → una persona en el aro → el encuadre con que abre el visor. Regrabar si cambia el modelo.
+  Se quitó la guía en vivo (5 pasos con texto y barras). La pista final («Toca una imagen…») sigue.
+- **Capas sin encimes:** la capa de Datos va en `body` (estaba dentro del tablero, detrás de la foto del render: en el
+  cel se abría sin verse). Orden: modelo · foto · carrete/rótulo · Datos con su fondo · rótulo. Datos abre y cierra;
+  con Datos abierto se van el carrete y el letrero del lugar; Herramientas y los demás botones del rótulo cierran Datos.
+  `AtlampaPagina.datos(si)`.
+- **Modo presentación sin teclado:** botón del ojo, tenue, arriba a la izquierda (sólo táctil / angosto); sale también
+  del modo historia.

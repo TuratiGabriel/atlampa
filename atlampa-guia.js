@@ -41,87 +41,30 @@
   const conGuia = () => GENERAL && !QUIETO.matches && (forzada || (!lee() && !conHash));
 
   /* ================= pantalla de carga ================= */
+  /* (2026-12-13, Gabriel: «súper simplificada… quitar layers, cubitos, más pequeña y que cargue menos») un tramo de
+     6 × 3 módulos, una sola capa, hecho sólo con CSS: el haz rosa recorre en serpentina con animaciones de opacidad
+     que corre la tarjeta gráfica, así que no le quita tiempo al modelo que se está armando. Ya no hay vuelta mínima:
+     se va en cuanto el modelo está listo. */
   const carga = document.createElement('div');
   carga.className = 'guia-carga';
-  carga.innerHTML = '<canvas class="guia-carga__lienzo" aria-hidden="true"></canvas>' +
-    '<div class="guia-carga__pie"><b>Atlampa</b><span class="guia-carga__t">Cargando el modelo</span></div>';
-  document.body.appendChild(carga);
-  const lienzo = carga.querySelector('canvas'), ctx = lienzo.getContext('2d'), cargaT = carga.querySelector('.guia-carga__t');
-  // los módulos de vivienda en la elevación larga: horizontal = a lo largo de los volúmenes, vertical = nivel,
-  // capa = profundidad (de atrás hacia adelante). El haz recorre cada capa en serpentina, nivel por nivel.
-  const CELDAS = (function () {
-    const M = window.ATLAMPA_MODULOS;
-    if (!M || !M.cajas) return null;
-    const g = M.giro * Math.PI / 180, c = Math.cos(g), s = Math.sin(g), com = M.tipos.indexOf('comercio');
-    const L = M.cajas.filter(k => k[3] !== com).map(k => ({ x: -k[0] * s + k[1] * c, p: k[0] * c + k[1] * s, n: k[2] }));
-    if (!L.length) return null;
-    const x0 = Math.min(...L.map(q => q.x)), x1 = Math.max(...L.map(q => q.x)) + M.b;
-    const p0 = Math.min(...L.map(q => q.p)), p1 = Math.max(...L.map(q => q.p));
-    L.forEach(q => { q.capa = Math.round((p1 - q.p) / M.a); q.x -= x0; });   // capa 0 = la de más atrás
-    // (2026-12-10, Gabriel: «más pequeña, sólo una parte del volumen») un tramo de TRAMO módulos del primer volumen
-    const xs = [...new Set(L.map(q => Math.round(q.x * 10) / 10))].sort((a, b) => a - b);
-    let fin = xs[xs.length - 1] + M.b;
-    for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > M.b * 1.5) { fin = xs[i - 1] + M.b; break; }
-    const TRAMO = 9, ancho = Math.min(fin, TRAMO * M.b) - 0.01;
-    const T = L.filter(q => q.x + M.b <= ancho + 0.02 + M.b * 0.5 && q.x < ancho);
-    const c0 = Math.min(...T.map(q => q.capa));
-    T.forEach(q => { q.capa -= c0; });
-    const capas = Math.max(...T.map(q => q.capa)) + 1;
-    // orden: capa (de atrás al frente), nivel, y en cada nivel de ida y de vuelta
-    T.sort((a, b) => a.capa - b.capa || a.n - b.n || ((a.n % 2) ? b.x - a.x : a.x - b.x));
-    const alto = Math.max(...T.map(q => q.n)) + 1;
-    return { L: T, ancho: Math.max(...T.map(q => q.x)) + M.b, b: M.b, alto, capas };
-  })();
-  let tCarga0 = performance.now(), rafC = 0, vueltas = 0;
-  function pintaCarga(ahora) {
-    rafC = 0;
-    if (!carga.isConnected) return;
-    const r = Math.min(2, window.devicePixelRatio || 1), w = carga.clientWidth, h = carga.clientHeight;
-    if (lienzo.width !== Math.round(w * r) || lienzo.height !== Math.round(h * r)) { lienzo.width = Math.round(w * r); lienzo.height = Math.round(h * r); }
-    ctx.setTransform(r, 0, 0, r, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (CELDAS) {
-      const C = CELDAS, N = C.L.length, VUELTA = 2600;   // ms por vuelta completa
-      // casi ortogonal: cada capa hacia el frente se corre un poco a la izquierda y abajo
-      const dx = -0.5, dy = 0.35;
-      const altoM = C.alto * 3.3 + C.capas * dy * 4;
-      // chica: a lo más 280 px de ancho (40 % de la pantalla) y 30 % del alto
-      const esc = Math.min(Math.min(280, w * 0.6) / (C.ancho + C.capas * Math.abs(dx) * 4), (h * 0.3) / altoM);
-      const cw = C.b * esc, ch = 3.3 * esc, ox = (w - C.ancho * esc) / 2 + C.capas * 2 * Math.abs(dx) * esc;
-      const oy = h * 0.46 + C.alto * ch / 2;
-      const t = (ahora - tCarga0) / VUELTA, vuelta = Math.floor(t), cab = (t - vuelta) * N;
-      if (vuelta > vueltas) vueltas = vuelta;
-      for (let i = 0; i < N; i++) {
-        const q = C.L[i];
-        const x = ox + q.x * esc + q.capa * dx * 4 * esc, y = oy - (q.n + 1) * ch + q.capa * dy * 4 * esc;
-        // cuánto hace que pasó el haz (en celdas); lo que no ha pasado en esta vuelta queda con el rastro de la anterior
-        const atras = i <= cab ? cab - i : (vuelta ? cab + N - i : Infinity);
-        const brillo = atras === Infinity ? 0 : Math.exp(-atras / Math.max(30, N * 0.25));
-        const frente = 0.35 + 0.65 * q.capa / Math.max(1, C.capas - 1);   // las capas de enfrente, más presentes
-        ctx.fillStyle = 'rgba(12,13,15,.92)';
-        ctx.fillRect(x, y, cw - 1, ch - 1);
-        if (brillo > 0.01) {
-          ctx.fillStyle = 'rgba(255,92,176,' + (0.08 + 0.55 * brillo) * frente + ')';
-          ctx.fillRect(x, y, cw - 1, ch - 1);
-        }
-        ctx.strokeStyle = 'rgba(255,255,255,' + (0.05 + 0.12 * frente + 0.55 * brillo) + ')';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, y + 0.5, cw - 2, ch - 2);
-        if (atras < 1.5) {   // la cabeza del haz
-          ctx.save(); ctx.shadowColor = '#fff'; ctx.shadowBlur = 10; ctx.fillStyle = '#fff';
-          ctx.fillRect(x, y, cw - 1, ch - 1); ctx.restore();
-        }
-      }
-    }
-    if (inicial) {
-      const barra = document.querySelector('.ad-carga');
-      if (barra && barra.getAttribute('aria-valuenow')) cargaT.textContent = 'Cargando el modelo · ' + barra.getAttribute('aria-valuenow') + ' %';
-      else if (!barra) cargaT.textContent = 'Armando el modelo';
-    }
-    if (!carga.classList.contains('guia-carga--fuera')) rafC = requestAnimationFrame(pintaCarga);
+  const COLS = 6, FILAS = 3, N_CEL = COLS * FILAS;
+  let celdas = '';
+  for (let f = 0; f < FILAS; f++) for (let c = 0; c < COLS; c++) {
+    // orden del haz: de abajo hacia arriba, de ida y de vuelta
+    const fila = FILAS - 1 - f, i = fila * COLS + (fila % 2 ? COLS - 1 - c : c);
+    celdas += '<i style="--i:' + i + '"></i>';
   }
+  carga.innerHTML = '<div class="guia-carga__mod" aria-hidden="true" style="--n:' + N_CEL + '">' + celdas + '</div>' +
+    '<div class="guia-carga__pie"><b>Atlampa</b><span class="guia-carga__t">Cargando</span></div>';
+  document.body.appendChild(carga);
+  const cargaT = carga.querySelector('.guia-carga__t');
+  // el avance de la carga inicial (lo lee de la barra de siempre, que queda debajo), sin cuadro por cuadro
+  const tAvance = setInterval(() => {
+    if (!inicial) { clearInterval(tAvance); return; }
+    const barra = document.querySelector('.ad-carga'), v = barra && barra.getAttribute('aria-valuenow');
+    cargaT.textContent = v ? 'Cargando · ' + v + ' %' : barra ? 'Cargando' : 'Armando el modelo';
+  }, 300);
   let inicial = true, tSale = 0;
-  rafC = requestAnimationFrame(pintaCarga);
   function quitaCarga() {
     if (!inicial) return;
     inicial = false;
@@ -131,16 +74,14 @@
     if (carga.classList.contains('guia-carga--sale') || carga.classList.contains('guia-carga--fuera')) return;
     carga.classList.add('guia-carga--sale');
     clearTimeout(tSale);
-    tSale = setTimeout(() => { cancelAnimationFrame(rafC); rafC = 0; carga.classList.add('guia-carga--fuera'); }, 700);
+    tSale = setTimeout(() => carga.classList.add('guia-carga--fuera'), 450);
   }
   function muestraCarga(texto) {
     clearTimeout(tSale);
     cargaT.textContent = texto || 'Cargando';
-    const fuera = carga.classList.contains('guia-carga--fuera');
     carga.classList.remove('guia-carga--fuera');
-    if (fuera) { tCarga0 = performance.now(); void carga.offsetWidth; }
+    void carga.offsetWidth;
     carga.classList.remove('guia-carga--sale');
-    if (!rafC) rafC = requestAnimationFrame(pintaCarga);
   }
   /* lo que carga después: sale sólo si tarda (CARGA_ESPERA) y, ya puesta, se queda un mínimo (no parpadea) */
   const CARGA_ESPERA = 350, CARGA_MIN = 700;
@@ -207,7 +148,7 @@
   pista.className = 'guia-pista'; pista.setAttribute('role', 'status'); pista.hidden = true;
   document.body.appendChild(pista);
   function verRenders() {
-    termina(true);
+    terminaIntro();
     quitaPista();
     const p = P();
     if (!p || !p.listo()) return;
@@ -232,174 +173,61 @@
   }
   function quitaPista() { clearTimeout(tPista); pista.hidden = true; document.body.classList.remove('guia-llama'); }
 
-  /* ================= la guía ================= */
-  const PASOS = [
-    { k: 'Col. Atlampa · Cuauhtémoc, CDMX', t: 'Un predio entre Fresno, Sabino, Clavel y Eulalia Guzmán.' },
-    { k: 'El proyecto', t: 'Vivienda, mercado, arte y cultura, industria y paisaje, unidos por el aro.' },
-    { k: 'Corte', t: 'Córtalo a cualquier altura.' },
-    { k: 'Personas', t: 'Sigue a quien lo habita…' },
-    { k: 'Circulación', t: '…y mira por dónde se recorre en tres meses.' }
-  ];
-  const capa = document.createElement('div');
-  capa.className = 'guia';
-  capa.innerHTML = '<div class="guia__barras">' + PASOS.map(() => '<i><b></b></i>').join('') + '</div>' +
-    '<button class="guia__saltar" type="button">Saltar</button>' +
-    '<div class="guia__texto" aria-live="polite"><p class="guia__k"></p><p class="guia__t"></p></div>';
-  document.body.appendChild(capa);
-  const barras = [...capa.querySelectorAll('.guia__barras i')];
-  capa.querySelector('.guia__saltar').addEventListener('click', () => termina());
-
-  let tok = 0, corriendo = false, antes = null;
-  function paso(i, ms) {
-    capa.querySelector('.guia__k').textContent = PASOS[i].k;
-    capa.querySelector('.guia__t').textContent = PASOS[i].t;
-    const tx = capa.querySelector('.guia__texto');
-    tx.classList.remove('guia__texto--ver'); void tx.offsetWidth; tx.classList.add('guia__texto--ver');
-    barras.forEach((b, j) => {
-      const r = b.firstChild;
-      r.style.transition = 'none';
-      r.style.width = j < i ? '100%' : '0%';
-      if (j === i) { void r.offsetWidth; r.style.transition = 'width ' + ms + 'ms linear'; r.style.width = '100%'; }
-    });
-  }
-  const suave = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-  // una animación de ms con paso(k, ahora); false si la guía se cortó
-  function anima(ms, cada, t) {
-    return new Promise(ok => {
-      const ini = performance.now();
-      (function cuadro(ahora) {
-        if (t !== tok) { ok(false); return; }
-        const k = Math.min(1, (ahora - ini) / ms);
-        cada(k, ahora);
-        if (k < 1) requestAnimationFrame(cuadro); else ok(true);
-      })(ini);
-    });
-  }
-  // el corte: a la mitad del nivel 4 de la vivienda (misma cuenta que CORTE_LIM de atlampa-3d.js)
-  function corteNivel4() {
-    const M = window.ATLAMPA_MODULOS;
-    if (!M || !M.z0 || !M.alto || !M.paso) return 0.78;
-    const arriba = Math.max(14, M.z0 + 8 * M.alto), y = M.z0 + 3 * M.paso + 1.4;
-    return Math.max(0, Math.min(1, (y + 14) / (arriba + 14)));
-  }
-  // deja el modelo como estaba antes de la guía
-  function limpia() {
-    const p = P();
-    if (!p || !antes) return;
-    p.capa('circulacion', antes.circulacion);
-    p.capa('personas', antes.personas);
-    p.restableceCortes();
-    if (!antes.contexto && p.prendida('contexto')) p.contexto(false);
-    if (antes.cam && p.dib()) p.dib().camaraIA(antes.cam, null);
-    antes = null;
-  }
-  function termina(sinPista) {
-    if (!corriendo) return;
-    tok++; corriendo = false;
-    limpia();
-    capa.classList.remove('guia--ver');
-    document.body.classList.remove('en-guia');
-    quitaCarga();
+  /* ================= la intro: un video de 10 s ================= */
+  /* (2026-12-13, Gabriel: «sin nada de texto… una animación completamente fluida de principio a fin, de 10 s, y
+     pregrabada para que no se anime todo y no pese») una sola toma, grabada del mismo visor con
+     herramientas/graba-intro.js: de la colonia al predio, el corte baja y sube, a una persona en el aro y de regreso
+     al encuadre con que abre el visor (por eso el paso al modelo no se nota). Corre mientras el modelo carga detrás;
+     si al terminar todavía no está, queda la pantalla de carga. Hay dos tomas: vertical (celular) y horizontal.
+     Tocar o Esc la termina. */
+  const INTRO = window.matchMedia('(orientation: portrait)').matches ? 'intro/intro-movil' : 'intro/intro-escritorio';
+  let intro = null, pistaPendiente = false;
+  function terminaIntro() {
+    if (!intro) return;
+    const v = intro; intro = null;
     guarda();
-    if (!sinPista) setTimeout(muestraPista, 400);
+    document.body.classList.remove('en-guia');
+    v.classList.add('guia-video--sale');
+    setTimeout(() => { const vid = v.querySelector('video'); if (vid) vid.pause(); v.remove(); }, 450);
+    // si el modelo ya está, la carga se va; si no, se queda hasta que esté (el arranque la quita)
+    if (P() && P().listo()) { quitaCarga(); setTimeout(muestraPista, 600); } else pistaPendiente = true;
   }
-  async function guia() {
-    const p = P(), d = p && p.dib();
-    if (!p || !d || corriendo) return;
-    const t = ++tok; corriendo = true;
-    const sigue = () => t === tok;
-    antes = { contexto: p.prendida('contexto'), personas: p.prendida('personas'), circulacion: p.prendida('circulacion') };
+  if (conGuia()) {
+    intro = document.createElement('div');
+    intro.className = 'guia-video';
+    intro.innerHTML = '<video muted playsinline autoplay preload="auto" disablepictureinpicture poster="' + INTRO + '.jpg' + V + '">' +
+      '<source src="' + INTRO + '.mp4' + V + '" type="video/mp4"></video>';
+    document.body.appendChild(intro);
     document.body.classList.add('en-guia');
-    // (el encuadre del predio, sin contexto: a donde baja la cámara y a donde se regresa al final)
-    if (!antes.contexto) antes.cam = d.camaraEstado();
-    // 0. de afuera hacia adentro: el contexto se pone de golpe (todavía tras la pantalla de carga) y ahí empieza
-    p.contexto(true, true);
-    for (let i = 0; i < 30 && sigue() && d.contextoListo && !d.contextoListo(); i++) await espera(100);
-    await espera(250); if (!sigue()) return;
-    quitaCarga();
-    capa.classList.add('guia--ver');
-    // 1. la colonia (1.8 s)
-    paso(0, 1800);
-    await espera(1800); if (!sigue()) return;
-    // 2. baja al predio (1.6 s): sólo la cámara; el contexto se queda (apagarlo rehacía el encuadre: «como si se
-    //    volviera a cargar»), y se va más adelante, con la cámara encima de una persona
-    paso(1, 1600);
-    if (!antes.cam) { p.contexto(false); await espera(1600); if (!sigue()) return; antes.cam = d.camaraEstado(); }
-    else {
-      const cx = d.camaraEstado(), c1 = antes.cam, daz = ((((c1.az - cx.az) % 360) + 540) % 360) - 180;
-      if (!(await anima(1600, k => {
-        const s = suave(k);
-        d.camaraIA({ c: cx.c.map((v, i) => v + (c1.c[i] - v) * s), h: cx.h * Math.pow(c1.h / cx.h, s), az: cx.az + daz * s, el: cx.el + (c1.el - cx.el) * s }, null);
-      }, t))) return;
-    }
-    // 3. el corte baja hasta el nivel 4 y sube, rápido (1.5 s)
-    paso(2, 1500);
-    const t4 = corteNivel4();
-    if (!(await anima(650, k => p.corte('y', 1 + (t4 - 1) * suave(k)), t))) return;
-    await espera(250); if (!sigue()) return;
-    if (!(await anima(500, k => p.corte('y', t4 + (1 - t4) * suave(k)), t))) return;
-    p.restableceCortes();
-    // 4. zoom a una persona y la sigue (~4.2 s)
-    paso(3, 4200);
-    p.capa('personas', true);
-    await espera(120); if (!sigue()) return;
-    const donde = d.personaGuia ? d.personaGuia() : null;
-    if (donde) {
-      const c0 = antes.cam, H = 7, EL = 30;
-      let c = donde();
-      if (!(await anima(1100, k => {
-        c = donde(); const s = suave(k);
-        d.camaraIA({ c: [c0.c[0] + (c[0] - c0.c[0]) * s, c0.c[1] + (c[1] + 0.9 - c0.c[1]) * s, c0.c[2] + (c[2] - c0.c[2]) * s],
-          h: c0.h * Math.pow(H / c0.h, s), el: c0.el + (EL - c0.el) * s }, null);
-      }, t))) return;
-      // ya encima de la persona, el contexto se va sin que se note
-      if (!antes.contexto && p.prendida('contexto')) p.contexto(false, true);
-      // la sigue (con un poco de retraso, como cámara en mano)
-      let f = donde();
-      if (!(await anima(3100, () => {
-        c = donde(); f = f.map((v, i) => v + (c[i] - v) * 0.12);
-        d.camaraIA({ c: [f[0], f[1] + 0.9, f[2]], h: H }, null);
-      }, t))) return;
-    } else { if (!antes.contexto && p.prendida('contexto')) p.contexto(false); await espera(2500); }
-    if (!sigue()) return;
-    // 5. se aleja y la circulación se acelera: a la planta, todo tenue (~3 s)
-    paso(4, 3000);
-    const cf = d.camaraEstado(), c0 = antes.cam;
-    if (!(await anima(900, k => {
-      const s = suave(k);
-      d.camaraIA({ c: cf.c.map((v, i) => v + (c0.c[i] - v) * s), h: cf.h * Math.pow(c0.h / cf.h, s), el: cf.el + (c0.el - cf.el) * s }, null);
-    }, t))) return;
-    p.capa('personas', antes.personas);
-    p.capa('circulacion', true);
-    await espera(2300); if (!sigue()) return;
-    termina();
+    const vid = intro.querySelector('video');
+    vid.addEventListener('ended', terminaIntro);
+    vid.addEventListener('error', terminaIntro, true);
+    const pr = vid.play();
+    if (pr && pr.catch) pr.catch(terminaIntro);   // (sin reproducción automática: directo al modelo)
+    // si la red no la deja empezar en 3 s, no se espera
+    setTimeout(() => { if (intro && vid.currentTime < 0.05) terminaIntro(); }, 3000);
+    // tocar en cualquier lugar la termina (ese toque no llega al modelo)
+    const traga = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    intro.addEventListener('pointerdown', ev => {
+      traga(ev); terminaIntro();
+      ['pointerup', 'click'].forEach(tipo => window.addEventListener(tipo, traga, { capture: true, once: true }));
+      setTimeout(() => ['pointerup', 'click'].forEach(tipo => window.removeEventListener(tipo, traga, true)), 700);
+    });
   }
-  // tocar el modelo durante la guía la termina: el usuario ya quiere moverlo él
-  // (ese toque no llega al modelo: antes entraba al edificio que estuviera debajo)
-  const traga = ev => { ev.stopPropagation(); ev.preventDefault(); };
-  document.addEventListener('pointerdown', ev => {
-    if (!corriendo || ev.target.closest('.guia')) return;
-    termina(); traga(ev);
-    ['pointerup', 'click'].forEach(tipo => window.addEventListener(tipo, traga, { capture: true, once: true }));
-    setTimeout(() => ['pointerup', 'click'].forEach(tipo => window.removeEventListener(tipo, traga, true)), 700);
-  }, true);
-  document.addEventListener('keydown', ev => { if (corriendo && ev.key === 'Escape') termina(); });
+  document.addEventListener('keydown', ev => { if (intro && ev.key === 'Escape') terminaIntro(); });
 
   /* ================= arranque: cuando el modelo ya se armó ================= */
   (async function () {
     for (let i = 0; i < 180; i++) {   // hasta ~45 s
       const p = P();
-      if (document.body.getAttribute('data-visor-estado') === 'falla') { quitaCarga(); return; }
+      if (document.body.getAttribute('data-visor-estado') === 'falla') { terminaIntro(); quitaCarga(); return; }
       if (p && p.listo()) break;
       await espera(250);
     }
-    if (!P() || !P().listo()) { quitaCarga(); return; }
-    // (el haz da al menos una vuelta: la carga se lee)
-    while (performance.now() - tCarga0 < 2600) await espera(100);
     document.body.classList.add('guia-lista');
-    const p = P();
-    if (conGuia() && !p.aislado() && !p.render() && !document.body.classList.contains('modo-presentacion')) guia().catch(e => { console.warn('Guía:', e); termina(true); });
-    else { quitaCarga(); if (!lee() && GENERAL) { guarda(); setTimeout(muestraPista, 600); } }
+    if (intro) return;   // (la intro, al terminar, quita la carga)
+    quitaCarga();
+    if ((pistaPendiente || !lee()) && P() && P().listo()) { guarda(); setTimeout(muestraPista, 600); }
   })();
-  window.AtlampaGuia = { guia, termina, verRenders };
+  window.AtlampaGuia = { termina: terminaIntro, verRenders };
 })();
