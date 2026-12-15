@@ -168,3 +168,19 @@ Gabriel: la carga hacía todo más tardado, la intro con textos y pasos se traba
   `AtlampaPagina.datos(si)`.
 - **Modo presentación sin teclado:** botón del ojo, tenue, arriba a la izquierda (sólo táctil / angosto); sale también
   del modo historia.
+
+## Ronda 6 (2026-12-14/15): ciclo medir → mejorar → medir, en un cel simulado
+Banco (en el scratchpad de la sesión, no en el repo): Edge sin ventana, 390×844 táctil, CPU 4× más lenta, red 4G 12 Mbps,
+servidor con gzip (Vercel sirve Brotli). Mide carga, bloqueo del hilo, cuadros al girar, latencia de cada botón, encimes
+y si cada flujo funciona; base y candidato intercalados (la máquina mete mucho ruido en la carga). Un cambio se queda
+sólo si mejora y la escena sale idéntica (vértices y suma de control de todas las mallas y líneas).
+- **cand-2:** las aristas del Revit (EdgesGeometry, ~5 s en cel) en otro hilo (`atlampa-aristas-hilo.js`); la cola de
+  fondo espera mientras la mano toca/gira/hace zoom (`tMano`, `FONDO_QUIETO` 900 ms).
+- **cand-3:** galería directa en el cel (táctil y angosto): tocar una miniatura abre la foto completa sin armar el
+  render (armarlo costaba 14–18 s de página trabada). Con el render ya prendido sigue el camino de siempre.
+- **cand-4:** acumuladores `Malla.tri`/`Lineas.seg` sin «...»; los resultados del hilo de aristas se arman en la cola
+  (también esperan a la mano quieta); un solo reloj de fondo (`agendaFondo`).
+Mediana de 3 pares master → cand-4: cuadro p95 al girar 617 → 51 ms; bloqueo durante el giro 7.0 → 0.45 s; abrir una
+imagen 5.3 → 0.03 s; usable 19.6 → 17.2 s; botones tapados 17 → 3.
+Pendiente: el armado inicial sigue siendo una tarea síncrona de ~10 s en cel (monta); `pivote()` (rayo al empezar el
+gesto, ~350 ms en cel); `pinta` 50–80 ms por cuadro con 2336 objetos (fusionar geometrías).
