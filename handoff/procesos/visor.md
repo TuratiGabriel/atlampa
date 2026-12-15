@@ -184,3 +184,18 @@ Mediana de 3 pares master → cand-4: cuadro p95 al girar 617 → 51 ms; bloqueo
 imagen 5.3 → 0.03 s; usable 19.6 → 17.2 s; botones tapados 17 → 3.
 Pendiente: el armado inicial sigue siendo una tarea síncrona de ~10 s en cel (monta); `pivote()` (rayo al empezar el
 gesto, ~350 ms en cel); `pinta` 50–80 ms por cuadro con 2336 objetos (fusionar geometrías).
+
+## Ronda 7 (2026-12-15): el cel sin «Herramientas» y la historia en vertical (sólo ≤ 820 px; escritorio igual)
+Gabriel, probando el PR #34 en su cel:
+- **Sin «Herramientas»:** la barra va siempre a la vista sobre el rótulo: Capas, Vista, render, recorrido, historia y
+  presentación. Fuera en el cel: el menú de las partes (Propuesto), «Vivienda» en Capas, y en Vista: Perspectiva, Planta y
+  «Vista › Restablecer como al abrir»; también «Salir» del aislado (`atlampa-guia.css`, ronda 7).
+- **Tocar una parte la aísla** (`celularUI()` en `suelta`, `atlampa-pagina.js`): la vivienda ahí mismo; los demás usos
+  van a su apartado ya aislados (`aislar()` → `porAislar`). Bajo el carrete sale «‹ Nombre» (`.hud-regresa`,
+  `ponRegresa()`): regresa a todo el proyecto (sale del aislado y vuelve a la general).
+- **Historia en el cel** (`atlampa-historia.js`): la ficha no sale sola; «Datos» la abre como hoja abajo y la cierra (la
+  elección se queda entre láminas; sin ficha, no hay botón). El encuadre ya no reserva lugar para la ficha; las vistas
+  fijas (`centro`) se abren ×min(2.6, 1.1/aspecto) en vertical. Rótulos más chicos. La línea de tiempo va de orilla a
+  orilla, se desliza, empieza en la 01 y se centra en la lámina actual (antes, centrada y desbordada, la 01–09 quedaba
+  fuera de la pantalla).
+- Corregido: entrar a la historia justo al terminar de cargar dejaba la pantalla de carga encima hasta 45 s.

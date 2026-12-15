@@ -221,7 +221,7 @@
     for (let i = 0; i < 180; i++) {   // hasta ~45 s
       const p = P();
       if (document.body.getAttribute('data-visor-estado') === 'falla') { terminaIntro(); quitaCarga(); return; }
-      if (p && p.listo()) break;
+      if (p && (p.listo() || document.body.getAttribute('data-visor-estado') === 'listo')) break;   // (también si ya se entró a la historia)
       await espera(250);
     }
     document.body.classList.add('guia-lista');

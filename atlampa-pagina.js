@@ -591,6 +591,26 @@
   var detalleUso = { etapa: 'predio', piso: null, zona: null, separacion: 0 };
   var leyendaV4 = null, azAntesMuro = null;
   var NOMBRE_USO = { vivienda: 'Vivienda', comercio: 'Mercado', 'nave-norte': 'Nave norte', industria: 'Industria', cultura: 'Arte y cultura', aro: 'Aro', paisajismo: 'Paisajismo', estacionamiento: 'Estacionamiento' };
+  /* (2026-12-15) en el cel, lo aislado (o el apartado) se nombra en chico bajo las imágenes objetivo, con una flecha
+     a la izquierda que regresa a todo el proyecto: sin «Salir» ni menú de partes */
+  var celularUI = function () { return window.matchMedia('(max-width: 820px)').matches; };
+  var regresaTodo = document.createElement('button');
+  regresaTodo.type = 'button';
+  regresaTodo.className = 'hud-regresa';
+  regresaTodo.hidden = true;
+  regresaTodo.innerHTML = '<span aria-hidden="true">‹</span><b></b>';
+  regresaTodo.addEventListener('click', function () {
+    if (yendo) return;
+    if (aislado) saleAislado();
+    if (ESCENA !== 'general') ir('general');
+  });
+  document.body.appendChild(regresaTodo);
+  function ponRegresa() {
+    var que = aislado || (ESCENA !== 'general' ? ESCENA : null);
+    var nombre = que === 'vivienda' ? 'Vivienda' : que === 'nave-norte' ? 'Nave norte' : (NOMBRES[que] || null);
+    regresaTodo.hidden = !nombre;
+    if (nombre) { regresaTodo.querySelector('b').textContent = nombre; regresaTodo.setAttribute('aria-label', 'Volver a todo el proyecto (ahora: ' + nombre + ')'); }
+  }
   function escenaDe(ap) { return ap === 'vivienda' ? 'general' : ap === 'nave-norte' ? 'comercio' : PAGINAS[ap] ? ap : null; }
   function aislar(ap) {
     if (!dib || !dib.aisla || yendo) return;
@@ -620,6 +640,7 @@
     else actualizaMenuUso();
     pintaPisos();
     actualizaDatos();
+    ponRegresa();
   }
   function saleAislado() {
     if (!aislado) return;
@@ -641,6 +662,7 @@
     fichaAntes = null;
     pintaPisos();
     actualizaDatos();
+    ponRegresa();
   }
   function actualizaMenuV4() {
     var panel = document.querySelector('[data-v4-opciones]');
@@ -1374,6 +1396,7 @@
         dib.destruye();
         cambiaDom(d, ap);
         ESCENA = ap; GENERAL = ap === 'general';
+        ponRegresa();
         if (!desdeHistoria) history.pushState({ escena: ap }, '', PAGINAS[ap]);
         if (!montaSeguro()) { document.body.classList.remove('cambia-pagina'); bloquea(false); return; }
         document.body.classList.remove('cambia-pagina');
@@ -1396,6 +1419,7 @@
   }
   function termina() {
     bloquea(false);
+    ponRegresa();
     if (document.body.getAttribute('data-visor-estado') === 'cargando') ponEstado(fallas.length ? 'falla' : 'listo');
     actualizaCambios();
     ocioso();
@@ -1708,6 +1732,12 @@
         return;
       }
       var ap = dib.apartadoEn(ev);
+      // (2026-12-15, Gabriel, celular: «si le pico a cualquiera de las cosas, se aísla», con una flecha para regresar)
+      if (celularUI() && ap && !aislado && escenaDe(ap)) {
+        clearTimeout(clicPend);
+        clicPend = setTimeout(function () { clicPend = null; if (!yendo) aislar(ap); }, 260);
+        return;
+      }
       // la vivienda no tiene página: se abre aislada
       if (ap === 'vivienda' && GENERAL && !aislado) {
         clearTimeout(clicPend);

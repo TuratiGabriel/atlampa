@@ -163,3 +163,63 @@ body.ia-en-vista .ia-barra{ opacity:.42; }
   .ia-rotulo{ bottom:96px !important; }
   .guia-pista{ bottom:106px; }
 }
+
+/* ---------- celular, ronda 7 (2026-12-15, Gabriel) ----------
+   · sin «Herramientas»: la barra de herramientas va siempre a la vista, sobre el rótulo;
+   · sin el menú de las partes (Propuesto): tocar una parte en el modelo la aísla y arriba sale su nombre con ‹;
+   · Capas sin Vivienda; Vista sin Perspectiva, Planta ni «Restablecer como al abrir»; sin «Salir» en el aislado. */
+.hud-regresa{ display:none; }
+@media (max-width:820px){
+  .ia-mas{ display:none !important; }
+  body.menu-simple:not(.aislado):not(.ia-foto-ver):not(.modo-presentacion):not(.en-guia) .hud-barra:not(.hud-barra--aislado){ display:flex !important; }
+  .hud-barra details.hud-menu:has(> summary[title="Propuesto"]){ display:none !important; }
+  .hud-barra [data-capa="modulos"], .hud-barra [data-capa="perspectiva"], .hud-barra [data-capa="planta"],
+  .hud-barra [data-restablece], .hud-barra .hud-panel__t:has(+ [data-restablece]), .hud-barra [data-aisla-sale]{ display:none !important; }
+  body.menu-simple .hud-camara{ bottom:calc(126px + env(safe-area-inset-bottom)) !important; }
+  /* el nombre de lo aislado, en chico bajo el carrete, con la flecha para regresar a todo el proyecto */
+  .hud-regresa:not([hidden]){ display:inline-flex; position:fixed; z-index:5; left:12px; top:calc(env(safe-area-inset-top) + var(--regresa-top, 95px));
+    align-items:center; gap:7px; height:28px; padding:0 11px 0 8px; border-radius:7px; cursor:pointer;
+    background:rgba(14,16,18,.38); border:1px solid rgba(255,255,255,.14); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    font:400 11.5px/1 var(--font-display, system-ui); letter-spacing:.02em; }
+  .hud-regresa span{ font-size:18px; font-weight:300; line-height:1; margin-top:-2px; }
+  .hud-regresa b{ font-weight:400; }
+  body.ia-foto-ver .hud-regresa, body.modo-presentacion .hud-regresa, body.en-guia .hud-regresa, body.con-datos .hud-regresa,
+  body.modo-historia .hud-regresa{ display:none !important; }
+}
+
+/* ---------- modo historia en el cel (2026-12-15, Gabriel: «texto optimizado, formato vertical, animaciones que
+   quepan; los datos, en un botón que los despliega y los apaga; la línea de tiempo desde la primera») ---------- */
+.hist-datos{ display:none; }
+@media (max-width:820px){
+  .hist-datos{ display:inline-flex; align-items:center; position:absolute; z-index:2; left:12px; bottom:calc(60px + env(safe-area-inset-bottom));
+    height:28px; padding:0 12px; pointer-events:auto; cursor:pointer; border-radius:7px; color:rgba(255,255,255,.9);
+    background:rgba(14,16,18,.5); border:1px solid rgba(255,255,255,.18); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    font:400 11.5px/1 var(--font-display, system-ui); letter-spacing:.02em; }
+  .hist-capa--datos .hist-datos{ background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.5); color:#fff; }
+  .hist-capa:has(.hist-tarjeta:empty) .hist-datos{ display:none; }
+  /* la ficha: escondida; con «Datos», una hoja abajo que se recorre con el dedo */
+  .hist-capa:not(.hist-capa--datos) .hist-tarjeta{ display:none !important; }
+  .hist-capa--datos .hist-tarjeta, .hist-capa--datos .hist-tarjeta--libre{ left:12px; right:12px; top:auto; bottom:calc(98px + env(safe-area-inset-bottom)); margin:0;
+    width:auto; height:auto; max-height:56vh; overflow:auto; padding:18px 16px 16px; border:1px solid rgba(255,255,255,.2); border-radius:8px;
+    background:rgba(5,5,5,.9); text-shadow:none; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+  .hist-capa--datos .hist-tarjeta--libre::before{ display:none; }
+  .hist-titulo{ font-size:22px; margin-bottom:10px; }
+  .hist-texto{ font-size:12px; margin-bottom:14px; }
+  .hist-cifras dd{ font-size:18px; }
+  .hist-cifras div{ padding:9px 10px 8px; }
+  /* los rótulos sobre el mapa, a la escala del teléfono */
+  .hist-rotulo .t{ font-size:11px; gap:2px; }
+  .hist-rotulo .t small{ font-size:8px; }
+  .hist-rotulo .t b{ font-size:8.5px; }
+  .hist-rotulo--calle .t{ font-size:8.5px; letter-spacing:.14em; }
+  .hist-rotulo--cifra .t span{ font-size:28px; }
+  .hist-rotulo--factor .t span{ font-size:9.5px; }
+  .hist-rotulos{ --tiro-h:13px; }
+  /* la línea de tiempo: de orilla a orilla, se desliza con el dedo y empieza en la 01 */
+  .hist-nav{ left:8px; right:8px; bottom:calc(12px + env(safe-area-inset-bottom)); transform:none; overflow-x:auto; overscroll-behavior-x:contain;
+    scrollbar-width:none; opacity:1; }
+  .hist-nav::-webkit-scrollbar{ display:none; }
+  .hist-nav-flecha{ display:none !important; }
+  .hist-nav-lista .tt{ display:none; }
+  .hist-nav-lista button{ padding:7px 8px; }
+}
