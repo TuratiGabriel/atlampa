@@ -482,6 +482,7 @@
       // (2026-12-10) el carrete está también sin el render: tocar una imagen lo prende y vuela a ella
       b.addEventListener('click', () => {
         const p = window.AtlampaPagina;
+        if (galeriaCel() && !activo) { abreGaleria(v); return; }   // (cel: la foto directo, sin armar el render)
         if (p && p.aislado && p.aislado() && p.saleAislado) p.saleAislado();
         if (!activo && p) { p.render(true); renderPorVista = true; }
         ir(v);
@@ -519,6 +520,7 @@
     const volver = rotulo.querySelector('.ia-volver'), mas = rotulo.querySelector('.ia-mas'), datos = rotulo.querySelector('.ia-datos');
     // «Volver»: a donde se estaba antes de la primera imagen, como se estaba (si el render lo prendió el carrete, se apaga)
     volver.addEventListener('click', () => {
+      if (galeria) { cierraGaleria(); return; }
       if (estado === 'render') vuelve();
       else if (estado === 'libre' && antes) vuelve();
       else if (estado === 'libre' && activo && window.AtlampaPagina) window.AtlampaPagina.render(false);
@@ -547,6 +549,7 @@
       return NOMBRE_USO[a || ESCENA] || ((document.title.split('·')[1] || '').trim() || 'El modelo');
     }
     function ponRotulo(v) {
+      if (galeria && !v) v = actual;
       const libre = estado === 'libre', n = visibles().length;
       const txt = v ? v.lugar : libre ? (antes && activo ? 'Explorando desde la imagen' : que() + ' · ' + n + (n === 1 ? ' imagen objetivo' : ' imágenes objetivo')) : '';
       rotulo.querySelector('span').textContent = txt;
@@ -579,6 +582,7 @@
     function paso(s) {
       const L = visibles(), v = pendiente || actual, j = v ? L.indexOf(v) : -1;
       const k = j < 0 ? (s > 0 ? 0 : L.length - 1) : (j + s + L.length) % L.length;
+      if (galeria) { abreGaleria(L[k], s); return; }
       ir(L[k]);
       const sig = L[(k + s + L.length) % L.length]; if (sig) setTimeout(() => textura(sig), 2500);   // (la que sigue, ya bajando)
     }
@@ -627,14 +631,14 @@
     function muestraFoto(v) {
       if (!v || !angosta()) { quitaFoto(false); return; }
       const src = 'renders-ia/' + v.n + '.jpg' + VER;
-      fotoV = v; completa = false; ox = oy = mx = my = 0; foto.classList.remove('ia-foto--completa');
+      fotoV = v; completa = galeria; ox = oy = mx = my = 0; foto.classList.toggle('ia-foto--completa', galeria);
       fotoFondo.style.backgroundImage = 'url("' + src + '")';
       const pon = () => {
         if (fotoV !== v) return;
-        ponFoto(escalaToma(), 0, 0, false);   // (igual que la toma que está debajo: no se nota el cambio)
+        if (!galeria) ponFoto(escalaToma(), 0, 0, false);   // (igual que la toma que está debajo: no se nota el cambio)
         foto.classList.add('ia-foto--ver'); document.body.classList.add('ia-foto-ver');
         ponPista();
-        requestAnimationFrame(() => requestAnimationFrame(() => { if (fotoV === v) { ponFoto(escalaVer(), 0, 0, !QUIETO.matches); foto.classList.add('ia-foto--abierta'); } }));
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (fotoV === v) { ponFoto(galeria ? 1 : escalaVer(), 0, 0, !QUIETO.matches); foto.classList.add('ia-foto--abierta'); } }));
       };
       if (fotoImg.getAttribute('src') === src && fotoImg.complete) pon();
       else { fotoImg.onload = pon; fotoImg.src = src; }
@@ -648,6 +652,35 @@
         ponFoto(escalaToma(), 0, 0, true);
         setTimeout(() => { if (!fotoV) foto.classList.remove('ia-foto--ver'); }, 420);
       } else foto.classList.remove('ia-foto--ver');
+    }
+    /* ---------- la galería del cel (2026-12-14, Gabriel: «una interfaz mucho más simple para las imágenes») ----------
+       En un celular (táctil y angosto), tocar una miniatura abre la foto directo, completa, sin prender el render
+       ni volar: armar el render costaba 14–18 s de página trabada en un cel de gama media. Deslizar a los lados =
+       otra foto; tocar = acercar (y arrastrar para recorrerla); deslizar abajo o «Volver» = de vuelta al modelo, tal
+       como estaba. Con el render ya prendido (desde Herramientas) sigue el camino de siempre. */
+    let galeria = false;
+    const galeriaCel = () => window.matchMedia('(pointer: coarse)').matches && angosta();
+    function abreGaleria(v, dir) {
+      if (!v) return;
+      galeria = true; actual = v;
+      minis.forEach((b, i) => b.classList.toggle('activa', VISTAS[i] === v));
+      document.body.classList.add('ia-galeria', 'ia-en-vista');
+      fotoV = null;   // (para que muestraFoto la ponga aunque ya hubiera una)
+      muestraFoto(v);
+      completa = true; foto.classList.add('ia-foto--completa'); ponPista();
+      if (dir) { fotoImg.style.transition = 'none'; fotoImg.style.transform = 'translate3d(' + (dir > 0 ? 40 : -40) + 'px,0,0) scale(1)'; }
+      ponRotulo(v);
+      // la siguiente ya bajando
+      const L = visibles(), j = L.indexOf(v), sig = L[(j + 1) % L.length];
+      if (sig) { const im = new Image(); im.src = 'renders-ia/' + sig.n + '.jpg' + VER; }
+    }
+    function cierraGaleria() {
+      if (!galeria) return;
+      galeria = false; actual = null;
+      quitaFoto(true);
+      minis.forEach(b => b.classList.remove('activa'));
+      document.body.classList.remove('ia-galeria', 'ia-en-vista');
+      ponRotulo(null);
     }
     function alternaCompleta() {
       completa = !completa;
@@ -683,7 +716,7 @@
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 350) { alternaCompleta(); return; }
       const rapido = Math.abs(dx) > 90 && Math.abs(dx) / dt > 0.9;
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) && (completa || rapido)) { paraRecorrido(); paso(dx < 0 ? 1 : -1); return; }
-      if (completa && dy > 90 && Math.abs(dy) > Math.abs(dx)) { paraRecorrido(); salir(); return; }
+      if (completa && dy > 90 && Math.abs(dy) > Math.abs(dx)) { paraRecorrido(); if (galeria) cierraGaleria(); else salir(); return; }
       if (completa) ponFoto(1, 0, 0, true); else ponFoto(escalaVer(), ox, oy, true);
     };
     foto.addEventListener('pointerup', sueltaToque);
