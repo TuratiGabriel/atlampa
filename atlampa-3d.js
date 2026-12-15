@@ -394,7 +394,7 @@ const FRAG = /* glsl */`
 /* ---------- Geometría: acumuladores ---------- */
 class Malla {   // triángulos sueltos (normales planas)
   constructor() { this.p = []; }
-  tri(a, b, c) { this.p.push(...a, ...b, ...c); }
+  tri(a, b, c) { this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }   // (sin «...»: 2026-12-14, más rápido en el cel)
   quad(a, b, c, d) { this.tri(a, b, c); this.tri(a, c, d); }
   geo() {
     const g = new THREE.BufferGeometry();
@@ -405,7 +405,7 @@ class Malla {   // triángulos sueltos (normales planas)
 }
 class Lineas {
   constructor() { this.p = []; }
-  seg(a, b) { this.p.push(...a, ...b); }
+  seg(a, b) { this.p.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
   poli(pts, cerrada) { for (let i = 1; i < pts.length; i++) this.seg(pts[i - 1], pts[i]); if (cerrada && pts.length > 2) this.seg(pts[pts.length - 1], pts[0]); }
   geo() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); return g; }
 }
@@ -2211,16 +2211,19 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   /* (2026-12-14, celular) mientras se toca, se gira o se hace zoom, el fondo espera: en un cel cada tarea cuesta
      0.4–0.8 s y, en medio de un giro, eso es un tirón. Sigue cuando la mano lleva FONDO_QUIETO ms quieta. */
   const FONDO_QUIETO = 900;   // (tMano: arriba, uno solo para todas las escenas)
+  // un solo reloj para la cola (varias tareas que la despiertan a la vez no la corren en paralelo)
+  let tFondo = 0;
+  const agendaFondo = ms => { if (tFondo) return; tFondo = setTimeout(() => { tFondo = 0; fondoPedazo(); }, ms); };
   function fondoPedazo() {
     if (muerto || !FONDO.length) return;
     const quieto = performance.now() - tMano;
-    if (quieto < FONDO_QUIETO) { setTimeout(fondoPedazo, FONDO_QUIETO - quieto + 30); return; }
+    if (quieto < FONDO_QUIETO) { agendaFondo(FONDO_QUIETO - quieto + 30); return; }
     const hasta = performance.now() + 12;
     while (FONDO.length && performance.now() < hasta) corre(FONDO.shift());
     pide();
-    if (FONDO.length) setTimeout(fondoPedazo, 0); else aplicaEstilo();
+    if (FONDO.length) agendaFondo(0); else aplicaEstilo();
   }
-  setTimeout(fondoPedazo, 300);
+  agendaFondo(300);
   /* Revit sin líneas (2026-11-30, Gabriel: «si tienes pura superficie que se une de manera cerrada no hacen falta las
      líneas»): en Plano las caras ya tienen relleno y luz, y las líneas costaban ~5 s al abrir (1.3 millones de
      triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
@@ -2310,8 +2313,8 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
         return;
       }
       aristasPend++;
-      FONDO.push(() => aristasEnHilo(c.g, out => {
-        if (muerto) return;
+      // (el resultado también se arma en la cola de fondo: así espera, como lo demás, a que la mano esté quieta)
+      FONDO.push(() => aristasEnHilo(c.g, out => { if (muerto) return; FONDO.push(() => {
         try {
           if (!c.eg) {
             let eg;
@@ -2323,9 +2326,9 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
         } catch (e) { falla('Aristas del Revit', e); }
         if (--aristasPend === 0) aplicaEstilo();
         pide();
-      }));
+      }); agendaFondo(0); }));
     });
-    setTimeout(fondoPedazo, 0);
+    agendaFondo(0);
   }
   const gBIM = {};
   if (BIM) {
