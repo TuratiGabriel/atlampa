@@ -35,6 +35,11 @@ const falla = (donde, e) => {
   console.error('[Atlampa] ' + donde, e);
   window.dispatchEvent(new CustomEvent('atlampa:falla', { detail: { donde, mensaje: String((e && e.message) || e) } }));
 };
+// la última vez que la mano tocó, giró o hizo zoom (lo usa el trabajo de fondo para no estorbar; 2026-12-14)
+let tMano = -1e9;
+['pointerdown', 'pointermove', 'wheel', 'touchstart', 'touchmove', 'keydown'].forEach(t => window.addEventListener(t, ev => {
+  if (t !== 'pointermove' || ev.buttons || ev.pointerType === 'touch') tMano = performance.now();
+}, { capture: true, passive: true }));
 const imp = (f, fin, aviso) => import('./' + f + (VER ? '?' + VER : '')).then(fin || (m => m), e => { falla(aviso || ('No cargó ' + f), e); return null; });
 const [TEXTO_MOD, AUTOS, EXTRAS, VIVIENDA4_MOD, CULTURA_DET, PERSONAS_MOD, PERSONAS_DAT] = await Promise.all([
   imp('atlampa-texto.js'),   // textos 3D hundidos (utilidad compartida)
@@ -2203,8 +2208,13 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const corre = t => { try { t(); } catch (e) { falla('Trabajo de fondo', e); } };
   if (/[?&]falla=fondo\b/.test(location.search)) FONDO.push(() => { throw new Error('falla de prueba (?falla=fondo)'); });
   function fondoYa() { while (FONDO.length) corre(FONDO.shift()); if (!fondoEstilo) { fondoEstilo = true; queueMicrotask(() => { fondoEstilo = false; aplicaEstilo(); pide(); }); } }
+  /* (2026-12-14, celular) mientras se toca, se gira o se hace zoom, el fondo espera: en un cel cada tarea cuesta
+     0.4–0.8 s y, en medio de un giro, eso es un tirón. Sigue cuando la mano lleva FONDO_QUIETO ms quieta. */
+  const FONDO_QUIETO = 900;   // (tMano: arriba, uno solo para todas las escenas)
   function fondoPedazo() {
     if (muerto || !FONDO.length) return;
+    const quieto = performance.now() - tMano;
+    if (quieto < FONDO_QUIETO) { setTimeout(fondoPedazo, FONDO_QUIETO - quieto + 30); return; }
     const hasta = performance.now() + 12;
     while (FONDO.length && performance.now() < hasta) corre(FONDO.shift());
     pide();
@@ -2262,18 +2272,59 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
     return g;
   }
+  /* (2026-12-14, celular) Las aristas de cada grupo del Revit se calculan en otro hilo (atlampa-aristas-hilo.js):
+     en un cel de gama media cada grupo costaba 0.6–1.1 s seguidos y, ya «listo» el modelo, la página se trababa
+     ~10 s a ratos justo cuando uno empieza a girar. El resultado es el mismo EdgesGeometry (35°); si el hilo no
+     existe o falla, se calcula aquí como antes. */
+  let hiloAristas = null, hiloN = 0;
+  const hiloEspera = new Map();
+  try {
+    hiloAristas = new Worker(new URL('./atlampa-aristas-hilo.js' + (VER ? '?' + VER : ''), import.meta.url), { type: 'module' });
+    hiloAristas.onmessage = ev => { const f = hiloEspera.get(ev.data.id); hiloEspera.delete(ev.data.id); if (f) f(ev.data.out); };
+    hiloAristas.onerror = () => { hiloAristas = null; const f = [...hiloEspera.values()]; hiloEspera.clear(); f.forEach(x => x(null)); };
+  } catch (e) { hiloAristas = null; }
+  function aristasEnHilo(geo, listo) {
+    if (!hiloAristas) { listo(null); return; }
+    const pos = geo.attributes.position, ix = geo.index;
+    const p = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) { p[i * 3] = pos.getX(i); p[i * 3 + 1] = pos.getY(i); p[i * 3 + 2] = pos.getZ(i); }
+    const idx = ix ? new Uint32Array(ix.array) : null, id = ++hiloN;
+    hiloEspera.set(id, listo);
+    hiloAristas.postMessage({ id, pos: p, idx, ang: 35 }, idx ? [p.buffer, idx.buffer] : [p.buffer]);
+  }
+  let aristasPend = 0;
   function lineasRevit() {
     if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
-    REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => FONDO.push(() => {
-      if (!c.eg) {
-        let eg = new THREE.EdgesGeometry(c.g, 35);
+    REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => {
+      const pon = () => {
+        ponGeos(g, { eg: c.eg }, papel, ap, false, true);
+        const ar = g.children[g.children.length - 1];
+        if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
+      };
+      const arma = eg => {
         if (/^revit-[a-z]+-railings-/.test(g.name)) { const r = raleaBalaustres(eg); eg.dispose(); eg = r; }
         c.eg = pareja(eg); c.eg.userData.fija = true;
+      };
+      if (c.eg || !hiloAristas) {
+        FONDO.push(() => { if (!c.eg) arma(new THREE.EdgesGeometry(c.g, 35)); pon(); });
+        return;
       }
-      ponGeos(g, { eg: c.eg }, papel, ap, false, true);
-      const ar = g.children[g.children.length - 1];
-      if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
-    }));
+      aristasPend++;
+      FONDO.push(() => aristasEnHilo(c.g, out => {
+        if (muerto) return;
+        try {
+          if (!c.eg) {
+            let eg;
+            if (out) { eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(out, 3)); }
+            else eg = new THREE.EdgesGeometry(c.g, 35);
+            arma(eg);
+          }
+          pon();
+        } catch (e) { falla('Aristas del Revit', e); }
+        if (--aristasPend === 0) aplicaEstilo();
+        pide();
+      }));
+    });
     setTimeout(fondoPedazo, 0);
   }
   const gBIM = {};
