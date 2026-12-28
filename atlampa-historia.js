@@ -2410,6 +2410,7 @@ export async function crea(api) {
   /* ---------- 4. HTML: tarjeta, rótulos, navegación ---------- */
   const capa = document.createElement('div'); capa.className = 'hist-capa'; capa.hidden = true;
   capa.innerHTML = '<div class="hist-rotulos"></div><aside class="hist-tarjeta" aria-live="polite"></aside>' +
+    '<button type="button" class="hist-datos" aria-pressed="false">Datos</button>' +
     '<nav class="hist-nav" aria-label="Slides de la presentación"><button type="button" class="hist-nav-flecha" data-hist="anterior" aria-label="Slide anterior">‹ Anterior</button>' +
     '<ol class="hist-nav-lista">' + GUION.map((s, i) => (i === 0 || etapaDe(i) !== etapaDe(i - 1) ? '<li class="hist-nav-etapa" aria-hidden="true">Etapa ' + etapaDe(i) + '</li>' : '') +
       '<li data-etapa="' + etapaDe(i) + '"><button type="button" data-hist-ir="' + i + '" title="' + s.titulo + '"><span>' + String(i + 1).padStart(2, '0') + '</span><i class="tt"> ' + s.titulo + '</i></button></li>').join('') + '</ol>' +
@@ -2541,7 +2542,15 @@ export async function crea(api) {
   const capaRot = capa.querySelector('.hist-rotulos'), tarjeta = capa.querySelector('.hist-tarjeta'), cargaEl = capa.querySelector('.hist-carga');
   if (FICHA_SIN_MARCO) tarjeta.classList.add('hist-tarjeta--libre');
   // el visor captura el puntero al arrastrar: en los botones y la tarjeta, el clic es de la presentación
-  capa.addEventListener('pointerdown', ev => { if (ev.target.closest('.hist-nav, .hist-tarjeta')) ev.stopPropagation(); });
+  capa.addEventListener('pointerdown', ev => { if (ev.target.closest('.hist-nav, .hist-tarjeta, .hist-datos')) ev.stopPropagation(); });
+  /* (2026-12-15, Gabriel, celular: «no poner nada de datos y dejarlo como un botón que diga Datos») en el cel la ficha
+     no sale sola: «Datos» la abre y la cierra, y lo que se elige se queda al cambiar de lámina */
+  const celular = () => window.matchMedia('(max-width: 820px)').matches;
+  const btnDatos = capa.querySelector('.hist-datos');
+  btnDatos.addEventListener('click', () => {
+    const si = !capa.classList.contains('hist-capa--datos');
+    capa.classList.toggle('hist-capa--datos', si); btnDatos.setAttribute('aria-pressed', String(si));
+  });
   capa.addEventListener('wheel', ev => { if (ev.target.closest('.hist-tarjeta')) ev.stopPropagation(); });
   capa.addEventListener('click', ev => {
     const b = ev.target.closest('[data-hist], [data-hist-ir]');
@@ -2747,7 +2756,10 @@ export async function crea(api) {
   function objetivo(cs, conTarjeta, sinFicha) {
     const az = cs.az === 'norte' || cs.az == null ? AZ_NORTE : cs.az, el = cs.el == null ? 60 : cs.el;
     // una vista fija (calibrada contra una captura): centro [u, v, z] y h (la mitad del alto visible, en m)
-    if (cs.centro) { const p = V3(...cs.centro); return { c: [p.x, p.y, p.z], h: cs.h, az, el }; }
+    const enCel = celular(), aspV = trabajo.clientWidth / Math.max(1, trabajo.clientHeight);
+    // (2026-12-15) en el cel vertical, una vista fija calibrada en horizontal se abre hasta ver lo mismo de ancho
+    if (cs.centro) { const p = V3(...cs.centro), f = enCel && aspV < 1 ? Math.min(2.6, Math.max(1, 1.1 / aspV)) : 1; return { c: [p.x, p.y, p.z], h: cs.h * f, az, el }; }
+    if (enCel) { conTarjeta = false; sinFicha = true; }   // (en el cel la ficha va escondida tras «Datos»)
     const k = cs.encuadre === 'colonia' || !cs.encuadre ? CAJA_LIM : cs.encuadre;
     const a = az * RAD, e = el * RAD;
     const d = new THREE.Vector3(Math.sin(a) * Math.cos(e), -Math.sin(e), -Math.cos(a) * Math.cos(e));
@@ -2779,6 +2791,9 @@ export async function crea(api) {
     idx = n;
     { const gN = raizG.children.find(o => o.name === 'nombres'); if (gN) gN.visible = etapaDe(n) !== 1; }   // los nombres de las calles del predio: no a escala colonia
     [].forEach.call(capa.querySelectorAll('[data-hist-ir]'), b => b.setAttribute('aria-current', String(+b.getAttribute('data-hist-ir') === n)));
+    // (2026-12-15) la línea de tiempo, con la lámina actual al centro (en el cel no cabe entera)
+    { const b = capa.querySelector('[data-hist-ir="' + n + '"]'), nv = capa.querySelector('.hist-nav');
+      if (b && nv && nv.scrollWidth > nv.clientWidth + 2) nv.scrollTo({ left: b.offsetLeft + b.offsetWidth / 2 - nv.clientWidth / 2, behavior: quieto.matches ? 'auto' : 'smooth' }); }
     [].forEach.call(capa.querySelectorAll('.hist-nav-lista li[data-etapa]'), li => li.classList.toggle('en-etapa', +li.getAttribute('data-etapa') === etapaDe(n)));
     // si los nombres no caben a la izquierda de la brújula, sólo la slide actual lleva el suyo
     const nav = capa.querySelector('.hist-nav'), hud = document.querySelector('.hud-camara');

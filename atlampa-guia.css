@@ -23,12 +23,27 @@ body.en-guia .ia-barra, body.en-guia .ia-rotulo, body.modo-presentacion .ia-barr
 body.en-elevacion .ia-barra{ display:none !important; }
 /* aislado: el carrete con las imágenes de ese uso y el rótulo (Herramientas no: el aislado tiene su barra) */
 body.aislado .ia-mas{ display:none !important; }
+/* (2026-12-13) capas en el celular, de atrás hacia adelante, sin encimes: modelo · foto del render · carrete y
+   rótulo · datos (con su fondo: lo de atrás no se puede tocar) · el rótulo otra vez, para que «Datos» lo cierre.
+   Con los datos abiertos, el carrete se va (la × del panel quedaba debajo de las miniaturas). */
+.hud-datos-capa{ position:fixed !important; z-index:6 !important; }
+body.con-datos .ia-rotulo{ z-index:7 !important; }
+body.con-datos .ia-barra, body.con-datos .guia-pista, body.con-datos .ia-rotulo__texto{ opacity:0 !important; pointer-events:none !important; }
+body.con-datos .ia-datos{ background:rgba(255,255,255,.16) !important; border-color:rgba(255,255,255,.5) !important; color:#fff !important; }
+body.menu-abierto .ia-mas{ background:rgba(255,255,255,.16) !important; border-color:rgba(255,255,255,.5) !important; color:#fff !important; }
+/* modo presentación sin teclado: un solo botón tenue para que vuelvan los botones (arriba a la izquierda: abajo va
+   la línea de tiempo de la historia y a la derecha la brújula) */
+.hud-muestra{ display:none; position:fixed; z-index:8; left:calc(12px + env(safe-area-inset-left)); top:calc(12px + env(safe-area-inset-top));
+  width:36px; height:36px; padding:0; place-items:center; border-radius:50%; cursor:pointer; opacity:.55;
+  background:rgba(14,16,18,.38); border:1px solid rgba(255,255,255,.22); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+.hud-muestra svg{ width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6; }
+@media (pointer:coarse), (max-width:820px){ body.modo-presentacion .hud-muestra{ display:grid; } }
 /* lo que ahora vive en el rótulo ya no va suelto: el punto de datos y la línea de atajos */
 body.menu-simple .hud-dato-punto, body.menu-simple .ad-ayuda{ display:none !important; }
 
 /* ---------- todos los botones, con las proporciones del carrete ----------
    bajos (30 px; 28 en el celular), translúcidos, borde fino, letra chica */
-.hud-menu__t, .hud-presentacion, .hud-salir, .ia-paso, .ia-volver, .ia-mas, .ia-datos, .ia-rotulo__texto, .guia__saltar, .ad-zoom__b{
+.hud-menu__t, .hud-presentacion, .hud-salir, .ia-paso, .ia-volver, .ia-mas, .ia-datos, .ia-rotulo__texto, .ad-zoom__b{
   box-sizing:border-box !important; min-height:0 !important; height:30px !important; padding:0 10px !important;
   display:inline-flex !important; align-items:center; gap:7px !important;
   background:rgba(14,16,18,.38) !important; border:1px solid rgba(255,255,255,.14) !important; border-radius:7px !important;
@@ -40,13 +55,13 @@ body.menu-simple .hud-dato-punto, body.menu-simple .ad-ayuda{ display:none !impo
 .ia-paso{ font-size:17px !important; font-weight:300 !important; }
 .hud-menu[open] > .hud-menu__t, .hud-presentacion[aria-pressed="true"]{ background:rgba(255,255,255,.16) !important; border-color:rgba(255,255,255,.5) !important; color:#fff !important; }
 @media (hover:hover){
-  .hud-menu__t:hover, .hud-presentacion:hover, .hud-salir:hover, .ia-paso:hover, .ia-volver:hover, .ia-mas:hover, .ia-datos:hover, .guia__saltar:hover, .ad-zoom__b:hover{ border-color:rgba(255,255,255,.55) !important; color:#fff !important; }
+  .hud-menu__t:hover, .hud-presentacion:hover, .hud-salir:hover, .ia-paso:hover, .ia-volver:hover, .ia-mas:hover, .ia-datos:hover, .ad-zoom__b:hover{ border-color:rgba(255,255,255,.55) !important; color:#fff !important; }
 }
 .ia-rotulo__texto{ cursor:default; color:#fff !important; font-weight:300 !important; font-size:13px !important; padding:0 11px !important; max-width:min(440px, 100%); }
 .ia-rotulo__texto span{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hud-barra{ gap:4px !important; }
 @media (max-width:820px){
-  .hud-menu__t, .hud-presentacion, .hud-salir, .ia-paso, .ia-volver, .ia-mas, .ia-datos, .ia-rotulo__texto, .guia__saltar, .ad-zoom__b{ height:28px !important; font-size:11.5px !important; }
+  .hud-menu__t, .hud-presentacion, .hud-salir, .ia-paso, .ia-volver, .ia-mas, .ia-datos, .ia-rotulo__texto, .ad-zoom__b{ height:28px !important; font-size:11.5px !important; }
   .hud-presentacion.hud-icono, .ad-zoom__b, .ia-paso{ width:28px; }
   .ia-rotulo__texto{ font-size:12.5px !important; }
   /* la barra de menús, cuando se abre, sube encima del rótulo */
@@ -59,42 +74,38 @@ body.menu-simple .hud-dato-punto, body.menu-simple .ad-ayuda{ display:none !impo
 body.en-guia .hud-cabeza, body.en-guia .hud-barra, body.en-guia .hud-ficha, body.en-guia .hud-camara, body.en-guia .hud-dato-punto,
 body.en-guia .ad-ayuda, body.en-guia .ad-etiqueta, body.en-guia .ad-cambios, body.en-guia .circ-hud, body.en-guia [class*="circulacion-hud"]{
   opacity:0 !important; pointer-events:none !important; }
-.guia{ position:fixed; inset:0; z-index:7; pointer-events:none; display:none; }
-.guia.guia--ver{ display:block; }
-.guia__barras{ position:absolute; top:calc(14px + env(safe-area-inset-top)); left:var(--gutter, 40px); right:120px; display:flex; gap:5px; max-width:520px; }
-.guia__barras i{ flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.28); overflow:hidden; }
-.guia__barras b{ display:block; height:100%; width:0; background:#fff; }
-.guia__saltar{ all:unset; pointer-events:auto; cursor:pointer; position:absolute; top:calc(6px + env(safe-area-inset-top)); right:var(--gutter, 40px);
-  padding:8px 14px; border-radius:999px; background:rgba(14,16,18,.6); border:1px solid rgba(255,255,255,.3); color:#fff;
-  font:400 13px/1 var(--font-display, system-ui); letter-spacing:.02em; }
-.guia__saltar:hover, .guia__saltar:focus-visible{ border-color:#fff; }
-.guia__texto{ position:absolute; left:var(--gutter, 40px); bottom:44px; max-width:520px; color:#fff; text-shadow:0 1px 12px rgba(0,0,0,.55); }
-.guia__texto--ver{ animation:guia-sube .55s var(--ease-ui, ease); }
-.guia__k{ margin:0 0 6px; font:500 12px/1 var(--font-display, system-ui); letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.78); }
-.guia__t{ margin:0; font:300 28px/1.2 var(--font-display, system-ui); letter-spacing:.005em; }
+/* la intro: el video de 10 s encima de todo (también de la pantalla de carga, que espera debajo) */
+.guia-video{ position:fixed; inset:0; z-index:21; background:#000; transition:opacity .45s var(--ease-ui, ease); cursor:pointer; }
+.guia-video video{ width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
+.guia-video--sale{ opacity:0; pointer-events:none; }
 
 @media (max-width:820px){
   .hud-camara{ bottom:calc(92px + env(safe-area-inset-bottom)) !important; right:12px !important; }
   body.menu-abierto .hud-camara{ bottom:calc(126px + env(safe-area-inset-bottom)) !important; }
   body.con-render .hud-camara{ bottom:auto !important; top:112px; right:12px !important; }
-  .guia__barras{ left:16px; right:96px; }
-  .guia__saltar{ right:16px; }
-  .guia__texto{ left:16px; right:16px; bottom:calc(36px + env(safe-area-inset-bottom)); }
-  .guia__t{ font-size:21px; }
 }
 @media (prefers-reduced-motion:reduce){
-  body.guia-llama .ia-barra__lista, .guia-pista, .guia__texto--ver{ animation:none; }
+  body.guia-llama .ia-barra__lista, .guia-pista{ animation:none; }
 }
 
-/* ---------- pantalla de carga: la elevación de la vivienda con el haz ---------- */
-.guia-carga{ position:fixed; inset:0; z-index:20; background:#08090b; display:block; transition:opacity .65s var(--ease-ui, ease); }
+/* ---------- pantalla de carga: un tramo de 6 × 3 módulos con el haz (sólo CSS, 2026-12-13) ---------- */
+.guia-carga{ position:fixed; inset:0; z-index:20; background:#08090b; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+  transition:opacity .4s var(--ease-ui, ease); }
 .guia-carga--sale{ opacity:0; pointer-events:none; }
 .guia-carga--fuera{ display:none; }
-.guia-carga__lienzo{ position:absolute; inset:0; width:100%; height:100%; display:block; }
-.guia-carga__pie{ position:absolute; left:0; right:0; bottom:calc(14% + env(safe-area-inset-bottom)); display:flex; flex-direction:column; align-items:center; gap:6px;
-  color:#fff; font-family:var(--font-display, system-ui); }
-.guia-carga__pie b{ font-weight:300; font-size:26px; letter-spacing:.02em; }
-.guia-carga__pie span{ font-size:12px; letter-spacing:.08em; color:rgba(255,255,255,.55); }
+.guia-carga__mod{ display:grid; grid-template-columns:repeat(6, 16px); grid-auto-rows:9px; gap:2px; }
+.guia-carga__mod i{ position:relative; border:1px solid rgba(255,255,255,.14); background:#0c0d0f; }
+/* el haz: rosa que se apaga despacio y una cabeza blanca; cada módulo, a su turno (--i de --n) */
+.guia-carga__mod i::before, .guia-carga__mod i::after{ content:""; position:absolute; inset:-1px; opacity:0;
+  animation:1.6s linear infinite; animation-delay:calc(var(--i) * 1.6s / var(--n) - 1.6s); }
+.guia-carga__mod i::before{ background:rgba(255,92,176,.72); animation-name:guia-haz; }
+.guia-carga__mod i::after{ background:#fff; box-shadow:0 0 6px #fff; animation-name:guia-cabeza; }
+@keyframes guia-haz{ 0%{ opacity:1; } 55%{ opacity:.12; } 100%{ opacity:.12; } }
+@keyframes guia-cabeza{ 0%{ opacity:1; } 7%{ opacity:0; } 100%{ opacity:0; } }
+.guia-carga__pie{ display:flex; flex-direction:column; align-items:center; gap:4px; color:#fff; font-family:var(--font-display, system-ui); }
+.guia-carga__pie b{ font-weight:300; font-size:15px; letter-spacing:.06em; }
+.guia-carga__pie span{ font-size:10.5px; letter-spacing:.08em; color:rgba(255,255,255,.5); }
+@media (prefers-reduced-motion:reduce){ .guia-carga__mod i::before, .guia-carga__mod i::after{ animation:none; } }
 /* (la barra de carga de siempre queda debajo: la pantalla nueva lee su avance) */
 
 /* ---------- minimapa: chico y tenue; tocarlo lo abre ---------- */
@@ -151,4 +162,64 @@ body.ia-en-vista .ia-barra{ opacity:.42; }
   .ia-mini__uso{ font-size:9px; left:5px; bottom:4px; }
   .ia-rotulo{ bottom:96px !important; }
   .guia-pista{ bottom:106px; }
+}
+
+/* ---------- celular, ronda 7 (2026-12-15, Gabriel) ----------
+   · sin «Herramientas»: la barra de herramientas va siempre a la vista, sobre el rótulo;
+   · sin el menú de las partes (Propuesto): tocar una parte en el modelo la aísla y arriba sale su nombre con ‹;
+   · Capas sin Vivienda; Vista sin Perspectiva, Planta ni «Restablecer como al abrir»; sin «Salir» en el aislado. */
+.hud-regresa{ display:none; }
+@media (max-width:820px){
+  .ia-mas{ display:none !important; }
+  body.menu-simple:not(.aislado):not(.ia-foto-ver):not(.modo-presentacion):not(.en-guia) .hud-barra:not(.hud-barra--aislado){ display:flex !important; }
+  .hud-barra details.hud-menu:has(> summary[title="Propuesto"]){ display:none !important; }
+  .hud-barra [data-capa="modulos"], .hud-barra [data-capa="perspectiva"], .hud-barra [data-capa="planta"],
+  .hud-barra [data-restablece], .hud-barra .hud-panel__t:has(+ [data-restablece]), .hud-barra [data-aisla-sale]{ display:none !important; }
+  body.menu-simple .hud-camara{ bottom:calc(126px + env(safe-area-inset-bottom)) !important; }
+  /* el nombre de lo aislado, en chico bajo el carrete, con la flecha para regresar a todo el proyecto */
+  .hud-regresa:not([hidden]){ display:inline-flex; position:fixed; z-index:5; left:12px; top:calc(env(safe-area-inset-top) + var(--regresa-top, 95px));
+    align-items:center; gap:7px; height:28px; padding:0 11px 0 8px; border-radius:7px; cursor:pointer;
+    background:rgba(14,16,18,.38); border:1px solid rgba(255,255,255,.14); color:#fff; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    font:400 11.5px/1 var(--font-display, system-ui); letter-spacing:.02em; }
+  .hud-regresa span{ font-size:18px; font-weight:300; line-height:1; margin-top:-2px; }
+  .hud-regresa b{ font-weight:400; }
+  body.ia-foto-ver .hud-regresa, body.modo-presentacion .hud-regresa, body.en-guia .hud-regresa, body.con-datos .hud-regresa,
+  body.modo-historia .hud-regresa{ display:none !important; }
+}
+
+/* ---------- modo historia en el cel (2026-12-15, Gabriel: «texto optimizado, formato vertical, animaciones que
+   quepan; los datos, en un botón que los despliega y los apaga; la línea de tiempo desde la primera») ---------- */
+.hist-datos{ display:none; }
+@media (max-width:820px){
+  .hist-datos{ display:inline-flex; align-items:center; position:absolute; z-index:2; left:12px; bottom:calc(60px + env(safe-area-inset-bottom));
+    height:28px; padding:0 12px; pointer-events:auto; cursor:pointer; border-radius:7px; color:rgba(255,255,255,.9);
+    background:rgba(14,16,18,.5); border:1px solid rgba(255,255,255,.18); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    font:400 11.5px/1 var(--font-display, system-ui); letter-spacing:.02em; }
+  .hist-capa--datos .hist-datos{ background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.5); color:#fff; }
+  .hist-capa:has(.hist-tarjeta:empty) .hist-datos{ display:none; }
+  /* la ficha: escondida; con «Datos», una hoja abajo que se recorre con el dedo */
+  .hist-capa:not(.hist-capa--datos) .hist-tarjeta{ display:none !important; }
+  .hist-capa--datos .hist-tarjeta, .hist-capa--datos .hist-tarjeta--libre{ left:12px; right:12px; top:auto; bottom:calc(98px + env(safe-area-inset-bottom)); margin:0;
+    width:auto; height:auto; max-height:56vh; overflow:auto; padding:18px 16px 16px; border:1px solid rgba(255,255,255,.2); border-radius:8px;
+    background:rgba(5,5,5,.9); text-shadow:none; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+  .hist-capa--datos .hist-tarjeta--libre::before{ display:none; }
+  .hist-titulo{ font-size:22px; margin-bottom:10px; }
+  .hist-texto{ font-size:12px; margin-bottom:14px; }
+  .hist-cifras dd{ font-size:18px; }
+  .hist-cifras div{ padding:9px 10px 8px; }
+  /* los rótulos sobre el mapa, a la escala del teléfono */
+  .hist-rotulo .t{ font-size:11px; gap:2px; }
+  .hist-rotulo .t small{ font-size:8px; }
+  .hist-rotulo .t b{ font-size:8.5px; }
+  .hist-rotulo--calle .t{ font-size:8.5px; letter-spacing:.14em; }
+  .hist-rotulo--cifra .t span{ font-size:28px; }
+  .hist-rotulo--factor .t span{ font-size:9.5px; }
+  .hist-rotulos{ --tiro-h:13px; }
+  /* la línea de tiempo: de orilla a orilla, se desliza con el dedo y empieza en la 01 */
+  .hist-nav{ left:8px; right:8px; bottom:calc(12px + env(safe-area-inset-bottom)); transform:none; overflow-x:auto; overscroll-behavior-x:contain;
+    scrollbar-width:none; opacity:1; }
+  .hist-nav::-webkit-scrollbar{ display:none; }
+  .hist-nav-flecha{ display:none !important; }
+  .hist-nav-lista .tt{ display:none; }
+  .hist-nav-lista button{ padding:7px 8px; }
 }

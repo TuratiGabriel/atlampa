@@ -35,6 +35,11 @@ const falla = (donde, e) => {
   console.error('[Atlampa] ' + donde, e);
   window.dispatchEvent(new CustomEvent('atlampa:falla', { detail: { donde, mensaje: String((e && e.message) || e) } }));
 };
+// la última vez que la mano tocó, giró o hizo zoom (lo usa el trabajo de fondo para no estorbar; 2026-12-14)
+let tMano = -1e9;
+['pointerdown', 'pointermove', 'wheel', 'touchstart', 'touchmove', 'keydown'].forEach(t => window.addEventListener(t, ev => {
+  if (t !== 'pointermove' || ev.buttons || ev.pointerType === 'touch') tMano = performance.now();
+}, { capture: true, passive: true }));
 const imp = (f, fin, aviso) => import('./' + f + (VER ? '?' + VER : '')).then(fin || (m => m), e => { falla(aviso || ('No cargó ' + f), e); return null; });
 const [TEXTO_MOD, AUTOS, EXTRAS, VIVIENDA4_MOD, CULTURA_DET, PERSONAS_MOD, PERSONAS_DAT] = await Promise.all([
   imp('atlampa-texto.js'),   // textos 3D hundidos (utilidad compartida)
@@ -389,7 +394,7 @@ const FRAG = /* glsl */`
 /* ---------- Geometría: acumuladores ---------- */
 class Malla {   // triángulos sueltos (normales planas)
   constructor() { this.p = []; }
-  tri(a, b, c) { this.p.push(...a, ...b, ...c); }
+  tri(a, b, c) { this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }   // (sin «...»: 2026-12-14, más rápido en el cel)
   quad(a, b, c, d) { this.tri(a, b, c); this.tri(a, c, d); }
   geo() {
     const g = new THREE.BufferGeometry();
@@ -400,7 +405,7 @@ class Malla {   // triángulos sueltos (normales planas)
 }
 class Lineas {
   constructor() { this.p = []; }
-  seg(a, b) { this.p.push(...a, ...b); }
+  seg(a, b) { this.p.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
   poli(pts, cerrada) { for (let i = 1; i < pts.length; i++) this.seg(pts[i - 1], pts[i]); if (cerrada && pts.length > 2) this.seg(pts[pts.length - 1], pts[0]); }
   geo() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); return g; }
 }
@@ -2203,14 +2208,22 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
   const corre = t => { try { t(); } catch (e) { falla('Trabajo de fondo', e); } };
   if (/[?&]falla=fondo\b/.test(location.search)) FONDO.push(() => { throw new Error('falla de prueba (?falla=fondo)'); });
   function fondoYa() { while (FONDO.length) corre(FONDO.shift()); if (!fondoEstilo) { fondoEstilo = true; queueMicrotask(() => { fondoEstilo = false; aplicaEstilo(); pide(); }); } }
+  /* (2026-12-14, celular) mientras se toca, se gira o se hace zoom, el fondo espera: en un cel cada tarea cuesta
+     0.4–0.8 s y, en medio de un giro, eso es un tirón. Sigue cuando la mano lleva FONDO_QUIETO ms quieta. */
+  const FONDO_QUIETO = 900;   // (tMano: arriba, uno solo para todas las escenas)
+  // un solo reloj para la cola (varias tareas que la despiertan a la vez no la corren en paralelo)
+  let tFondo = 0;
+  const agendaFondo = ms => { if (tFondo) return; tFondo = setTimeout(() => { tFondo = 0; fondoPedazo(); }, ms); };
   function fondoPedazo() {
     if (muerto || !FONDO.length) return;
+    const quieto = performance.now() - tMano;
+    if (quieto < FONDO_QUIETO) { agendaFondo(FONDO_QUIETO - quieto + 30); return; }
     const hasta = performance.now() + 12;
     while (FONDO.length && performance.now() < hasta) corre(FONDO.shift());
     pide();
-    if (FONDO.length) setTimeout(fondoPedazo, 0); else aplicaEstilo();
+    if (FONDO.length) agendaFondo(0); else aplicaEstilo();
   }
-  setTimeout(fondoPedazo, 300);
+  agendaFondo(300);
   /* Revit sin líneas (2026-11-30, Gabriel: «si tienes pura superficie que se une de manera cerrada no hacen falta las
      líneas»): en Plano las caras ya tienen relleno y luz, y las líneas costaban ~5 s al abrir (1.3 millones de
      triángulos). Sólo en Rayado (caras negras: sin líneas no se ve nada) se calculan, en el fondo, al elegirlo. */
@@ -2262,19 +2275,60 @@ const luz = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
     return g;
   }
+  /* (2026-12-14, celular) Las aristas de cada grupo del Revit se calculan en otro hilo (atlampa-aristas-hilo.js):
+     en un cel de gama media cada grupo costaba 0.6–1.1 s seguidos y, ya «listo» el modelo, la página se trababa
+     ~10 s a ratos justo cuando uno empieza a girar. El resultado es el mismo EdgesGeometry (35°); si el hilo no
+     existe o falla, se calcula aquí como antes. */
+  let hiloAristas = null, hiloN = 0;
+  const hiloEspera = new Map();
+  try {
+    hiloAristas = new Worker(new URL('./atlampa-aristas-hilo.js' + (VER ? '?' + VER : ''), import.meta.url), { type: 'module' });
+    hiloAristas.onmessage = ev => { const f = hiloEspera.get(ev.data.id); hiloEspera.delete(ev.data.id); if (f) f(ev.data.out); };
+    hiloAristas.onerror = () => { hiloAristas = null; const f = [...hiloEspera.values()]; hiloEspera.clear(); f.forEach(x => x(null)); };
+  } catch (e) { hiloAristas = null; }
+  function aristasEnHilo(geo, listo) {
+    if (!hiloAristas) { listo(null); return; }
+    const pos = geo.attributes.position, ix = geo.index;
+    const p = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) { p[i * 3] = pos.getX(i); p[i * 3 + 1] = pos.getY(i); p[i * 3 + 2] = pos.getZ(i); }
+    const idx = ix ? new Uint32Array(ix.array) : null, id = ++hiloN;
+    hiloEspera.set(id, listo);
+    hiloAristas.postMessage({ id, pos: p, idx, ang: 35 }, idx ? [p.buffer, idx.buffer] : [p.buffer]);
+  }
+  let aristasPend = 0;
   function lineasRevit() {
     if (!CON_LINEAS() || !REVIT_SIN_LINEAS.length) return;
-    REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => FONDO.push(() => {
-      if (!c.eg) {
-        let eg = new THREE.EdgesGeometry(c.g, 35);
+    REVIT_SIN_LINEAS.splice(0).forEach(({ c, g, papel, ap }) => {
+      const pon = () => {
+        ponGeos(g, { eg: c.eg }, papel, ap, false, true);
+        const ar = g.children[g.children.length - 1];
+        if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
+      };
+      const arma = eg => {
         if (/^revit-[a-z]+-railings-/.test(g.name)) { const r = raleaBalaustres(eg); eg.dispose(); eg = r; }
         c.eg = pareja(eg); c.eg.userData.fija = true;
+      };
+      if (c.eg || !hiloAristas) {
+        FONDO.push(() => { if (!c.eg) arma(new THREE.EdgesGeometry(c.g, 35)); pon(); });
+        return;
       }
-      ponGeos(g, { eg: c.eg }, papel, ap, false, true);
-      const ar = g.children[g.children.length - 1];
-      if (reparteSub && SUBUSOS[ap] && ar && ar.isLineSegments) reparteSub(ar, SUBUSOS[ap], g.name, ap);
-    }));
-    setTimeout(fondoPedazo, 0);
+      aristasPend++;
+      // (el resultado también se arma en la cola de fondo: así espera, como lo demás, a que la mano esté quieta)
+      FONDO.push(() => aristasEnHilo(c.g, out => { if (muerto) return; FONDO.push(() => {
+        try {
+          if (!c.eg) {
+            let eg;
+            if (out) { eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(out, 3)); }
+            else eg = new THREE.EdgesGeometry(c.g, 35);
+            arma(eg);
+          }
+          pon();
+        } catch (e) { falla('Aristas del Revit', e); }
+        if (--aristasPend === 0) aplicaEstilo();
+        pide();
+      }); agendaFondo(0); }));
+    });
+    agendaFondo(0);
   }
   const gBIM = {};
   if (BIM) {

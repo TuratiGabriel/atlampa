@@ -262,6 +262,15 @@
       actualizaCambios();
     }
   }
+  // (2026-12-13, Gabriel) en el celular no hay F8: con todo escondido queda un solo botón, tenue, para volver a verlos
+  var muestraHud = document.createElement('button');
+  muestraHud.type = 'button';
+  muestraHud.className = 'hud-muestra';
+  muestraHud.setAttribute('aria-label', 'Mostrar los botones');
+  muestraHud.title = 'Mostrar los botones';
+  muestraHud.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  muestraHud.addEventListener('click', function (ev) { ev.stopPropagation(); ponModoPresentacion(false); });
+  document.body.appendChild(muestraHud);
   window.AtlampaPresentacion = {
     activar: function () { ponModoPresentacion(true); },
     desactivar: function () { ponModoPresentacion(false); },
@@ -582,6 +591,26 @@
   var detalleUso = { etapa: 'predio', piso: null, zona: null, separacion: 0 };
   var leyendaV4 = null, azAntesMuro = null;
   var NOMBRE_USO = { vivienda: 'Vivienda', comercio: 'Mercado', 'nave-norte': 'Nave norte', industria: 'Industria', cultura: 'Arte y cultura', aro: 'Aro', paisajismo: 'Paisajismo', estacionamiento: 'Estacionamiento' };
+  /* (2026-12-15) en el cel, lo aislado (o el apartado) se nombra en chico bajo las imágenes objetivo, con una flecha
+     a la izquierda que regresa a todo el proyecto: sin «Salir» ni menú de partes */
+  var celularUI = function () { return window.matchMedia('(max-width: 820px)').matches; };
+  var regresaTodo = document.createElement('button');
+  regresaTodo.type = 'button';
+  regresaTodo.className = 'hud-regresa';
+  regresaTodo.hidden = true;
+  regresaTodo.innerHTML = '<span aria-hidden="true">‹</span><b></b>';
+  regresaTodo.addEventListener('click', function () {
+    if (yendo) return;
+    if (aislado) saleAislado();
+    if (ESCENA !== 'general') ir('general');
+  });
+  document.body.appendChild(regresaTodo);
+  function ponRegresa() {
+    var que = aislado || (ESCENA !== 'general' ? ESCENA : null);
+    var nombre = que === 'vivienda' ? 'Vivienda' : que === 'nave-norte' ? 'Nave norte' : (NOMBRES[que] || null);
+    regresaTodo.hidden = !nombre;
+    if (nombre) { regresaTodo.querySelector('b').textContent = nombre; regresaTodo.setAttribute('aria-label', 'Volver a todo el proyecto (ahora: ' + nombre + ')'); }
+  }
   function escenaDe(ap) { return ap === 'vivienda' ? 'general' : ap === 'nave-norte' ? 'comercio' : PAGINAS[ap] ? ap : null; }
   function aislar(ap) {
     if (!dib || !dib.aisla || yendo) return;
@@ -611,6 +640,7 @@
     else actualizaMenuUso();
     pintaPisos();
     actualizaDatos();
+    ponRegresa();
   }
   function saleAislado() {
     if (!aislado) return;
@@ -632,6 +662,7 @@
     fichaAntes = null;
     pintaPisos();
     actualizaDatos();
+    ponRegresa();
   }
   function actualizaMenuV4() {
     var panel = document.querySelector('[data-v4-opciones]');
@@ -793,7 +824,9 @@
     '<button class="hud-datos-cerrar" type="button" aria-label="Cerrar">&#215;</button>' +
     '<div data-datos-contenido></div></section>';
   pagina.appendChild(datosBoton);
-  pagina.appendChild(datosCapa);
+  // (2026-12-13) la capa de datos va directo en la página, encima de la foto del render (dentro del tablero quedaba
+  // detrás de ella: en el celular se «abría» sin verse y picarle otra vez a Datos no hacía nada)
+  document.body.appendChild(datosCapa);
   var datosBarrido = datosCapa.querySelector('.hud-datos-barrido');
   for (var dp = 0; dp < 64; dp++) {
     var puntoDatos = document.createElement('i');
@@ -1006,7 +1039,12 @@
     else datosAnimTimer = setTimeout(terminaCierre, 720);
     if (focoDatos && focoDatos.focus) focoDatos.focus();
   }
-  datosBoton.addEventListener('click', abreDatos);
+  // el mismo botón abre y cierra; abrir los datos cierra Herramientas (nunca dos paneles encimados)
+  datosBoton.addEventListener('click', function () {
+    if (datosAbiertos) { cierraDatos(false); return; }
+    document.body.classList.remove('menu-abierto');
+    abreDatos();
+  });
   datosCapa.querySelector('.hud-datos-fondo').addEventListener('click', function () { cierraDatos(false); });
   datosCapa.querySelector('.hud-datos-cerrar').addEventListener('click', function () { cierraDatos(false); });
   fetch('programa/programa.json', { credentials: 'same-origin' }).then(function (r) {
@@ -1358,6 +1396,7 @@
         dib.destruye();
         cambiaDom(d, ap);
         ESCENA = ap; GENERAL = ap === 'general';
+        ponRegresa();
         if (!desdeHistoria) history.pushState({ escena: ap }, '', PAGINAS[ap]);
         if (!montaSeguro()) { document.body.classList.remove('cambia-pagina'); bloquea(false); return; }
         document.body.classList.remove('cambia-pagina');
@@ -1380,6 +1419,7 @@
   }
   function termina() {
     bloquea(false);
+    ponRegresa();
     if (document.body.getAttribute('data-visor-estado') === 'cargando') ponEstado(fallas.length ? 'falla' : 'listo');
     actualizaCambios();
     ocioso();
@@ -1612,7 +1652,8 @@
     corte: function (eje, t) { if (dib) ponCorte(eje, t); },
     restableceCortes: function () { if (dib) { restableceCortes(); actualizaCambios(); } },
     encuadre: function () { var b = document.querySelector('[data-zoom="0"]'); if (b) b.click(); },
-    gira: function (si) { return si ? window.AtlampaControl.startUrbanRotation() : stopUrbanRotation(); }
+    gira: function (si) { return si ? window.AtlampaControl.startUrbanRotation() : stopUrbanRotation(); },
+    datos: function (si) { if (si !== undefined && !!si !== datosAbiertos) { if (si) abreDatos(); else cierraDatos(false); } return datosAbiertos; }
   };
   var hoverPend = null, ultimaRueda = 0;
   zona.addEventListener('wheel', function (ev) {
@@ -1691,6 +1732,12 @@
         return;
       }
       var ap = dib.apartadoEn(ev);
+      // (2026-12-15, Gabriel, celular: «si le pico a cualquiera de las cosas, se aísla», con una flecha para regresar)
+      if (celularUI() && ap && !aislado && escenaDe(ap)) {
+        clearTimeout(clicPend);
+        clicPend = setTimeout(function () { clicPend = null; if (!yendo) aislar(ap); }, 260);
+        return;
+      }
       // la vivienda no tiene página: se abre aislada
       if (ap === 'vivienda' && GENERAL && !aislado) {
         clearTimeout(clicPend);
